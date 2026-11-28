@@ -3,6 +3,7 @@ from pathlib import Path
 from ff_registry import read
 from ff_outcomes import join
 from ff_metrics import evaluate
+from ff_calibration_stage import assess
 
 def run(root=Path(".")):
     ledger=root/"data"/"original_observations.jsonl"
@@ -13,6 +14,7 @@ def run(root=Path(".")):
     result={"original_count":len(entries),"matched_count":len(matched),
             "ledger_present":ledger.is_file(),"outcomes_present":outcomes.is_file(),
             "metrics":evaluate(matched) if matched else None,
+            "calibration":assess(matched),
             "status":"retrospective_only" if matched else "awaiting_original_evidence"}
     p=root/"reports"/"scientific.json"
     p.parent.mkdir(parents=True,exist_ok=True)
