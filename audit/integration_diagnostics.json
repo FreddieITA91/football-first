@@ -1,0 +1,42 @@
+{
+  "status": "exploratory_unverified_not_validation",
+  "competitions": {
+    "de.1": {
+      "reported_scores": 33,
+      "mean_home_goals": 2.606060606060606,
+      "mean_away_goals": 1.5454545454545454,
+      "model_smoke_ok": true
+    },
+    "en.1": {
+      "reported_scores": 45,
+      "mean_home_goals": 1.6888888888888889,
+      "mean_away_goals": 1.4444444444444444,
+      "model_smoke_ok": true
+    },
+    "en.2": {
+      "reported_scores": 88,
+      "mean_home_goals": 1.7727272727272727,
+      "mean_away_goals": 1.375,
+      "model_smoke_ok": true
+    },
+    "es.1": {
+      "reported_scores": 64,
+      "mean_home_goals": 1.84375,
+      "mean_away_goals": 1.4375,
+      "model_smoke_ok": true
+    },
+    "fr.1": {
+      "reported_scores": 41,
+      "mean_home_goals": 1.7073170731707317,
+      "mean_away_goals": 1.4146341463414633,
+      "model_smoke_ok": true
+    },
+    "it.1": {
+      "reported_scores": 50,
+      "mean_home_goals": 1.48,
+      "mean_away_goals": 1.42,
+      "model_smoke_ok": true
+    }
+  },
+  "official_observations_added": 0
+}

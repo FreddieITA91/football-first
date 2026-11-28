@@ -1,0 +1,35 @@
+[
+  {
+    "code": "de.1",
+    "source": "https://api.openligadb.de/getmatchdata/bl1/2026",
+    "provider": "openligadb",
+    "count": 306,
+    "valid": 306,
+    "finished": 96,
+    "rejected": 0,
+    "observed_at": "2026-11-28T22:27:44.908750+00:00",
+    "verified": false
+  },
+  {
+    "code": "de.2",
+    "source": "https://api.openligadb.de/getmatchdata/bl2/2026",
+    "provider": "openligadb",
+    "count": 306,
+    "valid": 306,
+    "finished": 114,
+    "rejected": 0,
+    "observed_at": "2026-11-28T22:27:45.934391+00:00",
+    "verified": false
+  },
+  {
+    "code": "de.3",
+    "source": "https://api.openligadb.de/getmatchdata/bl3/2026",
+    "provider": "openligadb",
+    "count": 380,
+    "valid": 380,
+    "finished": 147,
+    "rejected": 0,
+    "observed_at": "2026-11-28T22:27:47.002716+00:00",
+    "verified": false
+  }
+]

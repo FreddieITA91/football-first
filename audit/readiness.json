@@ -1,0 +1,24 @@
+{
+  "inputs_present": {
+    "source_coverage": true,
+    "secondary_coverage": true,
+    "integration_diagnostics": true,
+    "latest": true
+  },
+  "checks": {
+    "original_registry_recovered": false,
+    "independent_sources_approved": false,
+    "verified_outcomes_available": false,
+    "permanent_scientific_registry_validated": false,
+    "market_archive_approved": false
+  },
+  "official_enrollment_allowed": false,
+  "mode": "exploratory_only",
+  "blockers": [
+    "original_registry_recovered",
+    "independent_sources_approved",
+    "verified_outcomes_available",
+    "permanent_scientific_registry_validated",
+    "market_archive_approved"
+  ]
+}
