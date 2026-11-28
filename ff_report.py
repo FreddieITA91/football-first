@@ -13,6 +13,14 @@ def run(root=Path(".")):
             "market":benchmark(valid),
             "enrollment":"blocked_pending_original_registry",
             "source_status":"local_verified_input_only"}
+    for name in ("source_coverage","secondary_coverage"):
+        diagnostic=root/"reports"/(name+".json")
+        if diagnostic.exists():
+            report[name]=json.loads(diagnostic.read_text())
+    normalized=root/"reports"/"normalized_unverified.json"
+    if normalized.exists():
+        data=json.loads(normalized.read_text())
+        report["normalization"]={"count":len(data["matches"]),"rejected":data["rejected"],"conflicts":data["conflicts"]}
     out=root/"reports"/"latest.json"
     out.parent.mkdir(parents=True,exist_ok=True)
     out.write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")
