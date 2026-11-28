@@ -19,9 +19,11 @@ jobs:
           python-version: '3.12'
       - run: python -m unittest -v
       - run: python ff_collect.py
+      - run: python ff_normalize.py
       - run: python ff_report.py
       - uses: actions/upload-artifact@v4
         with:
           name: research-report
           path: reports/*.json
           retention-days: 7
+          if-no-files-found: error
