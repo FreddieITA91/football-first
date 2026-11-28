@@ -25,7 +25,7 @@ def benchmark(records):
         if cutoff>=kickoff:
             raise ValueError("Non-prospective model")
         by_provider={}
-        for s in r["snapshots"]:
+        for s in r.get("snapshots",[]):
             t=timestamp(s["observed_at"])
             if t>=kickoff or not s.get("provider") or not s.get("source"):
                 continue
