@@ -1,0 +1,24 @@
+import json
+from pathlib import Path
+from ff_registry import read
+from ff_outcomes import join
+from ff_metrics import evaluate
+
+def run(root=Path(".")):
+    ledger=root/"data"/"original_observations.jsonl"
+    outcomes=root/"data"/"verified_outcomes.json"
+    entries=read(ledger)
+    rows=json.loads(outcomes.read_text()) if outcomes.exists() else []
+    matched=join(ledger,rows)
+    result={"original_count":len(entries),"matched_count":len(matched),
+            "ledger_present":ledger.is_file(),"outcomes_present":outcomes.is_file(),
+            "metrics":evaluate(matched) if matched else None,
+            "status":"retrospective_only" if matched else "awaiting_original_evidence"}
+    p=root/"reports"/"scientific.json"
+    p.parent.mkdir(parents=True,exist_ok=True)
+    p.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n")
+    print(json.dumps(result))
+    return result
+
+if __name__=="__main__":
+    run()
