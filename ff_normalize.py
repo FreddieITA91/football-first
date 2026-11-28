@@ -1,5 +1,6 @@
 import json
 import hashlib
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -7,6 +8,7 @@ def normalize(sources):
     rows={}
     conflicts=set()
     rejected=0
+    reasons=Counter()
     for source in sources:
         for m in source.get("matches",[]):
             try:
@@ -25,15 +27,16 @@ def normalize(sources):
                 if key in rows and rows[key]!=row:
                     conflicts.add(key)
                 rows[key]=row
-            except (KeyError,TypeError,ValueError,AttributeError):
+            except (KeyError,TypeError,ValueError,AttributeError) as exc:
                 rejected+=1
+                reasons[type(exc).__name__+': '+str(exc)[:100]]+=1
     return {"matches":[rows[k] for k in sorted(rows) if k not in conflicts],
-            "rejected":rejected,"conflicts":len(conflicts)}
+            "rejected":rejected,"conflicts":len(conflicts),"rejection_reasons":dict(reasons)}
 
 def run(root=Path(".")):
     p=root/"reports"
     result=normalize(json.loads((p/"unverified_source_snapshot.json").read_text()))
     (p/"normalized_unverified.json").write_text(json.dumps(result,indent=2)+"\n")
-    print(json.dumps({"normalized":len(result["matches"]),"rejected":result["rejected"],"conflicts":result["conflicts"]}))
+    print(json.dumps({"normalized":len(result["matches"]),"rejected":result["rejected"],"conflicts":result["conflicts"],"rejection_reasons":result["rejection_reasons"]}))
 if __name__=="__main__":
     run()
