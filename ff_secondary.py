@@ -8,6 +8,7 @@ def collect(root=Path(".")):
     now=datetime.now(timezone.utc)
     year=now.year if now.month>=7 else now.year-1
     results=[]
+    normalized=[]
     for code,league in (("de.1","bl1"),("de.2","bl2"),("de.3","bl3")):
         url=f"https://api.openligadb.de/getmatchdata/{league}/{year}"
         try:
@@ -31,6 +32,7 @@ def collect(root=Path(".")):
                         if len(scores)!=1 or any(type(scores[0].get(k))!=int or scores[0][k]<0 for k in ("pointsTeam1","pointsTeam2")):
                             raise ValueError("Missing final score")
                         finished+=1
+                    normalized.append(dict(competition=code,date=kickoff.date().isoformat(),home=row["team1"]["teamName"],away=row["team2"]["teamName"],kickoff=kickoff.isoformat(),score=[scores[0]["pointsTeam1"],scores[0]["pointsTeam2"]] if row.get("matchIsFinished") is True else None,provider="openligadb",source=url,observed_at=datetime.now(timezone.utc).isoformat()))
                     valid+=1
                 except (KeyError,ValueError,TypeError,AttributeError):
                     rejected+=1
@@ -40,6 +42,9 @@ def collect(root=Path(".")):
     out=root/"reports"/"secondary_coverage.json"
     out.parent.mkdir(parents=True,exist_ok=True)
     out.write_text(json.dumps(results,indent=2)+"\n")
+    transient=root/".ff_transient"
+    transient.mkdir(exist_ok=True)
+    (transient/"secondary.json").write_text(json.dumps(normalized))
     print(json.dumps(results))
     return results
 
