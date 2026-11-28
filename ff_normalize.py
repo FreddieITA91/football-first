@@ -1,0 +1,39 @@
+import json
+import hashlib
+from datetime import date
+from pathlib import Path
+
+def normalize(sources):
+    rows={}
+    conflicts=set()
+    rejected=0
+    for source in sources:
+        for m in source.get("matches",[]):
+            try:
+                day=date.fromisoformat(m["date"]).isoformat()
+                home,away=m["team1"],m["team2"]
+                if not all(isinstance(x,str) and x.strip() for x in (home,away)) or home==away:
+                    raise ValueError("Invalid teams")
+                key=hashlib.sha256(json.dumps([source["code"],day,home,away]).encode()).hexdigest()
+                score=m.get("score",{}).get("ft")
+                if score is not None and (not isinstance(score,list) or len(score)!=2 or any(type(x)!=int or x<0 for x in score)):
+                    raise ValueError("Invalid score")
+                row=dict(id=key,competition=source["code"],date=day,home=home,away=away,
+                         kickoff=None,source=source["source"],observed_at=source["observed_at"],
+                         status="SCORE_REPORTED" if score is not None else "UNKNOWN",
+                         score=score,outcome_verified=False)
+                if key in rows and rows[key]!=row:
+                    conflicts.add(key)
+                rows[key]=row
+            except (KeyError,TypeError,ValueError,AttributeError):
+                rejected+=1
+    return {"matches":[rows[k] for k in sorted(rows) if k not in conflicts],
+            "rejected":rejected,"conflicts":len(conflicts)}
+
+def run(root=Path(".")):
+    p=root/"reports"
+    result=normalize(json.loads((p/"unverified_source_snapshot.json").read_text()))
+    (p/"normalized_unverified.json").write_text(json.dumps(result,indent=2)+"\n")
+    print(json.dumps({"normalized":len(result["matches"]),"rejected":result["rejected"],"conflicts":result["conflicts"]}))
+if __name__=="__main__":
+    run()
