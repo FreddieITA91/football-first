@@ -9,7 +9,11 @@ def assess(root=Path(".")):
         "permanent_scientific_registry_validated":False,
         "market_archive_approved":False
     }
-    report={"checks":checks,"official_enrollment_allowed":False,
+    inputs={}
+    for name in ("source_coverage","secondary_coverage","integration_diagnostics","latest"):
+        p=root/"reports"/(name+".json")
+        inputs[name]=p.is_file()
+    report={"inputs_present":inputs,"checks":checks,"official_enrollment_allowed":False,
             "mode":"exploratory_only","blockers":[k for k,v in checks.items() if not v]}
     out=root/"reports"/"readiness.json"
     out.parent.mkdir(parents=True,exist_ok=True)
