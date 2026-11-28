@@ -18,7 +18,23 @@ def collect(root=Path(".")):
             rows=json.loads(raw)
             if not isinstance(rows,list):
                 raise ValueError("Invalid schema")
-            results.append(dict(code=code,source=url,provider="openligadb",count=len(rows),observed_at=datetime.now(timezone.utc).isoformat(),verified=False))
+            valid=0
+            finished=0
+            rejected=0
+            for row in rows:
+                try:
+                    kickoff=datetime.fromisoformat(row["matchDateTimeUTC"].replace("Z","+00:00"))
+                    if kickoff.utcoffset() is None or not row["team1"]["teamName"] or not row["team2"]["teamName"]:
+                        raise ValueError("Missing fixture fields")
+                    if row.get("matchIsFinished") is True:
+                        scores=[s for s in row["matchResults"] if s.get("resultTypeID")==2]
+                        if len(scores)!=1 or any(type(scores[0].get(k))!=int or scores[0][k]<0 for k in ("pointsTeam1","pointsTeam2")):
+                            raise ValueError("Missing final score")
+                        finished+=1
+                    valid+=1
+                except (KeyError,ValueError,TypeError,AttributeError):
+                    rejected+=1
+            results.append(dict(code=code,source=url,provider="openligadb",count=len(rows),valid=valid,finished=finished,rejected=rejected,observed_at=datetime.now(timezone.utc).isoformat(),verified=False))
         except (OSError,ValueError,TypeError) as exc:
             results.append(dict(code=code,source=url,error=str(exc),verified=False))
     out=root/"reports"/"secondary_coverage.json"
