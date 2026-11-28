@@ -30,6 +30,9 @@ def collect(root=Path(".")):
             return dict(code=code,source=url,error=str(exc),verified=False)
     with ThreadPoolExecutor(max_workers=4) as pool:
         results=list(pool.map(fetch,LEAGUES))
+    raw_out=root/"reports"/"unverified_source_snapshot.json"
+    raw_out.parent.mkdir(parents=True,exist_ok=True)
+    raw_out.write_text(json.dumps(results,indent=2,allow_nan=False)+"\\n".replace("\\n","\n"))
     out=root/"reports"/"source_coverage.json"
     out.parent.mkdir(parents=True,exist_ok=True)
     summary={"sources":[{k:v for k,v in row.items() if k!="matches"} | {"match_count":len(row.get("matches",[]))} for row in results],
