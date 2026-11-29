@@ -5,9 +5,9 @@
     "provider": "openligadb",
     "count": 306,
     "valid": 306,
-    "finished": 96,
+    "finished": 97,
     "rejected": 0,
-    "observed_at": "2026-11-29T16:20:36.064297+00:00",
+    "observed_at": "2026-11-29T18:09:58.073794+00:00",
     "verified": false
   },
   {
@@ -18,7 +18,7 @@
     "valid": 306,
     "finished": 117,
     "rejected": 0,
-    "observed_at": "2026-11-29T16:20:37.319941+00:00",
+    "observed_at": "2026-11-29T18:09:59.420439+00:00",
     "verified": false
   },
   {
@@ -27,9 +27,9 @@
     "provider": "openligadb",
     "count": 380,
     "valid": 380,
-    "finished": 147,
+    "finished": 149,
     "rejected": 0,
-    "observed_at": "2026-11-29T16:20:38.743151+00:00",
+    "observed_at": "2026-11-29T18:10:00.960771+00:00",
     "verified": false
   }
 ]

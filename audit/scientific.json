@@ -42,5 +42,6 @@
     "collection_complete": false,
     "new_enrollment_allowed": false,
     "source_pairs_reported": 0
-  }
+  },
+  "reliability_plots": []
 }
