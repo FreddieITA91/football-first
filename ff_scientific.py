@@ -5,6 +5,7 @@ from ff_outcomes import join
 from ff_metrics import evaluate
 from ff_calibration_stage import assess
 from ff_holdout import assess as assess_holdout
+from ff_evidence_report import run as evidence_report
 
 def run(root=Path(".")):
     ledger=root/"data"/"original_observations.jsonl"
@@ -17,6 +18,7 @@ def run(root=Path(".")):
             "metrics":evaluate(matched) if matched else None,
             "calibration":assess(matched),
             "holdout":assess_holdout(root),
+            "evidence_audit":evidence_report(root),
             "status":"retrospective_only" if matched else "awaiting_original_evidence"}
     p=root/"reports"/"scientific.json"
     p.parent.mkdir(parents=True,exist_ok=True)

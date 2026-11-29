@@ -22,3 +22,10 @@ publication or source independence. Even complete holdout scoring remains
 pending external audit; no official validation is declared.
 
 Run tests: `python -m unittest -v`. Test fixtures are synthetic.
+
+## Source provenance and correction audit
+The scientific report includes aggregate evidence diagnostics. Local inputs
+(data/source_approvals.json, data/outcome_evidence.json and
+data/reverse_audit.jsonl) are optional and must not be published.
+See docs/evidence_contract.md for schemas and limitations.
+No outcome is automatically promoted to the scientific dataset.
