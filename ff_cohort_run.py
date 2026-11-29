@@ -19,6 +19,13 @@ def run(root=Path(".")):
     # No raw candidate feed is promoted implicitly.
     fixtures=load("approved_fixtures.json",[])
     history=load("approved_history.json",[])
+    from ff_feed import prepare
+    raw=root/".ff_transient"/"secondary.json"
+    if raw.exists() and pairs:
+        allowed={provider for pair in pairs for provider in pair}
+        candidates, past, _=prepare(json.loads(raw.read_text()),now)
+        fixtures=[m for m in candidates if m["provider"] in allowed]
+        history=[m for m in past if m["provider"] in allowed]
     result=advance(root,fixtures,history,verified["matches"],now,pairs)
     result.update(approved_pairs=len(pairs),fixture_count=len(fixtures),history_count=len(history),candidate_verified_count=len(verified["matches"]))
     out=root/"reports"/"cohort.json"
