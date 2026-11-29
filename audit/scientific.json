@@ -34,5 +34,13 @@
       "externally_validated": false
     }
   },
-  "status": "awaiting_original_evidence"
+  "status": "awaiting_original_evidence",
+  "lifecycle": {
+    "phase": "awaiting_original_registry",
+    "calibration_remaining": 100,
+    "holdout_remaining": 100,
+    "collection_complete": false,
+    "new_enrollment_allowed": false,
+    "source_pairs_reported": 0
+  }
 }
