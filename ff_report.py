@@ -20,7 +20,7 @@ def run(root=Path(".")):
     normalized=root/"reports"/"normalized_unverified.json"
     if normalized.exists():
         data=json.loads(normalized.read_text())
-        report["normalization"]={"count":len(data["matches"]),"rejected":data["rejected"],"conflicts":data["conflicts"]}
+        report["normalization"]={"count":len(data["matches"]),"rejected":data["rejected"],"conflicts":data["conflicts"],"rejection_reasons":data.get("rejection_reasons",{}),"unsupported_score_formats":data.get("unsupported_score_formats",{})}
     out=root/"reports"/"latest.json"
     out.parent.mkdir(parents=True,exist_ok=True)
     out.write_text(json.dumps(report,indent=2,allow_nan=False)+"\n")
