@@ -30,6 +30,13 @@ jobs:
       - run: python ff_audit_registry.py
       - name: Persist aggregate audit
         run: |
+          git fetch origin main
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+            echo "::warning::Stale checkout: audit retained in artifact only; start a fresh workflow on main."
+            mkdir -p audit
+            cp reports/source_coverage.json reports/secondary_coverage.json reports/latest.json reports/integration_diagnostics.json reports/readiness.json reports/comparison.json reports/catalog.json reports/scientific.json audit/
+            exit 0
+          fi
           mkdir -p audit
           cp reports/source_coverage.json reports/secondary_coverage.json reports/latest.json reports/integration_diagnostics.json reports/readiness.json reports/comparison.json reports/catalog.json reports/scientific.json audit/
           git config user.name 'github-actions[bot]'
@@ -44,5 +51,6 @@ jobs:
         with:
           name: research-report
           path: audit/
+          # Stale runs retain their evidence without changing main.
           retention-days: 7
           if-no-files-found: error
