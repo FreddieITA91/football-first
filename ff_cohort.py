@@ -54,7 +54,7 @@ def advance(root, fixtures, history, outcomes, now, approved_pairs):
         except ValueError:
             continue
         p=probabilities(f["home_scored"],f["away_conceded"],f["away_scored"],f["home_conceded"])
-        body=dict(id=m["id"],cohort=auth["cohort"],version="FF-P0",kickoff=m["kickoff"],prediction_at=cutoff,features=f,probabilities=p,source=m["source"],provider=m["provider"])
+        body=dict(id=m["id"],cohort=auth["cohort"],version="FF-P0",kickoff=m["kickoff"],prediction_at=cutoff,features=f,probabilities=p,source=m["source"],provider=m["provider"],competition=m["competition"],season=m["season"],home=m["home"],away=m["away"],source_observed_at=m["observed_at"],history_sources=sorted({r["source"] for r in history if r["id"] in f["history_ids"]}))
         if item:
             body.update(freeze_hash=item["hash"],calibrated_probability=apply(p["total_ge_3"],item["body"]["parameters"]))
         append(target,body)
