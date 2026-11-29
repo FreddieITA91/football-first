@@ -7,8 +7,10 @@
     "valid": 306,
     "finished": 97,
     "rejected": 0,
-    "observed_at": "2026-11-29T18:09:58.073794+00:00",
-    "verified": false
+    "observed_at": "2026-11-29T18:22:07.369722+00:00",
+    "verified": false,
+    "attribution": "Data from OpenLigaDB (www.openligadb.de), licensed under ODbL 1.0",
+    "license_ref": "https://www.openligadb.de/en/license"
   },
   {
     "code": "de.2",
@@ -18,8 +20,10 @@
     "valid": 306,
     "finished": 117,
     "rejected": 0,
-    "observed_at": "2026-11-29T18:09:59.420439+00:00",
-    "verified": false
+    "observed_at": "2026-11-29T18:22:08.574525+00:00",
+    "verified": false,
+    "attribution": "Data from OpenLigaDB (www.openligadb.de), licensed under ODbL 1.0",
+    "license_ref": "https://www.openligadb.de/en/license"
   },
   {
     "code": "de.3",
@@ -29,7 +33,9 @@
     "valid": 380,
     "finished": 149,
     "rejected": 0,
-    "observed_at": "2026-11-29T18:10:00.960771+00:00",
-    "verified": false
+    "observed_at": "2026-11-29T18:22:10.439200+00:00",
+    "verified": false,
+    "attribution": "Data from OpenLigaDB (www.openligadb.de), licensed under ODbL 1.0",
+    "license_ref": "https://www.openligadb.de/en/license"
   }
 ]

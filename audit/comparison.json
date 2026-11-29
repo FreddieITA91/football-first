@@ -10,30 +10,17 @@
     "date_mismatch": 29,
     "team_identity_unresolved": 34
   },
+  "primary_outside_shared_competitions": 1998,
+  "shared_competitions": [
+    "de.1"
+  ],
   "date_offsets_days": {
     "1": 12,
     "-1": 17
   },
   "unresolved_team_names": {
     "de.1": [
-      "1. FC K\u00f6ln",
-      "1. FC Union Berlin",
-      "1. FSV Mainz 05",
-      "Bayer 04 Leverkusen",
-      "Borussia Dortmund",
-      "Borussia M\u00f6nchengladbach",
-      "Eintracht Frankfurt",
-      "FC Augsburg",
-      "FC Bayern M\u00fcnchen",
-      "FC Schalke 04",
-      "Hamburger SV",
-      "RB Leipzig",
-      "SC Freiburg",
-      "SC Paderborn 07",
-      "SV 07 Elversberg",
-      "SV Werder Bremen",
-      "TSG 1899 Hoffenheim",
-      "VfB Stuttgart"
+      "TSG 1899 Hoffenheim"
     ]
   }
 }
