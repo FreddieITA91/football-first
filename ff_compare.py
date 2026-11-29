@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 from collections import defaultdict
 import unicodedata
+from datetime import date
 
 def team(s):
     return "".join(c for c in unicodedata.normalize("NFKD",s.casefold()) if c.isalnum())
@@ -15,6 +16,8 @@ def compare(primary,secondary):
     for r in secondary:
         team_pairs[(r['competition'],team(r['home']),team(r['away']))].append(r)
     reasons=defaultdict(int)
+    offsets=defaultdict(int)
+    unresolved=defaultdict(set)
     counts=dict(matched=0,score_agreement=0,score_conflict=0,ambiguous=0,unmatched=0,missing_score=0,official_verified=0)
     for r in primary:
         if r["competition"] not in shared:
@@ -25,6 +28,11 @@ def compare(primary,secondary):
             if not candidates:
                 pair=team_pairs.get((r["competition"],team(r["home"]),team(r["away"])),[])
                 reasons["date_mismatch" if pair else "team_identity_unresolved"]+=1
+                if pair:
+                    delta=min((date.fromisoformat(x["date"])-date.fromisoformat(r["date"])).days for x in pair) if len(pair)==1 else None
+                    offsets[str(delta) if delta is not None else "multiple_candidates"]+=1
+                else:
+                    unresolved[r["competition"]].update((r["home"],r["away"]))
             continue
         counts["matched"]+=1
         other=candidates[0]
@@ -33,6 +41,8 @@ def compare(primary,secondary):
         else:
             counts["score_agreement" if r["score"]==other["score"] else "score_conflict"]+=1
     counts['unmatched_reasons']=dict(reasons)
+    counts['date_offsets_days']=dict(offsets)
+    counts['unresolved_team_names']={k:sorted(v) for k,v in unresolved.items()}
     return counts
 
 def run(root=Path(".")):
