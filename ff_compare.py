@@ -17,6 +17,10 @@ def compare(primary,secondary,aliases=None):
     team_pairs=defaultdict(list)
     for r in secondary:
         team_pairs[(r['competition'],resolve(r['competition'],r['home']),resolve(r['competition'],r['away']))].append(r)
+    known_teams=defaultdict(set)
+    for row in secondary:
+        for side in ('home','away'):
+            known_teams[row['competition']].add(resolve(row['competition'],row[side]))
     reasons=defaultdict(int)
     offsets=defaultdict(int)
     unresolved=defaultdict(set)
@@ -34,7 +38,11 @@ def compare(primary,secondary,aliases=None):
                     delta=min((date.fromisoformat(x["date"])-date.fromisoformat(r["date"])).days for x in pair) if len(pair)==1 else None
                     offsets[str(delta) if delta is not None else "multiple_candidates"]+=1
                 else:
-                    unresolved[r["competition"]].update((r["home"],r["away"]))
+                    unknown=[r[side] for side in ("home","away") if resolve(r["competition"],r[side]) not in known_teams[r["competition"]]]
+                    unresolved[r["competition"]].update(unknown)
+                    if not unknown:
+                        reasons["team_identity_unresolved"]-=1
+                        reasons["fixture_pair_missing"]+=1
             continue
         counts["matched"]+=1
         other=candidates[0]
@@ -42,7 +50,9 @@ def compare(primary,secondary,aliases=None):
             counts["missing_score"]+=1
         else:
             counts["score_agreement" if r["score"]==other["score"] else "score_conflict"]+=1
-    counts['unmatched_reasons']=dict(reasons)
+    counts['unmatched_reasons']={k:v for k,v in reasons.items() if v}
+    counts['primary_outside_shared_competitions']=sum(r['competition'] not in shared for r in primary)
+    counts['shared_competitions']=sorted(shared & {r['competition'] for r in primary})
     counts['date_offsets_days']=dict(offsets)
     counts['unresolved_team_names']={k:sorted(v) for k,v in unresolved.items()}
     return counts
