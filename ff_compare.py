@@ -7,14 +7,16 @@ from datetime import date
 def team(s):
     return "".join(c for c in unicodedata.normalize("NFKD",s.casefold()) if c.isalnum())
 
-def compare(primary,secondary):
+def compare(primary,secondary,aliases=None):
+    from ff_identity import resolver
+    resolve=resolver(aliases or [])
     index=defaultdict(list)
     for r in secondary:
-        index[(r["competition"],r["date"],team(r["home"]),team(r["away"]))].append(r)
+        index[(r["competition"],r["date"],resolve(r["competition"],r["home"]),resolve(r["competition"],r["away"]))].append(r)
     shared={r['competition'] for r in secondary}
     team_pairs=defaultdict(list)
     for r in secondary:
-        team_pairs[(r['competition'],team(r['home']),team(r['away']))].append(r)
+        team_pairs[(r['competition'],resolve(r['competition'],r['home']),resolve(r['competition'],r['away']))].append(r)
     reasons=defaultdict(int)
     offsets=defaultdict(int)
     unresolved=defaultdict(set)
@@ -22,11 +24,11 @@ def compare(primary,secondary):
     for r in primary:
         if r["competition"] not in shared:
             continue
-        candidates=index.get((r["competition"],r["date"],team(r["home"]),team(r["away"])),[])
+        candidates=index.get((r["competition"],r["date"],resolve(r["competition"],r["home"]),resolve(r["competition"],r["away"])),[])
         if len(candidates)!=1:
             counts["ambiguous" if candidates else "unmatched"]+=1
             if not candidates:
-                pair=team_pairs.get((r["competition"],team(r["home"]),team(r["away"])),[])
+                pair=team_pairs.get((r["competition"],resolve(r["competition"],r["home"]),resolve(r["competition"],r["away"])),[])
                 reasons["date_mismatch" if pair else "team_identity_unresolved"]+=1
                 if pair:
                     delta=min((date.fromisoformat(x["date"])-date.fromisoformat(r["date"])).days for x in pair) if len(pair)==1 else None
@@ -49,7 +51,8 @@ def run(root=Path(".")):
     p=root/"reports"
     primary=json.loads((p/"normalized_unverified.json").read_text())["matches"]
     secondary=json.loads((root/".ff_transient"/"secondary.json").read_text())
-    result=compare(primary,secondary)
+    alias_path=root/'data'/'team_aliases.json'
+    result=compare(primary,secondary,json.loads(alias_path.read_text()) if alias_path.exists() else [])
     (p/"comparison.json").write_text(json.dumps(result,indent=2)+"\n")
     print(json.dumps(result))
 
