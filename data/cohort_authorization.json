@@ -1,0 +1,10 @@
+{
+  "cohort": "FF-P0-C1",
+  "authorized": true,
+  "authorized_date": "2026-11-29",
+  "legacy_count": 5,
+  "legacy_status": "unrecovered_excluded",
+  "calibration_target": 100,
+  "holdout_target": 100,
+  "model": "FF-P0"
+}
