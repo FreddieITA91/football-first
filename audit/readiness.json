@@ -1,4 +1,11 @@
 {
+  "measured_evidence": {
+    "original_records": 0,
+    "matched_original_records": 0,
+    "candidate_verified_outcomes": 0,
+    "approved_provider_pairs": 0,
+    "holdout_verified": 0
+  },
   "inputs_present": {
     "source_coverage": true,
     "secondary_coverage": true,

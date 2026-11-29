@@ -1,9 +1,13 @@
 {
-  "matched": 240,
+  "matched": 243,
   "score_agreement": 29,
   "score_conflict": 0,
   "ambiguous": 0,
   "unmatched": 63,
-  "missing_score": 211,
-  "official_verified": 0
+  "missing_score": 214,
+  "official_verified": 0,
+  "unmatched_reasons": {
+    "date_mismatch": 29,
+    "team_identity_unresolved": 34
+  }
 }
