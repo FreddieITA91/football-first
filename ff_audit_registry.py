@@ -14,9 +14,12 @@ def append_run(path,run_id,reports):
             raise ValueError("Audit integrity failure")
         previous=entry["hash"]
         ids.add(body["run_id"])
-    if run_id in ids:
-        return False
     body={"run_id":run_id,"reports":{name:digest(value) for name,value in sorted(reports.items())}}
+    if run_id in ids:
+        existing=next(e["body"] for e in entries if e["body"]["run_id"]==run_id)
+        if existing!=body:
+            raise ValueError("Conflicting duplicate run evidence")
+        return False
     item={"body":body,"previous":previous}
     item["hash"]=digest(item)
     path.parent.mkdir(parents=True,exist_ok=True)
