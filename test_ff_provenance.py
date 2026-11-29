@@ -47,3 +47,12 @@ class ProvenanceTest(unittest.TestCase):
     def test_bad_score_and_hash(self):
         r = assess(self.policy, [dict(self.a,score=[True,2]),dict(self.b,payload_hash="bad")])
         self.assertEqual(sum(r["rejections"].values()),2)
+
+    def test_provider_event_cannot_map_to_two_matches(self):
+        r = assess(self.policy, [self.a, self.b, dict(self.a,id="m2"),dict(self.b,id="m2")])
+        self.assertEqual(r["matches"], [])
+        self.assertEqual(r["conflicts"], 2)
+
+    def test_malformed_values_not_disclosed(self):
+        r = assess(self.policy, [dict(self.a,kickoff="private-input")])
+        self.assertEqual(r["rejections"], {"malformed_evidence":1})

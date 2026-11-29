@@ -40,6 +40,7 @@ def assess(policy, evidence):
     pair_dates = {frozenset(p["providers"]): timestamp(p["approved_at"])
                   for p in policy["pairs"]}
     accepted = defaultdict(list)
+    event_mapping = defaultdict(set)
     reasons = Counter()
     for r in evidence:
         try:
@@ -62,12 +63,19 @@ def assess(policy, evidence):
             if not isinstance(score, list) or len(score) != 2 or any(type(x) is not int or x < 0 for x in score):
                 raise ValueError("invalid_score")
             accepted[r["id"]].append(r)
+            event_mapping[(r["provider"], r["provider_event_id"])].add(r["id"])
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
-            reasons[str(exc) if isinstance(exc, ValueError) else "malformed_evidence"] += 1
+            known = {"unapproved_provider", "before_provider_approval", "not_verified_final",
+                     "missing_identity_or_source", "invalid_identity_or_hash", "invalid_score"}
+            reasons[str(exc) if str(exc) in known else "malformed_evidence"] += 1
     verified = []
     conflicts = 0
     insufficient = 0
+    ambiguous_ids = set().union(*(ids for ids in event_mapping.values() if len(ids) > 1))
     for match_id, rows in sorted(accepted.items()):
+        if match_id in ambiguous_ids:
+            conflicts += 1
+            continue
         signatures = {(r["competition"], r["home_id"], r["away_id"],
                        timestamp(r["kickoff"]), tuple(r["score"])) for r in rows}
         provider_events = defaultdict(set)

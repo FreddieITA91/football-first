@@ -34,6 +34,8 @@ def replay(events):
                 or at <= timestamp(prior["recorded_at"])
                 or event["model_version"] != prior["model_version"]):
             raise ValueError("Invalid correction transition")
+        if any(k in event for k in ("category", "description")):
+            raise ValueError("Original diagnosis is immutable")
         if prior["category"] in ("statistical_variability", "undetermined"):
             raise ValueError("No corrective transition for unconfirmed error")
         if stage == "implemented":

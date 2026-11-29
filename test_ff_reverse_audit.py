@@ -48,3 +48,7 @@ class ReverseAuditTest(unittest.TestCase):
     def test_backdate(self):
         with self.assertRaises(ValueError):
             replay([self.a,dict(self.b,recorded_at=self.a["recorded_at"])])
+
+    def test_diagnosis_immutable(self):
+        with self.assertRaises(ValueError):
+            replay([self.a,dict(self.b,category="data")])
