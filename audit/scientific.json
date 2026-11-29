@@ -1,0 +1,38 @@
+{
+  "original_count": 0,
+  "matched_count": 0,
+  "ledger_present": false,
+  "outcomes_present": false,
+  "metrics": null,
+  "calibration": {
+    "calibration_n": 0,
+    "holdout_n": 0,
+    "status": "collecting_calibration"
+  },
+  "holdout": {
+    "target": 100,
+    "recorded": 0,
+    "verified": 0,
+    "status": "awaiting_freeze",
+    "metrics": null,
+    "official_validation": false
+  },
+  "evidence_audit": {
+    "conflicts": 0,
+    "insufficient": 0,
+    "rejections": {},
+    "approved_providers": 0,
+    "approved_pairs": 0,
+    "candidate_verified_count": 0,
+    "policy_present": false,
+    "evidence_present": false,
+    "official_enrollment_allowed": false,
+    "reverse_audit": {
+      "cases": 0,
+      "categories": {},
+      "stages": {},
+      "externally_validated": false
+    }
+  },
+  "status": "awaiting_original_evidence"
+}

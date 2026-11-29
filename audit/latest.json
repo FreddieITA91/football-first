@@ -13,7 +13,7 @@
       {
         "code": "de.1",
         "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/de.1.json",
-        "observed_at": "2026-11-28T22:27:43.875286+00:00",
+        "observed_at": "2026-11-29T10:03:41.510112+00:00",
         "sha256": "07fab65d4a1de8ce4c8472da9ccf4d1d2b145ecd5abdc5b6d4250a5c119d7681",
         "verified": false,
         "match_count": 306
@@ -21,7 +21,7 @@
       {
         "code": "en.1",
         "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json",
-        "observed_at": "2026-11-28T22:27:43.878299+00:00",
+        "observed_at": "2026-11-29T10:03:41.548408+00:00",
         "sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
         "verified": false,
         "match_count": 380
@@ -29,7 +29,7 @@
       {
         "code": "en.2",
         "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.2.json",
-        "observed_at": "2026-11-28T22:27:43.893873+00:00",
+        "observed_at": "2026-11-29T10:03:41.549674+00:00",
         "sha256": "869f91d6f0c3d48e50c3a7c05d5a220e309077c47ff48a15f3848b78bc346d45",
         "verified": false,
         "match_count": 552
@@ -37,7 +37,7 @@
       {
         "code": "es.1",
         "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/es.1.json",
-        "observed_at": "2026-11-28T22:27:43.881328+00:00",
+        "observed_at": "2026-11-29T10:03:41.509509+00:00",
         "sha256": "4b1a9906e3f2b279a1f25497a38f2f58e21ec19ea726b882fa646da7c07bc0e0",
         "verified": false,
         "match_count": 380
@@ -45,7 +45,7 @@
       {
         "code": "fr.1",
         "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/fr.1.json",
-        "observed_at": "2026-11-28T22:27:43.887706+00:00",
+        "observed_at": "2026-11-29T10:03:41.524108+00:00",
         "sha256": "f875275f835e378fc8c4e7d48c7a2f327e7d426237bd057fe652fd47f30b5a4f",
         "verified": false,
         "match_count": 306
@@ -53,7 +53,7 @@
       {
         "code": "it.1",
         "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/it.1.json",
-        "observed_at": "2026-11-28T22:27:43.894440+00:00",
+        "observed_at": "2026-11-29T10:03:41.521124+00:00",
         "sha256": "721a6c220fecb8208287e41401fa2fce652cd23765ce58a39bf98cdaa3d528ad",
         "verified": false,
         "match_count": 380
@@ -82,7 +82,7 @@
       "valid": 306,
       "finished": 96,
       "rejected": 0,
-      "observed_at": "2026-11-28T22:27:44.908750+00:00",
+      "observed_at": "2026-11-29T10:03:42.861809+00:00",
       "verified": false
     },
     {
@@ -93,7 +93,7 @@
       "valid": 306,
       "finished": 114,
       "rejected": 0,
-      "observed_at": "2026-11-28T22:27:45.934391+00:00",
+      "observed_at": "2026-11-29T10:03:44.125631+00:00",
       "verified": false
     },
     {
@@ -104,7 +104,7 @@
       "valid": 380,
       "finished": 147,
       "rejected": 0,
-      "observed_at": "2026-11-28T22:27:47.002716+00:00",
+      "observed_at": "2026-11-29T10:03:45.810633+00:00",
       "verified": false
     }
   ],
