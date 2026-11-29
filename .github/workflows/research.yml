@@ -25,6 +25,7 @@ jobs:
       - run: python ff_compare.py
       - run: python ff_pipeline.py
       - run: python ff_report.py
+      - run: python ff_cohort_run.py
       - run: python ff_scientific.py
       - run: python ff_gate.py
       - run: python ff_audit_registry.py
@@ -34,11 +35,11 @@ jobs:
           if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
             echo "::warning::Stale checkout: audit retained in artifact only; start a fresh workflow on main."
             mkdir -p audit
-            cp reports/source_coverage.json reports/secondary_coverage.json reports/latest.json reports/integration_diagnostics.json reports/readiness.json reports/comparison.json reports/catalog.json reports/scientific.json audit/
+            cp reports/source_coverage.json reports/secondary_coverage.json reports/latest.json reports/integration_diagnostics.json reports/readiness.json reports/comparison.json reports/catalog.json reports/scientific.json reports/cohort.json audit/
             exit 0
           fi
           mkdir -p audit
-          cp reports/source_coverage.json reports/secondary_coverage.json reports/latest.json reports/integration_diagnostics.json reports/readiness.json reports/comparison.json reports/catalog.json reports/scientific.json audit/
+          cp reports/source_coverage.json reports/secondary_coverage.json reports/latest.json reports/integration_diagnostics.json reports/readiness.json reports/comparison.json reports/catalog.json reports/scientific.json reports/cohort.json audit/
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -f audit/*.json audit/runs.jsonl
