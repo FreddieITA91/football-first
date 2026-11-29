@@ -17,7 +17,13 @@ def evaluate(records):
     for i in range(10):
         b=[(p,y) for p,y in pairs if min(9,int(p*10))==i]
         if b:
-            bins.append(dict(bin=i,count=len(b),predicted=mean(p for p,y in b),observed=mean(y for p,y in b)))
+            nbin=len(b)
+            observed=mean(y for p,y in b)
+            z=1.959963984540054
+            den=1+z*z/nbin
+            center=(observed+z*z/(2*nbin))/den
+            radius=z*math.sqrt(observed*(1-observed)/nbin+z*z/(4*nbin*nbin))/den
+            bins.append(dict(bin=i,count=nbin,predicted=mean(p for p,y in b),observed=observed,observed_ci95=[max(0,center-radius),min(1,center+radius)]))
     rng=Random(20261129)
     n=len(pairs)
     differences=[((p-y)**2-.25,loss(p,y)-math.log(2)) for p,y in pairs]
@@ -30,6 +36,6 @@ def evaluate(records):
     for name,values in zip(('brier','log_loss'),samples):
         values.sort()
         intervals[name]=[values[50],values[1949]]
-    return dict(baseline_difference_ci95=intervals,ci_method='paired IID percentile bootstrap; exploratory under match dependence',n=len(pairs),brier=mean((p-y)**2 for p,y in pairs),
+    return dict(accuracy=mean((p>=.5)==bool(y) for p,y in pairs),ece=sum(b["count"]*abs(b["predicted"]-b["observed"]) for b in bins)/n,baseline_difference_ci95=intervals,ci_method='paired IID percentile bootstrap; exploratory under match dependence',n=len(pairs),brier=mean((p-y)**2 for p,y in pairs),
                 log_loss=mean(loss(p,y) for p,y in pairs),
                 baseline_brier=.25,baseline_log_loss=math.log(2),reliability=bins)
