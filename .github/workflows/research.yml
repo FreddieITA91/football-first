@@ -50,7 +50,9 @@ jobs:
         if: always()
         with:
           name: research-report
-          path: audit/
+          path: |
+            audit/
+            reports/plots/
           # Stale runs retain their evidence without changing main.
           retention-days: 7
           if-no-files-found: error
