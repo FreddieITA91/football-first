@@ -1,0 +1,9 @@
+{
+  "candidate_fixtures": 626,
+  "candidate_history": 366,
+  "feature_ready": 626,
+  "rejections": {
+    "duplicate_identity": 0
+  },
+  "approved": false
+}
