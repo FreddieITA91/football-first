@@ -30,6 +30,6 @@ def append_run(path,run_id,reports):
     return True
 
 if __name__=="__main__":
-    names=("source_coverage","secondary_coverage","comparison","integration_diagnostics","latest","readiness","scientific","catalog")
+    names=("source_coverage","secondary_coverage","comparison","integration_diagnostics","latest","readiness","scientific","catalog","feed","cohort")
     reports={n:json.loads(Path("reports",n+".json").read_text()) for n in names}
     append_run(Path("audit/runs.jsonl"),os.environ["GITHUB_RUN_ID"]+":"+os.environ.get("GITHUB_RUN_ATTEMPT","1"),reports)
