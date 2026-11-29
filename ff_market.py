@@ -17,9 +17,12 @@ def benchmark(records):
     No individual match probabilities are returned.
     """
     model, market, changes = [], [], []
+    eligible=0
+    conflicts=0
     for r in records:
         if r.get("status")!="FINISHED" or not r.get("outcome_verified"):
             continue
+        eligible+=1
         kickoff=timestamp(r["kickoff"])
         cutoff=timestamp(r["prediction_at"])
         if cutoff>=kickoff:
@@ -34,7 +37,13 @@ def benchmark(records):
             by_provider.setdefault(s["provider"],[]).append((t,normalize(s["prices"])[0]))
         matched=[]
         for seq in by_provider.values():
-            seq.sort()
+            by_time={}
+            for t,p in seq:
+                by_time.setdefault(t,set()).add(p)
+            if any(len(v)>1 for v in by_time.values()):
+                conflicts+=1
+                continue
+            seq=sorted((t,next(iter(v))) for t,v in by_time.items())
             before=[p for t,p in seq if t<=cutoff]
             if before:
                 matched.append(before[-1])
@@ -45,6 +54,6 @@ def benchmark(records):
         model.append(dict(base,probability=r["probability"]))
         market.append(dict(base,probability=mean(matched)))
     if not model:
-        return {"n":0,"status":"insufficient_verified_data"}
-    return {"n":len(model),"model":evaluate(model),"market":evaluate(market),
+        return {"n":0,"status":"insufficient_verified_data","eligible":eligible,"conflicting_provider_series":conflicts}
+    return {"n":len(model),"eligible":eligible,"conflicting_provider_series":conflicts,"coverage":len(model)/eligible,"model":evaluate(model),"market":evaluate(market),
             "mean_absolute_movement":mean(abs(x) for x in changes)}
