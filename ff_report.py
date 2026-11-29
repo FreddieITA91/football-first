@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from ff_market import benchmark
 from ff_metrics import evaluate
+from ff_corners import summarize as summarize_corners
 
 def run(root=Path(".")):
     source=root/"data"/"verified_completed.json"
@@ -13,6 +14,9 @@ def run(root=Path(".")):
             "market":benchmark(valid),
             "enrollment":"blocked_pending_original_registry",
             "source_status":"local_verified_input_only"}
+    corner_path=root/"data"/"verified_corners.json"
+    report["corners"]=summarize_corners(json.loads(corner_path.read_text()) if corner_path.exists() else [])
+    report["corner_input_present"]=corner_path.is_file()
     for name in ("source_coverage","secondary_coverage"):
         diagnostic=root/"reports"/(name+".json")
         if diagnostic.exists():
