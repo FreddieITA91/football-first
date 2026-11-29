@@ -39,6 +39,9 @@ def collect(root=Path(".")):
             results.append(dict(code=code,source=url,provider="openligadb",count=len(rows),valid=valid,finished=finished,rejected=rejected,observed_at=datetime.now(timezone.utc).isoformat(),verified=False))
         except (OSError,ValueError,TypeError) as exc:
             results.append(dict(code=code,source=url,error=str(exc),verified=False))
+    for result in results:
+        result["attribution"]="Data from OpenLigaDB (www.openligadb.de), licensed under ODbL 1.0"
+        result["license_ref"]="https://www.openligadb.de/en/license"
     out=root/"reports"/"secondary_coverage.json"
     out.parent.mkdir(parents=True,exist_ok=True)
     out.write_text(json.dumps(results,indent=2)+"\n")
