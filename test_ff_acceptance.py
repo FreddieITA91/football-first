@@ -35,6 +35,7 @@ class AcceptanceTest(unittest.TestCase):
 
     def test_combined_real_crypto_and_restore(self):
         gen = self.evidence()
+        (gen / "data/original_observations.jsonl").chmod(0o600)
         backup = self.root.parent / "archive"
         scratch = self.root.parent / "scratch"
         backup.mkdir(mode=0o700)
