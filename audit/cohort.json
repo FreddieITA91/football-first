@@ -4,5 +4,8 @@
   "approved_pairs": 0,
   "fixture_count": 0,
   "history_count": 0,
-  "candidate_verified_count": 0
+  "candidate_verified_count": 0,
+  "reviewed_outcome_count": 0,
+  "persistence_ready": false,
+  "persistence_status": "hosted_persistence_not_configured"
 }
