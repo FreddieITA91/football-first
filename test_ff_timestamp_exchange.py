@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 import test_ff_timestamp_verify as synthetic
 from ff_timestamp_exchange import make_query, verify_exchange
 from ff_timestamp_submit import endpoint, post, submit
+from ff_timestamp_verify import audit, sha
 
 
 @unittest.skipUnless(os.name == "posix", "POSIX only")
@@ -80,6 +81,21 @@ class ExchangeTest(unittest.TestCase):
         self.assertEqual((self.backup / (self.h + ".tsq")).stat().st_mode & 0o777, 0o600)
         self.assertEqual((self.backup / (self.h + ".tsr")).stat().st_mode & 0o777, 0o600)
         self.assertFalse((self.backup / "receipts.json").exists())
+        query = (self.backup / (self.h + ".tsq")).read_bytes()
+        token = (self.backup / (self.h + ".tsr")).read_bytes()
+        issued = verify_exchange(query, token, self.trust, self.h, synthetic.OID)
+        reviewed = issued + timedelta(seconds=1)
+        receipt = {"cohort": "FF-P0-C1", "authority": "synthetic",
+                   "review_ref": "synthetic", "commitment": self.h,
+                   "receipt_sha256": sha(token), "query_sha256": sha(query),
+                   "timestamp_at": issued.isoformat(), "reviewed_at": reviewed.isoformat()}
+        self.json_write("receipts.json", [receipt])
+        report = audit(self.root, self.backup, reviewed, require_exchange=True)
+        self.assertTrue(report["all_query_responses_verified"])
+        receipt["query_sha256"] = "0" * 64
+        self.json_write("receipts.json", [receipt])
+        with self.assertRaises(ValueError):
+            audit(self.root, self.backup, reviewed, require_exchange=True)
         with self.assertRaises(ValueError):
             submit(self.root, self.backup, self.h, confirmed=True, transport=transport)
 
