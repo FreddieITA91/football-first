@@ -41,57 +41,61 @@ def locked_state(path):
 def preflight(path, now=None):
     now = now or datetime.now(timezone.utc)
     with locked_state(path) as root:
-        generation = current(root)
-        orphan = any(p != generation for p in root.glob(".stage-*"))
-        if orphan:
-            raise ValueError("Unresolved staging directory")
-        # Validate a temporary view, never write the research ledger.
-        with tempfile.TemporaryDirectory(prefix=".preflight-", dir=root) as tmp:
-            view = Path(tmp)
-            data = view / "data"
-            data.mkdir(mode=0o700)
-            if generation:
-                for name in STATE:
-                    p = generation / "data" / name
-                    if p.exists():
-                        shutil.copyfile(private_file(p), data / name)
-            for name in INPUTS:
-                p = root / "inputs" / name
-                if p.exists() or p.is_symlink():
+        return _preflight_locked(root, now)
+
+
+def _preflight_locked(root, now):
+    generation = current(root)
+    orphan = any(p != generation for p in root.glob(".stage-*"))
+    if orphan:
+        raise ValueError("Unresolved staging directory")
+    # Validate a temporary view, never write the research ledger.
+    with tempfile.TemporaryDirectory(prefix=".preflight-", dir=root) as tmp:
+        view = Path(tmp)
+        data = view / "data"
+        data.mkdir(mode=0o700)
+        if generation:
+            for name in STATE:
+                p = generation / "data" / name
+                if p.exists():
                     shutil.copyfile(private_file(p), data / name)
-            def load(name, default):
-                p = data / name
-                return json.loads(p.read_text()) if p.exists() else default
-            policy = load("source_approvals.json", {"providers": [], "pairs": []})
-            evidence = assess(policy, load("outcome_evidence.json", []))
-            pairs = sum(timestamp(p["approved_at"]) <= now for p in policy["pairs"])
-            ready, reason = registry_ready(view, now)
-            candidates = [m for m in evidence["matches"] if timestamp(m["observed_at"]) <= now]
-            outcomes = reviewed_outcomes(view, candidates, now)
-            if generation:
-                previous = generation / "data/verified_outcomes.json"
-                if previous.exists() and any(r not in outcomes for r in json.loads(previous.read_text())):
-                    raise ValueError("Previously reviewed outcomes missing or changed")
-            counts = {name: len(eligible_rows(load(name, []), policy, now))
-                      for name in ("approved_fixtures.json", "approved_history.json")}
-            calibration = len(read(data / STATE[0]))
-            holdout = len(read(data / STATE[1]))
-            blockers = []
-            if not pairs:
-                blockers.append("independent_source_approval_missing")
-            if not ready:
-                blockers.append(reason)
-            if not counts["approved_fixtures.json"]:
-                blockers.append("eligible_fixtures_missing")
-            if not counts["approved_history.json"]:
-                blockers.append("eligible_history_missing")
-            return dict(local_checks_passed=not blockers, blockers=blockers,
-                        approved_pairs=pairs, persistence_review_record=ready,
-                        eligible_fixtures=counts["approved_fixtures.json"],
-                        eligible_history=counts["approved_history.json"],
-                        reviewed_outcomes=len(outcomes), calibration=calibration,
-                        holdout=holdout, external_controls_verified=False,
-                        scientific_validation=False)
+        for name in INPUTS:
+            p = root / "inputs" / name
+            if p.exists() or p.is_symlink():
+                shutil.copyfile(private_file(p), data / name)
+        def load(name, default):
+            p = data / name
+            return json.loads(p.read_text()) if p.exists() else default
+        policy = load("source_approvals.json", {"providers": [], "pairs": []})
+        evidence = assess(policy, load("outcome_evidence.json", []))
+        pairs = sum(timestamp(p["approved_at"]) <= now for p in policy["pairs"])
+        ready, reason = registry_ready(view, now)
+        candidates = [m for m in evidence["matches"] if timestamp(m["observed_at"]) <= now]
+        outcomes = reviewed_outcomes(view, candidates, now)
+        if generation:
+            previous = generation / "data/verified_outcomes.json"
+            if previous.exists() and any(r not in outcomes for r in json.loads(previous.read_text())):
+                raise ValueError("Previously reviewed outcomes missing or changed")
+        counts = {name: len(eligible_rows(load(name, []), policy, now))
+                  for name in ("approved_fixtures.json", "approved_history.json")}
+        calibration = len(read(data / STATE[0]))
+        holdout = len(read(data / STATE[1]))
+        blockers = []
+        if not pairs:
+            blockers.append("independent_source_approval_missing")
+        if not ready:
+            blockers.append(reason)
+        if not counts["approved_fixtures.json"]:
+            blockers.append("eligible_fixtures_missing")
+        if not counts["approved_history.json"]:
+            blockers.append("eligible_history_missing")
+        return dict(local_checks_passed=not blockers, blockers=blockers,
+                    approved_pairs=pairs, persistence_review_record=ready,
+                    eligible_fixtures=counts["approved_fixtures.json"],
+                    eligible_history=counts["approved_history.json"],
+                    reviewed_outcomes=len(outcomes), calibration=calibration,
+                    holdout=holdout, external_controls_verified=False,
+                    scientific_validation=False)
 
 def backup_root(path):
     p = Path(path)

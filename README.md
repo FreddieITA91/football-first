@@ -29,3 +29,7 @@ The scientific report includes aggregate evidence diagnostics. Local inputs
 data/reverse_audit.jsonl) are optional and must not be published.
 See docs/evidence_contract.md for schemas and limitations.
 No outcome is automatically promoted to the scientific dataset.
+
+## Consolidated private acceptance (M/N)
+See docs/block_m_n_acceptance.md. Local technical checks do not authorize
+real enrollment or establish predictive validity.

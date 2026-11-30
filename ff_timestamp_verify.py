@@ -108,91 +108,95 @@ def audit(state, evidence, now=None, require_exchange=False, require_revocation=
     if require_revocation and not require_exchange:
         raise ValueError("Revocation requires original exchange")
     with locked_state(state) as root:
-        folder = backup_root(evidence)
-        if folder == root or root in folder.parents or folder in root.parents:
-            raise ValueError("Evidence and research state must be separate")
-        policy_bytes = read_private(folder / "policy.json")
-        policy = json.loads(policy_bytes)
-        if not isinstance(policy, dict) or policy.get("cohort") != "FF-P0-C1":
-            raise ValueError("Invalid trust policy")
-        authority = label(policy, "authority")
-        label(policy, "review_ref")
-        approved = timestamp(label(policy, "approved_at"))
-        if approved > now:
-            raise ValueError("Future trust approval")
-        oid = label(policy, "policy_oid")
-        if not re.fullmatch(r"[0-2](?:\.[0-9]+){2,}", oid):
-            raise ValueError("Numeric policy OID required")
-        margin = policy.get("clock_error_seconds")
-        if type(margin) is not int or not 1 <= margin <= 300:
-            raise ValueError("Reviewed clock uncertainty of 1–300 seconds required")
-        uncertainty = timedelta(seconds=margin)
-        trust = read_private(folder / "roots.pem")
-        if sha(trust) != policy.get("roots_sha256"):
-            raise ValueError("Trust bundle digest mismatch")
+        return _audit_locked(root, evidence, now, require_exchange, require_revocation, require_review)
+
+
+def _audit_locked(root, evidence, now, require_exchange, require_revocation, require_review):
+    folder = backup_root(evidence)
+    if folder == root or root in folder.parents or folder in root.parents:
+        raise ValueError("Evidence and research state must be separate")
+    policy_bytes = read_private(folder / "policy.json")
+    policy = json.loads(policy_bytes)
+    if not isinstance(policy, dict) or policy.get("cohort") != "FF-P0-C1":
+        raise ValueError("Invalid trust policy")
+    authority = label(policy, "authority")
+    label(policy, "review_ref")
+    approved = timestamp(label(policy, "approved_at"))
+    if approved > now:
+        raise ValueError("Future trust approval")
+    oid = label(policy, "policy_oid")
+    if not re.fullmatch(r"[0-2](?:\.[0-9]+){2,}", oid):
+        raise ValueError("Numeric policy OID required")
+    margin = policy.get("clock_error_seconds")
+    if type(margin) is not int or not 1 <= margin <= 300:
+        raise ValueError("Reviewed clock uncertainty of 1–300 seconds required")
+    uncertainty = timedelta(seconds=margin)
+    trust = read_private(folder / "roots.pem")
+    if sha(trust) != policy.get("roots_sha256"):
+        raise ValueError("Trust bundle digest mismatch")
+    if require_revocation:
+        from ff_timestamp_revocation import verify_crls
+        crls = read_private(folder / "crls.pem")
+        if sha(crls) != policy.get("crls_sha256"):
+            raise ValueError("CRL bundle digest mismatch")
+    if require_review:
+        from ff_timestamp_review import review_binding, receipt_binding
+        review = json.loads(read_private(folder / "independent_review.json"))
+        review_binding(review, policy, policy_bytes, crls, now)
+    receipts = json.loads(read_private(folder / "receipts.json"))
+    if not isinstance(receipts, list):
+        raise ValueError("Receipt list required")
+    rows = commitments(root)
+    seen = set()
+    for row in receipts:
+        if not isinstance(row, dict):
+            raise ValueError("Invalid receipt")
+        h = row.get("commitment")
+        if not isinstance(h, str) or h not in rows or h in seen:
+            raise ValueError("Unknown or duplicate commitment")
+        if row.get("cohort") != "FF-P0-C1" or row.get("authority") != authority:
+            raise ValueError("Wrong cohort or authority")
+        label(row, "review_ref")
+        declared = timestamp(label(row, "timestamp_at"))
+        reviewed = timestamp(label(row, "reviewed_at"))
+        token = read_private(folder / (h + ".tsr"))
+        if sha(token) != row.get("receipt_sha256"):
+            raise ValueError("Receipt token digest mismatch")
+        if require_exchange:
+            from ff_timestamp_exchange import verify_exchange
+            query = read_private(folder / (h + ".tsq"))
+            if sha(query) != row.get("query_sha256"):
+                raise ValueError("Original query digest mismatch")
+            issued = verify_exchange(query, token, trust, h, oid)
+        else:
+            issued = verify_token(token, trust, h, oid)
+        _, start, end = rows[h]
+        if (declared != issued or approved > issued - uncertainty
+                or start > issued - uncertainty or issued + uncertainty >= end
+                or not issued <= reviewed <= now):
+            raise ValueError("Signed time outside approved prospective window")
         if require_revocation:
-            from ff_timestamp_revocation import verify_crls
-            crls = read_private(folder / "crls.pem")
-            if sha(crls) != policy.get("crls_sha256"):
-                raise ValueError("CRL bundle digest mismatch")
+            verify_crls(token, trust, crls, h, issued, now)
         if require_review:
-            from ff_timestamp_review import review_binding, receipt_binding
-            review = json.loads(read_private(folder / "independent_review.json"))
-            review_binding(review, policy, policy_bytes, crls, now)
-        receipts = json.loads(read_private(folder / "receipts.json"))
-        if not isinstance(receipts, list):
-            raise ValueError("Receipt list required")
-        rows = commitments(root)
-        seen = set()
-        for row in receipts:
-            if not isinstance(row, dict):
-                raise ValueError("Invalid receipt")
-            h = row.get("commitment")
-            if not isinstance(h, str) or h not in rows or h in seen:
-                raise ValueError("Unknown or duplicate commitment")
-            if row.get("cohort") != "FF-P0-C1" or row.get("authority") != authority:
-                raise ValueError("Wrong cohort or authority")
-            label(row, "review_ref")
-            declared = timestamp(label(row, "timestamp_at"))
-            reviewed = timestamp(label(row, "reviewed_at"))
-            token = read_private(folder / (h + ".tsr"))
-            if sha(token) != row.get("receipt_sha256"):
-                raise ValueError("Receipt token digest mismatch")
-            if require_exchange:
-                from ff_timestamp_exchange import verify_exchange
-                query = read_private(folder / (h + ".tsq"))
-                if sha(query) != row.get("query_sha256"):
-                    raise ValueError("Original query digest mismatch")
-                issued = verify_exchange(query, token, trust, h, oid)
-            else:
-                issued = verify_token(token, trust, h, oid)
-            _, start, end = rows[h]
-            if (declared != issued or approved > issued - uncertainty
-                    or start > issued - uncertainty or issued + uncertainty >= end
-                    or not issued <= reviewed <= now):
-                raise ValueError("Signed time outside approved prospective window")
-            if require_revocation:
-                verify_crls(token, trust, crls, h, issued, now)
-            if require_review:
-                receipt_binding(row, review, issued, now)
-            seen.add(h)
-        counts = {}
-        for phase in ("calibration", "holdout"):
-            subset = {h for h, (p, _, _) in rows.items() if p == phase}
-            missing = subset - seen
-            counts[phase] = {"observations": len(subset),
-                             "cryptographically_verified": len(subset & seen),
-                             "missing_tokens": len(missing),
-                             "missing_after_kickoff": sum(rows[h][2] <= now for h in missing)}
-        return {"cohort": "FF-P0-C1", "coverage": counts,
-                "all_tokens_cryptographically_verified": bool(rows) and len(seen) == len(rows),
-                "all_query_responses_verified": require_exchange and bool(rows) and len(seen) == len(rows),
-                "trust_independence_verified": False,
-                "revocation_checked": require_revocation and bool(rows) and len(seen) == len(rows),
-                "review_declarations_checked": require_review and bool(rows) and len(seen) == len(rows),
-                "reviewer_identity_authenticated": False,
-                "external_timestamp_verified": False, "enrollment_authorized": False,
-                "scientific_validation": False}
+            receipt_binding(row, review, issued, now)
+        seen.add(h)
+    counts = {}
+    for phase in ("calibration", "holdout"):
+        subset = {h for h, (p, _, _) in rows.items() if p == phase}
+        missing = subset - seen
+        counts[phase] = {"observations": len(subset),
+                         "cryptographically_verified": len(subset & seen),
+                         "missing_tokens": len(missing),
+                         "missing_after_kickoff": sum(rows[h][2] <= now for h in missing)}
+    return {"cohort": "FF-P0-C1", "coverage": counts,
+            "all_tokens_cryptographically_verified": bool(rows) and len(seen) == len(rows),
+            "all_query_responses_verified": require_exchange and bool(rows) and len(seen) == len(rows),
+            "trust_independence_verified": False,
+            "revocation_checked": require_revocation and bool(rows) and len(seen) == len(rows),
+            "review_declarations_checked": require_review and bool(rows) and len(seen) == len(rows),
+            "reviewer_identity_authenticated": False,
+            "external_timestamp_verified": False, "enrollment_authorized": False,
+            "scientific_validation": False}
 
 
 def main():
