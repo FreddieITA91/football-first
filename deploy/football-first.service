@@ -1,0 +1,21 @@
+# Example only: review paths, service account, storage and controls before installation.
+[Unit]
+Description=Football First private prospective research runner
+ConditionPathIsDirectory=/var/lib/football-first/inputs
+
+[Service]
+Type=oneshot
+User=football-first
+Group=football-first
+WorkingDirectory=/opt/football-first
+UMask=0077
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=/usr/bin/python3 -m ff_operations preflight --state /var/lib/football-first --require-ready
+ExecStart=/usr/bin/python3 -m ff_private_runner --state /var/lib/football-first
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/football-first
+StandardOutput=null
+StandardError=journal

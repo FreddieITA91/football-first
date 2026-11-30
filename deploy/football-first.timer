@@ -1,0 +1,11 @@
+# Example cadence; not installed or enabled by the repository.
+[Unit]
+Description=Football First hourly research cycle
+
+[Timer]
+OnCalendar=hourly
+Persistent=false
+Unit=football-first.service
+
+[Install]
+WantedBy=timers.target
