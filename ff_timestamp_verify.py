@@ -97,16 +97,22 @@ def verify_token(token, trust, commitment, policy_oid):
         return issued
 
 
-def audit(state, evidence, now=None, require_exchange=False):
+def audit(state, evidence, now=None, require_exchange=False, require_revocation=False,
+          require_review=False):
     """Read-only check. Does not confer independence, approval or enrollment."""
     now = now or datetime.now(timezone.utc)
     if now.utcoffset() is None:
         raise ValueError("Timezone required")
+    if require_review and not require_revocation:
+        raise ValueError("Review requires revocation check")
+    if require_revocation and not require_exchange:
+        raise ValueError("Revocation requires original exchange")
     with locked_state(state) as root:
         folder = backup_root(evidence)
         if folder == root or root in folder.parents or folder in root.parents:
             raise ValueError("Evidence and research state must be separate")
-        policy = json.loads(read_private(folder / "policy.json"))
+        policy_bytes = read_private(folder / "policy.json")
+        policy = json.loads(policy_bytes)
         if not isinstance(policy, dict) or policy.get("cohort") != "FF-P0-C1":
             raise ValueError("Invalid trust policy")
         authority = label(policy, "authority")
@@ -124,6 +130,15 @@ def audit(state, evidence, now=None, require_exchange=False):
         trust = read_private(folder / "roots.pem")
         if sha(trust) != policy.get("roots_sha256"):
             raise ValueError("Trust bundle digest mismatch")
+        if require_revocation:
+            from ff_timestamp_revocation import verify_crls
+            crls = read_private(folder / "crls.pem")
+            if sha(crls) != policy.get("crls_sha256"):
+                raise ValueError("CRL bundle digest mismatch")
+        if require_review:
+            from ff_timestamp_review import review_binding, receipt_binding
+            review = json.loads(read_private(folder / "independent_review.json"))
+            review_binding(review, policy, policy_bytes, crls, now)
         receipts = json.loads(read_private(folder / "receipts.json"))
         if not isinstance(receipts, list):
             raise ValueError("Receipt list required")
@@ -156,6 +171,10 @@ def audit(state, evidence, now=None, require_exchange=False):
                     or start > issued - uncertainty or issued + uncertainty >= end
                     or not issued <= reviewed <= now):
                 raise ValueError("Signed time outside approved prospective window")
+            if require_revocation:
+                verify_crls(token, trust, crls, h, issued, now)
+            if require_review:
+                receipt_binding(row, review, issued, now)
             seen.add(h)
         counts = {}
         for phase in ("calibration", "holdout"):
@@ -168,7 +187,10 @@ def audit(state, evidence, now=None, require_exchange=False):
         return {"cohort": "FF-P0-C1", "coverage": counts,
                 "all_tokens_cryptographically_verified": bool(rows) and len(seen) == len(rows),
                 "all_query_responses_verified": require_exchange and bool(rows) and len(seen) == len(rows),
-                "trust_independence_verified": False, "revocation_checked": False,
+                "trust_independence_verified": False,
+                "revocation_checked": require_revocation and bool(rows) and len(seen) == len(rows),
+                "review_declarations_checked": require_review and bool(rows) and len(seen) == len(rows),
+                "reviewer_identity_authenticated": False,
                 "external_timestamp_verified": False, "enrollment_authorized": False,
                 "scientific_validation": False}
 
@@ -179,9 +201,12 @@ def main():
     parser.add_argument("--evidence", required=True)
     parser.add_argument("--require-complete", action="store_true")
     parser.add_argument("--require-exchange", action="store_true")
+    parser.add_argument("--require-revocation", action="store_true")
+    parser.add_argument("--require-review", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
-    result = audit(args.state, args.evidence, require_exchange=args.require_exchange)
+    result = audit(args.state, args.evidence, require_exchange=args.require_exchange,
+                   require_revocation=args.require_revocation, require_review=args.require_review)
     print(json.dumps(result, sort_keys=True))
     return 2 if args.require_complete and not result["all_tokens_cryptographically_verified"] else 0
 
