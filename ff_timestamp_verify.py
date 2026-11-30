@@ -97,7 +97,7 @@ def verify_token(token, trust, commitment, policy_oid):
         return issued
 
 
-def audit(state, evidence, now=None):
+def audit(state, evidence, now=None, require_exchange=False):
     """Read-only check. Does not confer independence, approval or enrollment."""
     now = now or datetime.now(timezone.utc)
     if now.utcoffset() is None:
@@ -143,7 +143,14 @@ def audit(state, evidence, now=None):
             token = read_private(folder / (h + ".tsr"))
             if sha(token) != row.get("receipt_sha256"):
                 raise ValueError("Receipt token digest mismatch")
-            issued = verify_token(token, trust, h, oid)
+            if require_exchange:
+                from ff_timestamp_exchange import verify_exchange
+                query = read_private(folder / (h + ".tsq"))
+                if sha(query) != row.get("query_sha256"):
+                    raise ValueError("Original query digest mismatch")
+                issued = verify_exchange(query, token, trust, h, oid)
+            else:
+                issued = verify_token(token, trust, h, oid)
             _, start, end = rows[h]
             if (declared != issued or approved > issued - uncertainty
                     or start > issued - uncertainty or issued + uncertainty >= end
@@ -160,6 +167,7 @@ def audit(state, evidence, now=None):
                              "missing_after_kickoff": sum(rows[h][2] <= now for h in missing)}
         return {"cohort": "FF-P0-C1", "coverage": counts,
                 "all_tokens_cryptographically_verified": bool(rows) and len(seen) == len(rows),
+                "all_query_responses_verified": require_exchange and bool(rows) and len(seen) == len(rows),
                 "trust_independence_verified": False, "revocation_checked": False,
                 "external_timestamp_verified": False, "enrollment_authorized": False,
                 "scientific_validation": False}
@@ -170,9 +178,10 @@ def main():
     parser.add_argument("--state", required=True)
     parser.add_argument("--evidence", required=True)
     parser.add_argument("--require-complete", action="store_true")
+    parser.add_argument("--require-exchange", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
-    result = audit(args.state, args.evidence)
+    result = audit(args.state, args.evidence, require_exchange=args.require_exchange)
     print(json.dumps(result, sort_keys=True))
     return 2 if args.require_complete and not result["all_tokens_cryptographically_verified"] else 0
 
