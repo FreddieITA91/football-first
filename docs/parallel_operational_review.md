@@ -15,3 +15,13 @@ Open items: independent verification of current root/signing identities, exact p
 ## Source and host blockers
 
 See SOURCE_REVIEW.md for the newly documented OpenFootball/OpenLigaDB relationship and alternative candidate. The owner or a designated independent reviewer should obtain and record actual provenance and retention rights before source pair approval. Do not confuse independent operator, independent source origin and independent scientific holdout. Preserve unchanged FF-P0, FF-P0-C1, 100+100 design and five excluded historical records. No new development block. No paid resources. 
+
+## 2026-12-01 — alwaysdata support response (operator-provided screenshot)
+
+The support response dated 2026-12-01 09:13 confirms that storage is local to the HTTP server and that remote-access, scheduled-task and service servers access it via NFS 4.2. It explicitly permits the proposed lightweight hourly Python task with a few HTTPS requests to authorized sources, provided the task is short. The provider refers the operator to NFS documentation rather than giving specific guarantees about cross-client flock, atomic replacement or fsync durability. This is not a persistence approval or evidence of local storage on the actual writer host.
+
+Linux NFS locking semantics depend on client mount options (including local_lock); see https://man7.org/linux/man-pages/man5/nfs.5.html . Single-client synthetic tests do not establish cross-host lock exclusion or crash durability. The existing durable_local admission requirement is unchanged. No approval file or real observation may be created on this basis.
+
+A diagnostic-only scheduler smoke test may be configured through Advanced > Scheduled tasks (https://help.alwaysdata.com/en/docs/web-hosting/tasks/), frequency every 60 minutes, Command type:
+    cd "$HOME/ff-engine" && PYTHON_VERSION=3.12 PYTHONDONTWRITEBYTECODE=1 python -m ff_operations preflight --state "$HOME/ff-state"
+This command runs preflight only (no cohort runner, no network acquisition, no predictions, no scientific enrollment); a local lock file and temporary verification directory may be used. Omitting --require-ready allows the expected blocker report to be logged without treating missing approvals as a job crash. A successful process exit does not imply readiness. Disable the diagnostic schedule after confirming a log entry. Scheduler creation and actual execution have not been independently observed. Continue independent source, TSA and backup review separately. Do not enable the scientific scheduler.
