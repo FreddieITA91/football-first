@@ -4,6 +4,7 @@ import tempfile
 import re
 
 from ff_anchor_audit import HEX
+from ff_tsa_oid import request_policy
 from ff_timestamp_verify import MAX_BYTES, field, openssl, verify_token
 
 
@@ -52,7 +53,7 @@ def verify_exchange(query, token, trust, commitment, oid):
         request.write_bytes(query)
         details = openssl(["-query", "-in", str(request), "-text"], folder, roots)
         check_nonce(details)
-        if field(details, "Hash Algorithm") != "sha256" or field(details, "Policy OID") != oid:
+        if field(details, "Hash Algorithm") != "sha256" or request_policy(query) != oid:
             raise ValueError("Unexpected query hash or policy")
         result = openssl(["-verify", "-in", str(response), "-queryfile", str(request),
                           "-CAfile", str(roots), "-CApath", str(folder / "empty"),

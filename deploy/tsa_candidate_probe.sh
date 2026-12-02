@@ -2,6 +2,7 @@
 # One-shot candidate TSA diagnostic. Never writes research state.
 set -euo pipefail
 umask 077
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 d=$(mktemp -d)
 trap 'rm -rf -- "$d"' EXIT
 cd "$d"
@@ -34,4 +35,6 @@ code=$(curl --fail --silent --show-error --proto '=https' --max-time 20 --max-fi
 grep -qiE '^Content-Type:[[:space:]]*application/timestamp-reply([;[:space:]]|$)' headers
 openssl ts -verify -in sample.tsr -queryfile sample.tsq -CAfile root.pem -auth_level 2
 openssl ts -reply -in sample.tsr -text | grep -E '^(Status:|Policy OID:|Hash Algorithm:|Time stamp:|Accuracy:|Nonce:)'
+printf 'Numeric policy OID: '
+python3 "$repo/ff_tsa_oid.py" sample.tsr
 echo 'TSA synthetic exchange: OK (not approved; no real records)'

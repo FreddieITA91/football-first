@@ -12,6 +12,7 @@ import tempfile
 
 from ff_anchor_audit import commitments, HEX
 from ff_data import timestamp
+from ff_tsa_oid import response_policy
 from ff_operations import backup_root, locked_state, private_file
 
 MAX_BYTES = 4 * 1024 * 1024
@@ -85,7 +86,7 @@ def verify_token(token, trust, commitment, policy_oid):
         details = openssl(["-reply", "-in", str(response), "-text"], directory, roots)
         if (field(details, "Status") != "Granted."
                 or field(details, "Hash Algorithm") != "sha256"
-                or field(details, "Policy OID") != policy_oid):
+                or response_policy(token) != policy_oid):
             raise ValueError("Unsupported response status, hash or policy")
         issued = signed_time(field(details, "Time stamp"))
         result = openssl(["-verify", "-in", str(response), "-digest", commitment,

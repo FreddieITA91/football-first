@@ -63,6 +63,23 @@ class ExchangeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_exchange(query, token, trust, digest, "1.2.3.4.5.6.7.8.10")
 
+    def test_openssl_oid_alias_does_not_change_the_signed_numeric_policy(self):
+        from ff_timestamp_verify import field
+        digest = "a" * 64
+        known_oid = "1.3.6.1.5.5.7.2.1"
+        config = self.keydir / "tsa.cnf"
+        old = config.read_text()
+        self.addCleanup(config.write_text, old)
+        config.write_text(old.replace("other_policies=", "other_policies=" + known_oid + ","))
+        query = make_query(digest, known_oid)
+        token = self.sign(query)
+        details = self.command("ts", "-reply", "-in", "token.tsr", "-text").decode("ascii")
+        self.assertNotEqual(field(details, "Policy OID"), known_oid)
+        trust = (self.keydir / "ca.pem").read_bytes()
+        self.assertIsNotNone(verify_exchange(query, token, trust, digest, known_oid))
+        with self.assertRaises(ValueError):
+            verify_exchange(query, token, trust, digest, synthetic.OID)
+
     def test_submit_with_synthetic_transport_no_state_mutation(self):
         from ff_private_runner import inventory
         gen = self.prepare()
