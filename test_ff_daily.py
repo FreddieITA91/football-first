@@ -1,0 +1,137 @@
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+import json
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
+from ff_daily import SCHEMA, evaluate, run
+
+T = datetime(2026, 12, 3, 10, tzinfo=timezone.utc)
+SOURCES = {"fixtures": ["fixture"], "alpha": ["result"], "beta": ["result"],
+           "book": ["market"], "stats": ["tactical"], "club": ["news"]}
+
+
+def dt(t):
+    return t.isoformat()
+
+
+def evidence(provider, key, time):
+    return dict(provider=provider, observed_at=dt(time), source_ref=f"https://{provider}.example/{key}",
+                payload_hash=sha256(f"{provider}/{key}/{dt(time)}".encode()).hexdigest())
+
+
+def fixture(key, kickoff, home, away):
+    return dict(match_id=key, kickoff=dt(kickoff), home=home, away=away, competition="BL1", season="2026")
+
+
+def result(f, provider, at, score=None):
+    k = datetime.fromisoformat(f["kickoff"])
+    return {**f, **evidence(provider,f["match_id"],at), "actual_kickoff":dt(k+timedelta(seconds=10)),
+            "final_at":dt(k+timedelta(minutes=110)), "score":score or [2,1], "status":"FINISHED"}
+
+
+class Daily(unittest.TestCase):
+    def setUp(self):
+        handle=tempfile.TemporaryDirectory()
+        self.addCleanup(handle.cleanup)
+        self.root=Path(handle.name)
+        self.write("source-policy.json",{"mode":"shadow_only","sources":[
+            {"provider":p,"origin_group":p,"approved_at":dt(T-timedelta(days=60)),
+             "uses":roles,"review_ref":f"synthetic-{p}"} for p,roles in SOURCES.items()]})
+
+    def write(self, name, value):
+        p=self.root/name
+        p.write_text(json.dumps(value))
+        p.chmod(0o600)
+
+    def inputs(self):
+        f=fixture("future",T+timedelta(hours=2),"h","a")
+        past=[]
+        tactical=[]
+        for i in range(6):
+            row=fixture(f"m{i}",T-timedelta(days=i+1),"h" if i<3 else "v", "a" if i>=3 else "w")
+            for provider in ("alpha","beta"):
+                past.append(result(row,provider,T-timedelta(minutes=2)))
+            tactical.append({**row,**evidence("stats",row["match_id"],T-timedelta(hours=1)),
+                             "final_at":past[-1]["final_at"],"metrics":{"xg":[1.7,.8],"corners":[4,2]}})
+        q=[{**evidence("book",f"future-{book}-{h}",T-timedelta(hours=h)), **f,
+            "bookmaker":book,"market":"1X2_FT","decimal":[2+h/4,3.8,4.2]} for h in (1,3) for book in ("a","b")]
+        n={**evidence("club","absence",T-timedelta(hours=2)),"match_id":"future","team":"h",
+           "kind":"injury","summary":"Synthetic confirmed absence","player":"player-x"}
+        coverage=[{**evidence("fixtures","coverage",T),"competition":"BL1","day":"2026-12-03","status":"COMPLETE"}]
+        return f,{"generated_at":dt(T),"fixture":[{**f,**evidence("fixtures","future",T),"status":"SCHEDULED"}],
+                  "result":past,"tactical":tactical,"market":q,"news":[n],"coverage":coverage}
+
+    def test_scan_compare_and_conflict_with_retries(self):
+        f, rows=self.inputs()
+        self.write("snapshot.json",rows)
+        a=run(self.root,T)
+        p=a["predictions_today"][0]
+        self.assertEqual(a["predictions_added"],1)
+        self.assertEqual(a["fully_scanned"],["BL1"])
+        self.assertIn("PL",a["missing_or_partial_competitions"])
+        self.assertIn("corners",p["tactical_context"])
+        self.assertEqual(p["xg"]["provider"],"stats")
+        self.assertNotEqual(p["market"]["movement"],[0,0,0])
+        self.assertEqual(set(p["profiles"]),{"base","xg","market","combined"})
+        self.assertEqual(p["applied"],"base")
+        self.assertFalse(p["news_changes_probability"])
+        self.assertEqual(run(self.root,T)["predictions_added"],0)
+        end=T+timedelta(hours=5)
+        rows={"generated_at":dt(end),"result":[result(f,"alpha",end)]}
+        self.write("snapshot.json",rows)
+        self.assertEqual(run(self.root,end)["unsettled"]["awaiting_verified_result"],1)
+        rows["result"]=[result(f,"beta",end)]
+        self.write("snapshot.json",rows)
+        b=run(self.root,end)
+        self.assertEqual(b["scored_history"],1)
+        self.assertEqual(b["settled_today"][0]["outcome"],"home")
+        self.assertEqual(b["daily_metrics"]["base"]["sample"],1)
+        self.assertEqual(b["rule_checks"]["market"]["status"],"insufficient_sample")
+        rows["result"]=[result(f,"beta",end+timedelta(minutes=1),[0,2])]
+        rows["generated_at"]=dt(end+timedelta(minutes=1))
+        self.write("snapshot.json",rows)
+        c=run(self.root,end+timedelta(minutes=1))
+        self.assertEqual(c["scored_history"],0)
+        self.assertEqual(c["quarantined_result_ids"],["future"])
+        self.assertEqual(c["predictions_today"][0],p)
+        self.assertEqual(json.loads((self.root/"daily.json").read_text()),c)
+
+    def test_reject_future_rows_same_upstream_and_unsafe_path(self):
+        f, rows=self.inputs()
+        rows["market"][0]["observed_at"]=dt(T+timedelta(minutes=1))
+        policy=json.loads((self.root/"source-policy.json").read_text())
+        next(p for p in policy["sources"] if p["provider"]=="beta")["origin_group"]="alpha"
+        self.write("source-policy.json",policy)
+        self.write("snapshot.json",rows)
+        r=run(self.root,T+timedelta(minutes=2))
+        self.assertEqual(r["predictions_added"],0)
+        self.assertEqual(r["rejected_input_rows"],{"market":1})
+        self.assertEqual(r["skips"]["insufficient_verified_history"],1)
+        (self.root/"snapshot.json").chmod(0o644)
+        with self.assertRaises(ValueError):
+            run(self.root,T)
+        with patch.dict("os.environ",{"GITHUB_ACTIONS":"true"}), self.assertRaises(ValueError):
+            run(self.root,T)
+
+    def test_revision_requires_improvement_on_both_time_windows(self):
+        with sqlite3.connect(":memory:") as db:
+            db.executescript(SCHEMA)
+            final={}
+            for i in range(64):
+                k=T-timedelta(days=1+i//8)
+                f=fixture(f"m{i}",k,"h","a")
+                f.update(issued=dt(k-timedelta(hours=2)),applied="base",pick="away",
+                         profiles={p:dict(home=h,draw=.2,away=.8-h,total_ge_3=.4,both_score=.4)
+                                   for p,h in (("base",.2),("xg",.6))})
+                db.execute("INSERT INTO forecasts VALUES (?,?,?,?)",(f["match_id"],f["kickoff"],f["issued"],json.dumps(f)))
+                final[f["match_id"]] = {**f,"score":[1,0],"actual_kickoff":f["kickoff"]}
+            settled,_,checks,chosen=evaluate(db,final,set(),"base",T-timedelta(days=10),T,ZoneInfo("Europe/Rome"))
+            self.assertEqual((len(settled),checks["xg"]["matched_per_window"],chosen),(64,[32,32],"xg"))
+            for k in range(32):
+                final[f"m{k}"]["score"]=[0,1]
+            self.assertEqual(evaluate(db,final,set(),"base",T-timedelta(days=10),T,ZoneInfo("Europe/Rome"))[-1],"base")
+            self.assertEqual(evaluate(db,final,set(),"base",T-timedelta(hours=3),T,ZoneInfo("Europe/Rome"))[-1],"base")

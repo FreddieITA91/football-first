@@ -1,0 +1,23 @@
+# Example only. Separate from football-first.service and FF-P0-C1 state.
+[Unit]
+Description=FootballFirst private daily football research (shadow mode)
+RequiresMountsFor=/var/lib/football-first-shadow
+ConditionPathIsDirectory=/var/lib/football-first-shadow
+
+[Service]
+Type=oneshot
+User=football-first
+Group=football-first
+WorkingDirectory=/opt/football-first
+UMask=0077
+Environment=PYTHONDONTWRITEBYTECODE=1
+# Optional override after documented permission and quota review only:
+# EnvironmentFile=/etc/football-first/shadow-private.env
+# ExecStartPre=/usr/bin/python3 -m ff_daily_fd --state /var/lib/football-first-shadow --enable-reviewed-api
+ExecStart=/usr/bin/python3 -m ff_daily --state /var/lib/football-first-shadow
+TimeoutStartSec=8min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/football-first-shadow

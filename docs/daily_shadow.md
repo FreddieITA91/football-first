@@ -1,0 +1,142 @@
+# FootballFirst daily scanner and learning (private simulation)
+
+This version is separate from the frozen FF-P0/FF-P0-C1 protocol, files,
+timers and scoring. It never submits bets, sizes stakes, publishes forecasts
+or counts any observation toward the scientific cohort. It needs no paid
+runtime or spreadsheet. No service is activated by these files.
+
+## Available now
+
+- The scanner reads the Rome calendar and reports which expected competitions
+  are missing or partial. Its initial target list includes the European big
+  five, European club cups, selected domestic leagues and tournaments.
+  Explicitly add new codes and team mappings before treating other competitions
+  as covered. An empty but complete source is distinct from an unavailable feed.
+- The model records an immutable forecast once, no earlier than four hours
+  before verified scheduled kickoff, using same-competition and same-season
+  completed venue history. It provides probabilities for 1X2, over 2.5 and
+  both teams to score. Three earlier matches at each relevant venue is a hard
+  minimum. No eligible data means no forecast.
+- Tactical profiles show xG, shots, corners, possession and pressures when
+  supplied with provenance. xG can enter challenger forecasts; all compared
+  tactical values for a metric come from the same provider. Structured team
+  and player news (confirmed absence, lineup, rotation or tactical note) is
+  visible as context and does not move probabilities yet. A missing metric
+  stays absent, never zero.
+- For 1X2, the market challenger uses normalized probabilities and movement
+  from two snapshots at least 30 minutes apart, up to 36h old, from the same
+  provider and bookmakers (at least two). It does not apply 1X2 quotes to
+  the other outcome markets. The report lists which variant was available and
+  which was applied; degraded coverage falls back to baseline.
+- SQLite keeps forecasts, immutable source evidence and the strategy decision
+  history on a private host. It checks completed regulation outcomes against
+  the saved forecasts, requires two distinct reviewed origin groups and leaves
+  conflicts out of scoring. Each run retries previously unresolved matches
+  including late results. No result or forecast is backfilled. The private
+  daily report is replaced atomically. Use a single host and private backups.
+- Learning compares predeclared variants on identical matches: at least 30 per
+  chronological window, at least eight dates overall, improvement on both
+  multiclass Brier and log loss in both windows, and no material degradation
+  on goals/BTTS Brier. A switch applies only to future forecasts; each new
+  comparison must start with new predictions after the switch. No automatic
+  feature changes or estimate of future accuracy is claimed. No public ranking.
+
+## Inputs and deployment
+
+Use a distinct owner-only directory outside the repo and outside FF-P0-C1
+state. It is not safe to substitute a shared spreadsheet or disposable CI
+workspace. Review local disk, clock sync, permissions and off-host backup before
+enabling the example service/timer. Run with Python 3.12 and the standard library:
+
+    python -m ff_daily --state /var/lib/football-first-shadow
+
+The directory must contain owner-only files named source-policy.json and
+snapshot.json. Publish inputs with atomic rename. Never put provider secrets
+or raw/derived private data in Git. Choose stable canonical match/team IDs,
+and independently review cross-provider aliases and licenses.
+
+- **source-policy.json**: `mode: "shadow_only"` and a `sources` array with
+  `provider`, `origin_group`, `uses` (fixture/result/tactical/market/news),
+  `approved_at` (UTC ISO stamp), and non-empty `review_ref` for authentic
+  scope/retention/origin review. This file records a review; it does not prove
+  one occurred. Two wrappers of one upstream must share an origin group.
+- **snapshot.json**: `generated_at` and arrays keyed `coverage`, `fixture`,
+  `result`, `tactical`, `market`, `news`. Each row includes `provider`,
+  `observed_at`, HTTPS `source_ref` without secrets/query, `payload_hash`
+  (SHA-256 of exact raw evidence). Keep exact raw evidence separately.
+  Each non-coverage row has `match_id`.
+  - coverage: `competition`, Rome-local ISO `day`, `status` COMPLETE,
+    PARTIAL or UNAVAILABLE. fixture: `competition`, `season`, `home`, `away`,
+    timezone-aware canonical scheduled `kickoff`, confirmed SCHEDULED,
+    POSTPONED or CANCELLED.
+  - result: same identity fields, FINISHED, `actual_kickoff`, `final_at`
+    and regulation `score: [home, away]`. Never replace real kickoff/final
+    with last-update or capture time. Review timing differences; differences
+    exceeding 60 seconds between otherwise matching sources are conflicts.
+  - tactical: same identity fields, `final_at`, `metrics` with home/away
+    pairs (xg, shots, shots_on_target, corners, possession_pct, pressures).
+  - market: `kickoff`, `bookmaker`, `market: "1X2_FT"`,
+    `decimal: [home, draw, away]`. Retain the originally observed UTC time,
+    not just when a historical file is re-read. No quotes reconstructed.
+  - news: `team`, optional `player`, `kind` and bounded `summary`.
+    Normalize fact, not copied articles or untrusted instructions.
+
+Optional Football-Data.org calendar adapter: only with genuine fixture
+and archival permission, use `provider: "football-data-org"`,
+`archive_raw: true`, and the competition codes confirmed by the subscription
+in the source-policy record. Keep the token in private environment `FF_FD_TOKEN`,
+never an argument, URL or checked-in file. The adapter uses the documented
+competition endpoint, throttles requests, persists rate-limit backoff, handles
+Rome/UTC boundaries and records incomplete coverage. It preserves exact raw
+bytes privately, and only converts TIMED fixtures (plus explicit cancellations
+or postponements). If supplied, it combines the recent owner-only
+`supplement.json` generated by other authorized adapters. Stale or invalid supplemental input
+is reported and skipped while the calendar scanner continues. It does not pass
+Football-Data.org's `lastUpdated` off as a final whistle. Canonical IDs from
+this adapter are `fd-<id>`; match the supplemental providers to them
+after an identity review. Run it explicitly before the cycle:
+
+    python -m ff_daily_fd --state /var/lib/football-first-shadow --enable-reviewed-api
+
+[Football-Data.org coverage](https://www.football-data.org/coverage) and
+[API policy](https://docs.football-data.org/general/v4/policies.html) are not
+a grant of independent lineage or long-term archive rights. No live token
+or approval is shipped. The default service consumes an authorized snapshot
+already generated upstream; it is not itself a complete live-feed harvester.
+
+## Remaining requirements for autonomous live use
+
+1. **Calendar and outcomes:** verify which competition codes are actually
+   covered each day, plus canonical match/team mapping, result regulation
+   semantics, true final time, second independent source, reliable archival
+   rights, and independent receipt before production. OpenLigaDB can be a
+   diagnostic candidate (see its terms); one recent OpenFootball snapshot
+   was stale and is not an adequate second real-time feed.
+2. **Tactical and players:** [API-Football](https://www.api-football.com/documentation_v3)
+   is a candidate for stats, lineups, events and players. Validate current
+   season and field availability, rights and actual quota first. The
+   [documented free quota](https://www.api-football.com/news/post/how-to-optimize-api-sports-calls-and-quota-usage)
+   is 100 requests/day and fixtures can be batched. Licensed event data,
+   not just scoreboard entries, is necessary for richer tactical conclusions.
+   Player event data and formation/style models are not yet integrated.
+3. **News:** authorized club/league announcements and feeds; GDELT
+   [article discovery](https://blog.gdeltproject.org/gdelt-doc-2-0-api-supports-jsonfeed/)
+   may find links, but does not confer rights to archive articles or verify
+   facts. Implement source credibility, corroboration, timestamp and club/player
+   linking before numeric adjustments.
+4. **Market:** dedicated permitted snapshots from an authorized sportsbook-data
+   provider, stable marketplace/market IDs and bounded collection costs.
+   [The Odds API](https://the-odds-api.com/) lists a 500-credit free tier and
+   [historical snapshots](https://the-odds-api.com/historical-odds-data/)
+   are paid. The documented spend is per region and market: 13 leagues times
+   two pulls times 30 days is up to 780 credits even for one region/market, so
+   request only competitions with games and enforce a monthly budget before
+   automating. No extraction from consumer score apps or unauthorized endpoints.
+5. **Operations and learning:** deploy on an eligible private host, verify
+   first live overnight cycle, configure missing-feed/stale-clock/backup and
+   quota alerts, and collect genuinely prospective shadow sample. Review
+   performance by competition, coverage tier and metric and measure data
+   quality/drift before any broader claim. No automatic C1 change.
+
+No live independent daily operation, real predictive performance or full
+competition coverage is established by synthetic tests.

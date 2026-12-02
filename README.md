@@ -33,3 +33,7 @@ No outcome is automatically promoted to the scientific dataset.
 ## Consolidated private acceptance (M/N)
 See docs/block_m_n_acceptance.md. Local technical checks do not authorize
 real enrollment or establish predictive validity.
+
+## Autonomous calendar and private simulation
+
+See [daily scanner and learning](docs/daily_shadow.md). This deliberately separate cycle does not change FF-P0 or FF-P0-C1.

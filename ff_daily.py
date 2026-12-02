@@ -1,0 +1,429 @@
+"""Private daily shadow cycle over authorized, normalized source snapshots."""
+import argparse
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+import json
+import math
+import os
+from pathlib import Path
+import re
+import sqlite3
+import stat
+import tempfile
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+from ff_daily_model import COMPETITIONS, OUTCOMES, PROFILES, bounded_number, forecast
+from ff_data import timestamp
+
+REPO = Path(__file__).resolve().parent
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS forecasts(id TEXT PRIMARY KEY, kickoff TEXT NOT NULL, issued TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS evidence(kind TEXT NOT NULL, id TEXT NOT NULL, provider TEXT NOT NULL,
+ observed TEXT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(kind,id,provider,observed,digest));
+CREATE TABLE IF NOT EXISTS strategy(at TEXT PRIMARY KEY, profile TEXT NOT NULL, decision TEXT NOT NULL);
+"""
+
+
+def stamp(value):
+    return timestamp(value).astimezone(timezone.utc)
+
+
+def j(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False)
+
+
+def identifier(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", value):
+        raise ValueError("Invalid identifier")
+    return value
+
+
+def file_mode(path):
+    s = path.lstat()
+    if not stat.S_ISREG(s.st_mode) or s.st_mode & 0o077 or s.st_uid != os.getuid():
+        raise ValueError("Expected owner-only file")
+
+
+def root_dir(folder):
+    path = Path(folder)
+    if not path.is_absolute() or path.is_symlink() or path.resolve(strict=True) != path:
+        raise ValueError("Explicit canonical state directory required")
+    s = path.stat()
+    if not stat.S_ISDIR(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077:
+        raise ValueError("Expected owner-only state directory")
+    if path == REPO or path in REPO.parents or REPO in path.parents:
+        raise ValueError("State must be outside repository")
+    return path
+
+
+def not_finite(_):
+    raise ValueError("Nonfinite JSON")
+
+
+def read(path, limit):
+    file_mode(path)
+    with path.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("Input file too large")
+    return json.loads(raw, parse_constant=not_finite)
+
+
+def policy(value):
+    if value.get("mode") != "shadow_only" or type(value.get("sources")) is not list:
+        raise ValueError("Explicit shadow-only source policy required")
+    sources = {}
+    for row in value["sources"]:
+        name = identifier(row["provider"])
+        uses = row["uses"]
+        if (name in sources or type(uses) is not list or not uses
+                or not set(uses) <= {"fixture", "result", "market", "tactical", "news"}
+                or not isinstance(row.get("review_ref"), str) or not row["review_ref"].strip()):
+            raise ValueError("Malformed source policy")
+        sources[name] = (set(uses), identifier(row["origin_group"]), stamp(row["approved_at"]))
+    return sources
+
+
+def proof(row, kind, sources, now):
+    name = identifier(row["provider"])
+    at = stamp(row["observed_at"])
+    allowed, _, approved = sources.get(name, (set(), "", now))
+    ref = urlsplit(row["source_ref"])
+    if (kind not in allowed or not approved <= at <= now or ref.scheme != "https"
+            or not ref.hostname or ref.username is not None or ref.query or ref.fragment
+            or not isinstance(row.get("payload_hash"), str) or not re.fullmatch(r"[a-f0-9]{64}", row["payload_hash"])):
+        raise ValueError("Source or observation not allowed")
+    return at
+
+
+def identity(row):
+    return (*(identifier(row[k]) for k in ("competition", "season", "home", "away")), stamp(row["kickoff"]))
+
+
+def normalize(row, kind, sources, now):
+    at = proof(row, "fixture" if kind == "coverage" else kind, sources, now)
+    if kind == "coverage":
+        identifier(row["competition"])
+        datetime.strptime(row["day"], "%Y-%m-%d")
+        if row["status"] not in ("COMPLETE", "PARTIAL", "UNAVAILABLE"):
+            raise ValueError("Invalid coverage")
+    else:
+        identifier(row["match_id"])
+    if kind in {"fixture", "result", "tactical"}:
+        *_, kickoff = identity(row)
+        if row["home"] == row["away"]:
+            raise ValueError("Duplicate team")
+    if kind == "fixture" and row["status"] not in {"SCHEDULED", "POSTPONED", "CANCELLED"}:
+        raise ValueError("Fixture status not admitted")
+    if kind == "result":
+        score = row["score"]
+        actual = stamp(row["actual_kickoff"])
+        if (row["status"] != "FINISHED" or not actual < stamp(row["final_at"]) <= at
+                or type(score) is not list or len(score) != 2 or not all(type(v) is int and 0 <= v <= 40 for v in score)):
+            raise ValueError("Result must include regulation score and real final time")
+    if kind == "market":
+        identifier(row["bookmaker"])
+        prices = row["decimal"]
+        if (row["market"] != "1X2_FT" or not at < stamp(row["kickoff"]) or type(prices) is not list
+                or len(prices) != 3 or not all(bounded_number(p, 1.01, 1000) for p in prices)):
+            raise ValueError("Malformed or late odds")
+    if kind == "tactical":
+        fields = {"xg", "shots", "shots_on_target", "corners", "possession_pct", "pressures"}
+        metrics = row["metrics"]
+        if not kickoff < stamp(row["final_at"]) <= at or type(metrics) is not dict or not metrics or not set(metrics) <= fields:
+            raise ValueError("Invalid tactical observation")
+        for metric, pair in metrics.items():
+            limit = 20 if metric == "xg" else 100 if metric == "possession_pct" else 500
+            if type(pair) is not list or len(pair) != 2 or not all(bounded_number(v, 0, limit) for v in pair):
+                raise ValueError("Invalid tactical value")
+    if kind == "news":
+        identifier(row["team"])
+        if row.get("player") is not None:
+            identifier(row["player"])
+        if (row["kind"] not in {"injury", "suspension", "lineup", "rotation", "tactical_note"}
+                or not isinstance(row["summary"], str) or not 1 <= len(row["summary"]) <= 500):
+            raise ValueError("Invalid team context")
+    return {**row, "observed_at": at.isoformat()}
+
+
+def snapshot(value, sources, now):
+    generated = stamp(value["generated_at"])
+    if not now - timedelta(hours=12) <= generated <= now:
+        raise ValueError("Stale or future snapshot")
+    types = ("fixture", "coverage", "result", "market", "tactical", "news")
+    out, rejects = defaultdict(list), Counter()
+    for kind in types:
+        rows = value.get(kind, [])
+        if type(rows) is not list or len(rows) > 40000:
+            raise ValueError("Malformed section")
+        for row in rows:
+            try:
+                out[kind].append(normalize(row, kind, sources, generated))
+            except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
+                rejects[kind] += 1
+    return out, dict(rejects)
+
+
+def store(db, rows):
+    for kind in ("result", "tactical", "market"):
+        db.executemany("INSERT OR IGNORE INTO evidence VALUES (?,?,?,?,?,?)",
+                       [(kind, r["match_id"], r["provider"], r["observed_at"], r["payload_hash"], j(r))
+                        for r in rows[kind]])
+
+
+def evidence(db, sources, now, kind, key=None):
+    query = "SELECT body FROM evidence WHERE kind=? AND observed<=?"
+    args = [kind, now.isoformat()]
+    if key is not None:
+        query += " AND id=? AND observed>=?"
+        args += [key, (now-timedelta(hours=36)).isoformat()]
+    for (body,) in db.execute(query+" ORDER BY observed,provider,digest", args):
+        row = json.loads(body)
+        try:
+            proof(row, kind, sources, now)
+            yield row
+        except ValueError:
+            continue
+
+
+def known_results(db, sources, now):
+    buckets, advanced = defaultdict(list), defaultdict(list)
+    for row in evidence(db, sources, now, "result"):
+        buckets[row["match_id"]].append(row)
+    for row in evidence(db, sources, now, "tactical"):
+        advanced[row["match_id"]].append(row)
+    results, conflicts = {}, set()
+    for key, rows in buckets.items():
+        signatures = {(identity(r), tuple(r["score"])) for r in rows}
+        actual_times = [stamp(r["actual_kickoff"]) for r in rows]
+        final_times = [stamp(r["final_at"]) for r in rows]
+        if (len(signatures) != 1 or max(actual_times)-min(actual_times)>timedelta(seconds=60)
+                or max(final_times)-min(final_times)>timedelta(seconds=60)):
+            conflicts.add(key)
+            continue
+        pair = None
+        for n, b in enumerate(rows):
+            for a in rows[:n]:
+                if (sources[a["provider"]][1] != sources[b["provider"]][1]
+                        and a["payload_hash"] != b["payload_hash"] and a["source_ref"] != b["source_ref"]):
+                    pair = (a, b)
+                    break
+            if pair:
+                break
+        if not pair:
+            continue
+        a, b = pair
+        end = max(stamp(a["final_at"]), stamp(b["final_at"]))
+        by_provider = {}
+        for r in advanced[key]:
+            if identity(r) == identity(a) and stamp(r["observed_at"]) >= end:
+                old = by_provider.get(r["provider"])
+                if old and old[0] == r["observed_at"] and old[1] != r["metrics"]:
+                    by_provider[r["provider"]] = (r["observed_at"], None)
+                elif not old or old[0] != r["observed_at"]:
+                    by_provider[r["provider"]] = (r["observed_at"], r["metrics"])
+        results[key] = {**a, "final_at":end.isoformat(), "observed_at":b["observed_at"],
+                        "actual_kickoff":min(actual_times).isoformat(),
+                        "evidence_providers":[a["provider"],b["provider"]],
+                        "tactical":[{"provider":p,"observed_at":t,"metrics":m}
+                                    for p,(t,m) in by_provider.items() if m]}
+    return results, conflicts
+
+
+def evaluate(db, results, conflicts, active, since, now, zone):
+    pending, eligible, settled = Counter(), [], []
+    for (body,) in db.execute("SELECT body FROM forecasts ORDER BY kickoff,id"):
+        p = json.loads(body)
+        key = p["match_id"]
+        actual = results.get(key)
+        if key in conflicts:
+            pending["conflict"] += 1
+            continue
+        if actual is None:
+            pending["scheduled" if now < stamp(p["kickoff"]) else "awaiting_verified_result"] += 1
+            continue
+        if identity(p) != identity(actual) or stamp(p["issued"]) >= min(stamp(actual["kickoff"]),stamp(actual["actual_kickoff"])):
+            pending["fixture_changed"] += 1
+            continue
+        s, t = actual["score"]
+        observed = "home" if s > t else "away" if t > s else "draw"
+        truth = {"total_ge_3": int(s+t>=3), "both_score": int(s>0 and t>0)}
+        losses = {}
+        for name, prob in p["profiles"].items():
+            losses[name] = {"brier":sum((prob[k]-(k == observed))**2 for k in OUTCOMES),
+                            "logloss":-math.log(max(prob[observed],1e-12)),
+                            **{k:(prob[k]-v)**2 for k,v in truth.items()}}
+        settled.append({"match_id":key,"kickoff":p["kickoff"],"score":[s,t],"outcome":observed,
+                        "applied":p["applied"],"pick":p["pick"],"losses":losses})
+        if stamp(p["issued"]) >= since:
+            eligible.append((stamp(p["kickoff"]).astimezone(zone).date(), losses))
+    checks = {}
+    for challenger in PROFILES:
+        if challenger == active:
+            continue
+        paired = [(d,x[active],x[challenger]) for d,x in eligible if active in x and challenger in x]
+        days = sorted({d for d,_,_ in paired})
+        cut = days[len(days)//2] if days else now.date()
+        windows = [[(a,b) for d,a,b in paired if (d<cut)==early] for early in (True,False)]
+        def gains(metric):
+            return [sum(a[metric]-b[metric] for a,b in w)/len(w) if w else None for w in windows]
+        brier, logloss = gains("brier"), gains("logloss")
+        totals, btts = gains("total_ge_3"), gains("both_score")
+        n = [len(w) for w in windows]
+        enough = min(n)>=30 and len(days)>=8
+        ready = enough and min(brier)>=.02 and min(logloss)>=.01 and min(totals+btts)>=-.01
+        checks[challenger] = {"matched_per_window":n,"days":len(days),"brier_gain":brier,
+                              "logloss_gain":logloss,"over25_brier_gain":totals,"btts_brier_gain":btts,
+                              "status":"passes" if ready else "not_better" if enough else "insufficient_sample"}
+    passed = [name for name, r in checks.items() if r["status"]=="passes"]
+    chosen = max(passed,key=lambda name:min(checks[name]["brier_gain"])) if passed else active
+    return settled, dict(pending), checks, chosen
+
+
+def write_report(folder, report):
+    fd, temp = tempfile.mkstemp(prefix=".daily-",dir=folder)
+    try:
+        with os.fdopen(fd,"w") as stream:
+            stream.write(json.dumps(report,ensure_ascii=False,allow_nan=False,indent=2)+"\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp,folder/"daily.json")
+    finally:
+        Path(temp).unlink(missing_ok=True)
+
+
+def cycle(db, rows, rejected, sources, now):
+    zone = ZoneInfo("Europe/Rome")
+    day = now.astimezone(zone).date().isoformat()
+    last = db.execute("SELECT max(issued) FROM forecasts").fetchone()[0]
+    strategy = db.execute("SELECT at,profile FROM strategy ORDER BY at DESC LIMIT 1").fetchone()
+    since, active = (stamp(strategy[0]),strategy[1]) if strategy else (datetime(1970,1,1,tzinfo=timezone.utc),"base")
+    if (last and now<stamp(last)) or now<since:
+        raise ValueError("Clock rollback")
+    store(db,rows)
+    results, conflicts = known_results(db,sources,now)
+    settled, pending, rules, chosen = evaluate(db,results,conflicts,active,since,now,zone)
+    if chosen!=active:
+        db.execute("INSERT INTO strategy VALUES (?,?,?)",(now.isoformat(),chosen,j(rules[chosen])))
+    candidates, coverage = defaultdict(list), defaultdict(list)
+    for f in rows["fixture"]:
+        if stamp(f["kickoff"]).astimezone(zone).date().isoformat()==day:
+            candidates[f["match_id"]].append(f)
+    for c in rows["coverage"]:
+        if c["day"]==day and now-stamp(c["observed_at"])<=timedelta(hours=12):
+            coverage[c["competition"]].append(c)
+    fully_scanned = set()
+    for c, reports in coverage.items():
+        latest = max(r["observed_at"] for r in reports)
+        if all(r["status"]=="COMPLETE" for r in reports if r["observed_at"]==latest):
+            fully_scanned.add(c)
+    decisions = Counter()
+    added = 0
+    history = list(results.values())
+    reported_finished = {r["match_id"] for r in rows["result"]}
+    for key, group in sorted(candidates.items(),key=lambda x:(stamp(x[1][0]["kickoff"]),x[0])):
+        latest = max(r["observed_at"] for r in group)
+        current = [r for r in group if r["observed_at"]==latest]
+        if len({(identity(r),r["status"]) for r in group})!=1:
+            decisions["fixture_conflict"]+=1
+            continue
+        f = current[0]
+        kickoff = stamp(f["kickoff"])
+        if f["status"]!="SCHEDULED" or not now<kickoff or key in results or key in conflicts:
+            decisions["not_eligible"]+=1
+            continue
+        if key in reported_finished:
+            decisions["reported_finished"]+=1
+            continue
+        if now-stamp(latest)>timedelta(hours=8):
+            decisions["stale_fixture"]+=1
+            continue
+        if db.execute("SELECT 1 FROM forecasts WHERE id=?",(key,)).fetchone():
+            decisions["already_issued"]+=1
+            continue
+        if kickoff-now>timedelta(hours=4):
+            decisions["deferred_prematch_window"]+=1
+            continue
+        quotes = [r for r in evidence(db,sources,now,"market",key) if stamp(r["kickoff"])==kickoff]
+        p = forecast(f,history,quotes,[n for n in rows["news"] if n["team"] in (f["home"],f["away"])],now,stamp)
+        if p is None:
+            decisions["insufficient_verified_history"]+=1
+            continue
+        applied = chosen if chosen in p["profiles"] else "base"
+        p.update({**f,"issued":now.isoformat(),"applied":applied,
+                  "pick":max(OUTCOMES,key=p["profiles"][applied].get)})
+        db.execute("INSERT INTO forecasts VALUES (?,?,?,?)",(key,kickoff.isoformat(),now.isoformat(),j(p)))
+        added+=1
+    today = []
+    for kickoff, body in db.execute("SELECT kickoff,body FROM forecasts ORDER BY kickoff,id"):
+        if stamp(kickoff).astimezone(zone).date().isoformat()==day:
+            today.append(json.loads(body))
+    settled_today = [r for r in settled if stamp(r["kickoff"]).astimezone(zone).date().isoformat()==day]
+    metrics = {}
+    for name in PROFILES:
+        losses = [r["losses"][name] for r in settled_today if name in r["losses"]]
+        if losses:
+            metrics[name] = {**{k:sum(r[k] for r in losses)/len(losses) for k in losses[0]},
+                             "sample":len(losses)}
+    return {"scope":"private_shadow","day":day,"generated_at":now.isoformat(),"scientific_enrollment":False,
+            "calendar_count":len(candidates),"predictions_added":added,"predictions_today":today,
+            "fully_scanned":sorted(fully_scanned),"missing_or_partial_competitions":sorted(set(COMPETITIONS)-fully_scanned),
+            "rejected_input_rows":rejected,"skips":dict(decisions),"settled_recent":settled[-100:],
+            "settled_today":settled_today,"daily_metrics":metrics,
+            "scored_history":len(settled),"unsettled":pending,"quarantined_result_ids":sorted(conflicts),
+            "active_profile":chosen,"previous_profile":active,"rule_checks":rules}
+
+
+def run(folder, now=None):
+    if os.environ.get("GITHUB_ACTIONS")=="true":
+        raise ValueError("Private shadow cycle is disabled on hosted CI")
+    now = now or datetime.now(timezone.utc)
+    if now.utcoffset() is None:
+        raise ValueError("UTC offset required")
+    now = now.astimezone(timezone.utc)
+    folder = root_dir(folder)
+    lockfd = os.open(folder/".shadow.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+    with os.fdopen(lockfd,"rb") as lock:
+        import fcntl
+        s = os.fstat(lock.fileno())
+        if not stat.S_ISREG(s.st_mode) or s.st_mode & 0o077 or s.st_uid!=os.getuid():
+            raise ValueError("Unsafe writer lock")
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        sources = policy(read(folder/"source-policy.json",100000))
+        payload = read(folder/"snapshot.json",24*1024*1024)
+        rows, rejected = snapshot(payload,sources,now)
+        dbpath = folder/"shadow.sqlite3"
+        for path in (dbpath,folder/"shadow.sqlite3-journal"):
+            if path.exists() or path.is_symlink():
+                file_mode(path)
+        if not dbpath.exists():
+            fd = os.open(dbpath,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+            os.close(fd)
+        db = sqlite3.connect(dbpath,timeout=1)
+        try:
+            db.executescript(SCHEMA)
+            db.execute("BEGIN IMMEDIATE")
+            report = cycle(db,rows,rejected,sources,now)
+            intake = payload.get("intake",{})
+            if isinstance(intake,dict) and intake.get("supplement") in ("absent","stale_or_future","invalid","included"):
+                report["supplement_status"] = intake["supplement"]
+            db.commit()
+            write_report(folder,report)
+        finally:
+            db.close()
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state",required=True)
+    args = parser.parse_args()
+    os.umask(0o077)
+    result = run(args.state)
+    print(j({k:result[k] for k in ("scope","day","calendar_count","predictions_added",
+                                  "scored_history","active_profile","missing_or_partial_competitions")}))
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())
