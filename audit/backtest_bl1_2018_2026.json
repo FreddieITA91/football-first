@@ -1,0 +1,1057 @@
+{
+  "scope": "retrospective_validation_only",
+  "competition": "BL1",
+  "source_repo": "https://github.com/openfootball/football.json",
+  "source_commit": "e6744429ee395bc86f247348c6184bb08d4eb361",
+  "train": [
+    "2018-19",
+    "2019-20",
+    "2020-21"
+  ],
+  "development": [
+    "2021-22",
+    "2022-23",
+    "2023-24"
+  ],
+  "archive_validation_season": "2024-25",
+  "archive_holdout_season": "2025-26",
+  "kickoff_cutoff": "00:00 Europe/Berlin; archive commit strictly earlier",
+  "date_only_assumption": "Prior results only through D-2; actual publication not established",
+  "excluded_features": [
+    "market_odds",
+    "market_movement",
+    "xg",
+    "players",
+    "lineups",
+    "team_news"
+  ],
+  "coverage": {
+    "2018-19": {
+      "scheduled": 306,
+      "known_final": 306,
+      "final_blob_sha256": "82cdafdead39129669dbae0368c294ca6372291ed095813157661c263793fac4",
+      "archived_versions": 0,
+      "archive_undated_rows": 0,
+      "date_replay_n": 250,
+      "date_replay_skipped": {
+        "insufficient_venue_history": 56
+      },
+      "archive_replay_n": 0,
+      "archive_replay_skipped": {},
+      "archive_revisions_used": []
+    },
+    "2019-20": {
+      "scheduled": 306,
+      "known_final": 306,
+      "final_blob_sha256": "76c7f65ef443681515b081e325a38cf0e8b6953b665bbcac20fdf328248e7206",
+      "archived_versions": 0,
+      "archive_undated_rows": 0,
+      "date_replay_n": 250,
+      "date_replay_skipped": {
+        "insufficient_venue_history": 56
+      },
+      "archive_replay_n": 0,
+      "archive_replay_skipped": {},
+      "archive_revisions_used": []
+    },
+    "2020-21": {
+      "scheduled": 306,
+      "known_final": 306,
+      "final_blob_sha256": "74a709c3f800064f26c4d44ec92af9bcd32c6b94ec00ace7cc5b684e8c3c8e74",
+      "archived_versions": 0,
+      "archive_undated_rows": 0,
+      "date_replay_n": 250,
+      "date_replay_skipped": {
+        "insufficient_venue_history": 56
+      },
+      "archive_replay_n": 0,
+      "archive_replay_skipped": {},
+      "archive_revisions_used": []
+    },
+    "2021-22": {
+      "scheduled": 306,
+      "known_final": 306,
+      "final_blob_sha256": "f1b9901cffb6b073f389e730213b5f8efe6a9a73b2f86058794f2d0f1dcc54dc",
+      "archived_versions": 0,
+      "archive_undated_rows": 0,
+      "date_replay_n": 250,
+      "date_replay_skipped": {
+        "insufficient_venue_history": 56
+      },
+      "archive_replay_n": 0,
+      "archive_replay_skipped": {},
+      "archive_revisions_used": []
+    },
+    "2022-23": {
+      "scheduled": 306,
+      "known_final": 306,
+      "final_blob_sha256": "b0c052dc75836dfc6b0d3781d35b828851db7377c9f6ccb39643dbbe1964f3bd",
+      "archived_versions": 0,
+      "archive_undated_rows": 0,
+      "date_replay_n": 250,
+      "date_replay_skipped": {
+        "insufficient_venue_history": 56
+      },
+      "archive_replay_n": 0,
+      "archive_replay_skipped": {},
+      "archive_revisions_used": []
+    },
+    "2023-24": {
+      "scheduled": 306,
+      "known_final": 306,
+      "final_blob_sha256": "d104edde48a5e254545eac3d3ed379a09801e1ebcef5c6480e28bc36fcfa202d",
+      "archived_versions": 0,
+      "archive_undated_rows": 0,
+      "date_replay_n": 252,
+      "date_replay_skipped": {
+        "insufficient_venue_history": 54
+      },
+      "archive_replay_n": 0,
+      "archive_replay_skipped": {},
+      "archive_revisions_used": []
+    },
+    "2024-25": {
+      "scheduled": 306,
+      "known_final": 306,
+      "final_blob_sha256": "f473d6595e6c29ebedc08b09177aed6a6b2ff0fa8378b82f51dea469139f44c3",
+      "archived_versions": 30,
+      "archive_undated_rows": 0,
+      "date_replay_n": 250,
+      "date_replay_skipped": {
+        "insufficient_venue_history": 56
+      },
+      "archive_replay_n": 250,
+      "archive_replay_skipped": {
+        "no_earlier_archive": 9,
+        "insufficient_venue_history": 47
+      },
+      "archive_revisions_used": [
+        "16bdb87ac144d09f039f588df9f983bb0dd2f497",
+        "3244383a1a434bae36d3a729cb8865d13c64371f",
+        "38fb06c226b268868d89312fd44ae7b5fbe56079",
+        "3ac1ba77f318d33c0f6a9af9a9fe1fc98c49ebe3",
+        "3cfb8829897c894ce7b865c60f4b150b8886e9f5",
+        "4d68ec2502afac8af9af207ea0ccc8acb2ff9bc4",
+        "53e7f4b6416cd216d1ed66f7280677166d61ed94",
+        "69a606091a011b4255b7ef102c5dc7fcbdc19836",
+        "79f9a5bed8421ce312e2359f48cc12a756e79369",
+        "831bb41621b99b7081f9942ff294fb3c91165448",
+        "89caeea3aa0c637271b69682b85cc1e56dc40b0a",
+        "8b0756d2a1af4fbeb7285d5db87b4958aa14e18b",
+        "8c15b4ee0b9bcb828419fa925ca9b2d38be49c4e",
+        "97a50f4d2ba526666bbbe1d0a2e14315f22a53ee",
+        "a05fe6f091a1011e237068d73859e223e04af711",
+        "abbe4d33bc2234c895d36654c542b10066856b4e",
+        "af95be5dfdf21396ed93e1c584bd6e029786e7c3",
+        "b0968803941524592d8d368fc3caf3789f961f19",
+        "ca4db693ee1fe5bac7ca06be5403dda9df3561e8",
+        "ccab52bf28cf763b1855bc586756e2267dc73c9a",
+        "d01ea3e43ea265b3a9fa4fe59f5fe77a817b482a",
+        "d0a780d5a22b34375f320a51e52e723814d59aff",
+        "f326ecb083e77f95226ffb5aea8e1a0dc2d33d77"
+      ]
+    },
+    "2025-26": {
+      "scheduled": 306,
+      "known_final": 294,
+      "final_blob_sha256": "17d0999db6281e6365823acdbce41a4f01dd469eac63e1f897e4e47c02906672",
+      "archived_versions": 14,
+      "archive_undated_rows": 306,
+      "date_replay_n": 236,
+      "date_replay_skipped": {
+        "insufficient_venue_history": 61,
+        "no_final_label": 9
+      },
+      "archive_replay_n": 205,
+      "archive_replay_skipped": {
+        "insufficient_venue_history": 68,
+        "fixture_not_listed_or_already_scored": 25,
+        "no_final_label": 8
+      },
+      "archive_revisions_used": [
+        "232e455941893368201212340ca0cd7f92d5d4ed",
+        "25cfaf102954ebbcdc48f9c2984198b71d48610d",
+        "268e8237611c5fbc5854bda16c3206af49701beb",
+        "97fd22e95f8d821e1e492a985179794a5e9a4606",
+        "ad52387228577edea2a85da18be6fd7d3033f005",
+        "b039b5ab26b8197cda1d32260d1707036e9eac81",
+        "d6d5f37a2cb319f38c87d4f12b8a708fc61089e3",
+        "e19fefff69a8d3c80c3aa371e16d88bf519deb61",
+        "e7b38d4a48ea5aac061104f696e3a9eadc99e7ee",
+        "f3875ee13852cb0bc2befe36bbeb0c714abd1736"
+      ]
+    }
+  },
+  "markets": {
+    "over25": {
+      "train": {
+        "intercept": 0.2847907126032184,
+        "slope": 0.6586259525507937,
+        "constant": [
+          0.37898936170212766,
+          0.6210106382978723
+        ],
+        "train_n": 750
+      },
+      "development": {
+        "base": {
+          "n": 752,
+          "brier": 0.24086559846503178,
+          "logloss": 0.6750708997401557,
+          "mean_probabilities": [
+            0.4237821380351592,
+            0.5762178619648408
+          ],
+          "event_frequencies": [
+            0.39361702127659576,
+            0.6063829787234043
+          ]
+        },
+        "recent4": {
+          "n": 752,
+          "brier": 0.24733546447868193,
+          "logloss": 0.688795349320335,
+          "mean_probabilities": [
+            0.4307016212736554,
+            0.5692983787263446
+          ],
+          "event_frequencies": [
+            0.39361702127659576,
+            0.6063829787234043
+          ]
+        },
+        "season": {
+          "n": 752,
+          "brier": 0.2385195000456825,
+          "logloss": 0.6702586798199757,
+          "mean_probabilities": [
+            0.41883140774967337,
+            0.5811685922503266
+          ],
+          "event_frequencies": [
+            0.39361702127659576,
+            0.6063829787234043
+          ]
+        },
+        "recency8": {
+          "n": 752,
+          "brier": 0.2409665836467349,
+          "logloss": 0.6752371356418763,
+          "mean_probabilities": [
+            0.4265430924365597,
+            0.5734569075634404
+          ],
+          "event_frequencies": [
+            0.39361702127659576,
+            0.6063829787234043
+          ]
+        },
+        "league_shrink": {
+          "n": 752,
+          "brier": 0.23925878123480007,
+          "logloss": 0.6715549668594489,
+          "mean_probabilities": [
+            0.42306793427250666,
+            0.5769320657274933
+          ],
+          "event_frequencies": [
+            0.39361702127659576,
+            0.6063829787234043
+          ]
+        },
+        "calibrated_base": {
+          "n": 752,
+          "brier": 0.2382430186055999,
+          "logloss": 0.6696650220246468,
+          "mean_probabilities": [
+            0.3806011781817986,
+            0.6193988218182014
+          ],
+          "event_frequencies": [
+            0.39361702127659576,
+            0.6063829787234043
+          ]
+        },
+        "frequency": {
+          "n": 752,
+          "brier": 0.23889663026256225,
+          "logloss": 0.6707909265342312,
+          "mean_probabilities": [
+            0.37898936170212766,
+            0.6210106382978723
+          ],
+          "event_frequencies": [
+            0.39361702127659576,
+            0.6063829787234043
+          ]
+        }
+      },
+      "development_choice": "base",
+      "archive_validation": {
+        "base": {
+          "n": 250,
+          "brier": 0.2459016676718759,
+          "logloss": 0.6864336890558118,
+          "mean_probabilities": [
+            0.42367495346190304,
+            0.576325046538097
+          ],
+          "event_frequencies": [
+            0.42,
+            0.58
+          ]
+        },
+        "frequency": {
+          "n": 250,
+          "brier": 0.24528187245359892,
+          "logloss": 0.6838198987890461,
+          "mean_probabilities": [
+            0.37898936170212766,
+            0.6210106382978723
+          ],
+          "event_frequencies": [
+            0.42,
+            0.58
+          ]
+        }
+      },
+      "locked_for_final": "base",
+      "archive_holdout": {
+        "base": {
+          "n": 205,
+          "brier": 0.2291478819125483,
+          "logloss": 0.6506560453471761,
+          "mean_probabilities": [
+            0.4182002454652393,
+            0.5817997545347606
+          ],
+          "event_frequencies": [
+            0.32195121951219513,
+            0.6780487804878049
+          ]
+        },
+        "frequency": {
+          "n": 205,
+          "brier": 0.22155198143128443,
+          "logloss": 0.6353994814439489,
+          "mean_probabilities": [
+            0.37898936170212766,
+            0.6210106382978723
+          ],
+          "event_frequencies": [
+            0.32195121951219513,
+            0.6780487804878049
+          ]
+        }
+      },
+      "date_only_holdout_sensitivity": {
+        "base": {
+          "n": 236,
+          "brier": 0.22883516905044224,
+          "logloss": 0.6499739841152077,
+          "mean_probabilities": [
+            0.39222525454037654,
+            0.6077747454596234
+          ],
+          "event_frequencies": [
+            0.3347457627118644,
+            0.6652542372881356
+          ]
+        },
+        "frequency": {
+          "n": 236,
+          "brier": 0.2246485331099278,
+          "logloss": 0.6417179396479743,
+          "mean_probabilities": [
+            0.37898936170212766,
+            0.6210106382978723
+          ],
+          "event_frequencies": [
+            0.3347457627118644,
+            0.6652542372881356
+          ]
+        }
+      },
+      "archive_holdout_gain": {
+        "brier": 0.0,
+        "logloss": 0.0
+      },
+      "paired_week_bootstrap_95": null,
+      "decision": "retain_baseline"
+    },
+    "1x2": {
+      "train": {
+        "temperature": 1,
+        "constant": [
+          0.4249667994687915,
+          0.23904382470119523,
+          0.33598937583001326
+        ],
+        "train_n": 750
+      },
+      "development": {
+        "base": {
+          "n": 752,
+          "brier": 0.613545953934237,
+          "logloss": 1.0236681715985563,
+          "mean_probabilities": [
+            0.47140444526753683,
+            0.2306145295123443,
+            0.2979810252201189
+          ],
+          "event_frequencies": [
+            0.46941489361702127,
+            0.24601063829787234,
+            0.2845744680851064
+          ],
+          "hit_rate": 0.5079787234042553
+        },
+        "recent4": {
+          "n": 752,
+          "brier": 0.6228794191901346,
+          "logloss": 1.0370639667626773,
+          "mean_probabilities": [
+            0.46983875768888583,
+            0.23000705496453394,
+            0.3001541873465803
+          ],
+          "event_frequencies": [
+            0.46941489361702127,
+            0.24601063829787234,
+            0.2845744680851064
+          ],
+          "hit_rate": 0.5053191489361702
+        },
+        "season": {
+          "n": 752,
+          "brier": 0.6095021981666346,
+          "logloss": 1.0182706168382514,
+          "mean_probabilities": [
+            0.4711900821286607,
+            0.23006789167018643,
+            0.29874202620115287
+          ],
+          "event_frequencies": [
+            0.46941489361702127,
+            0.24601063829787234,
+            0.2845744680851064
+          ],
+          "hit_rate": 0.511968085106383
+        },
+        "recency8": {
+          "n": 752,
+          "brier": 0.6131155761498022,
+          "logloss": 1.0231606923067582,
+          "mean_probabilities": [
+            0.471663794266191,
+            0.23065298642238832,
+            0.2976832193114207
+          ],
+          "event_frequencies": [
+            0.46941489361702127,
+            0.24601063829787234,
+            0.2845744680851064
+          ],
+          "hit_rate": 0.5146276595744681
+        },
+        "league_shrink": {
+          "n": 752,
+          "brier": 0.6191419226405651,
+          "logloss": 1.0313210554589183,
+          "mean_probabilities": [
+            0.4709141446372609,
+            0.23470386519887645,
+            0.2943819901638627
+          ],
+          "event_frequencies": [
+            0.46941489361702127,
+            0.24601063829787234,
+            0.2845744680851064
+          ],
+          "hit_rate": 0.49601063829787234
+        },
+        "calibrated_base": {
+          "n": 752,
+          "brier": 0.613545953934237,
+          "logloss": 1.0236681715985563,
+          "mean_probabilities": [
+            0.47140444526753683,
+            0.2306145295123443,
+            0.2979810252201189
+          ],
+          "event_frequencies": [
+            0.46941489361702127,
+            0.24601063829787234,
+            0.2845744680851064
+          ],
+          "hit_rate": 0.5079787234042553
+        },
+        "frequency": {
+          "n": 752,
+          "brier": 0.6428134579123909,
+          "logloss": 1.0641454412073672,
+          "mean_probabilities": [
+            0.4249667994687915,
+            0.23904382470119523,
+            0.33598937583001326
+          ],
+          "event_frequencies": [
+            0.46941489361702127,
+            0.24601063829787234,
+            0.2845744680851064
+          ],
+          "hit_rate": 0.46941489361702127
+        }
+      },
+      "development_choice": "season",
+      "archive_validation": {
+        "base": {
+          "n": 250,
+          "brier": 0.6517764389139175,
+          "logloss": 1.075937095742983,
+          "mean_probabilities": [
+            0.4312030992449562,
+            0.2347054592162196,
+            0.3340914415388242
+          ],
+          "event_frequencies": [
+            0.384,
+            0.26,
+            0.356
+          ],
+          "hit_rate": 0.416
+        },
+        "season": {
+          "n": 250,
+          "brier": 0.6400511177308976,
+          "logloss": 1.0610743002014837,
+          "mean_probabilities": [
+            0.4288531353621038,
+            0.23294042509259755,
+            0.33820643954529866
+          ],
+          "event_frequencies": [
+            0.384,
+            0.26,
+            0.356
+          ],
+          "hit_rate": 0.444
+        },
+        "frequency": {
+          "n": 250,
+          "brier": 0.6607258650215428,
+          "logloss": 1.088974526196633,
+          "mean_probabilities": [
+            0.4249667994687915,
+            0.23904382470119523,
+            0.33598937583001326
+          ],
+          "event_frequencies": [
+            0.384,
+            0.26,
+            0.356
+          ],
+          "hit_rate": 0.384
+        }
+      },
+      "locked_for_final": "season",
+      "archive_holdout": {
+        "base": {
+          "n": 205,
+          "brier": 0.6206024695160011,
+          "logloss": 1.033005928407747,
+          "mean_probabilities": [
+            0.44951926136200804,
+            0.23185529002242283,
+            0.31862544861556913
+          ],
+          "event_frequencies": [
+            0.45365853658536587,
+            0.23414634146341465,
+            0.3121951219512195
+          ],
+          "hit_rate": 0.5219512195121951
+        },
+        "season": {
+          "n": 205,
+          "brier": 0.6136278343084544,
+          "logloss": 1.0234406538092338,
+          "mean_probabilities": [
+            0.44520735630949654,
+            0.23222335901439822,
+            0.32256928467610524
+          ],
+          "event_frequencies": [
+            0.45365853658536587,
+            0.23414634146341465,
+            0.3121951219512195
+          ],
+          "hit_rate": 0.5121951219512195
+        },
+        "frequency": {
+          "n": 205,
+          "brier": 0.6433169964308649,
+          "logloss": 1.0638081120432485,
+          "mean_probabilities": [
+            0.4249667994687915,
+            0.23904382470119523,
+            0.33598937583001326
+          ],
+          "event_frequencies": [
+            0.45365853658536587,
+            0.23414634146341465,
+            0.3121951219512195
+          ],
+          "hit_rate": 0.45365853658536587
+        }
+      },
+      "date_only_holdout_sensitivity": {
+        "base": {
+          "n": 236,
+          "brier": 0.6043645056002052,
+          "logloss": 1.0123620737218297,
+          "mean_probabilities": [
+            0.4507958650351109,
+            0.22660018694807907,
+            0.32260394801681
+          ],
+          "event_frequencies": [
+            0.4576271186440678,
+            0.2330508474576271,
+            0.3093220338983051
+          ],
+          "hit_rate": 0.5254237288135594
+        },
+        "season": {
+          "n": 236,
+          "brier": 0.5987725756884108,
+          "logloss": 1.00490695585657,
+          "mean_probabilities": [
+            0.44902193070597446,
+            0.22637485245326305,
+            0.3246032168407625
+          ],
+          "event_frequencies": [
+            0.4576271186440678,
+            0.2330508474576271,
+            0.3093220338983051
+          ],
+          "hit_rate": 0.5338983050847458
+        },
+        "frequency": {
+          "n": 236,
+          "brier": 0.6423983614764014,
+          "logloss": 1.0625028251651565,
+          "mean_probabilities": [
+            0.4249667994687915,
+            0.23904382470119523,
+            0.33598937583001326
+          ],
+          "event_frequencies": [
+            0.4576271186440678,
+            0.2330508474576271,
+            0.3093220338983051
+          ],
+          "hit_rate": 0.4576271186440678
+        }
+      },
+      "archive_holdout_gain": {
+        "brier": 0.006974635207546709,
+        "logloss": 0.009565274598513307
+      },
+      "paired_week_bootstrap_95": [
+        0.0015843783488649168,
+        0.013466247697378838
+      ],
+      "decision": "recommend_shadow_review"
+    },
+    "btts": {
+      "train": {
+        "intercept": 0.049530563950267274,
+        "slope": 0.7704064096799218,
+        "constant": [
+          0.4242021276595745,
+          0.5757978723404256
+        ],
+        "train_n": 750
+      },
+      "development": {
+        "base": {
+          "n": 752,
+          "brier": 0.23916259478446855,
+          "logloss": 0.6712201556182429,
+          "mean_probabilities": [
+            0.42110636465644447,
+            0.5788936353435555
+          ],
+          "event_frequencies": [
+            0.3882978723404255,
+            0.6117021276595744
+          ]
+        },
+        "recent4": {
+          "n": 752,
+          "brier": 0.24449054767592934,
+          "logloss": 0.6819909684233829,
+          "mean_probabilities": [
+            0.4318757704788922,
+            0.5681242295211077
+          ],
+          "event_frequencies": [
+            0.3882978723404255,
+            0.6117021276595744
+          ]
+        },
+        "season": {
+          "n": 752,
+          "brier": 0.23799771096193936,
+          "logloss": 0.6688331608521316,
+          "mean_probabilities": [
+            0.4161329313884508,
+            0.5838670686115491
+          ],
+          "event_frequencies": [
+            0.3882978723404255,
+            0.6117021276595744
+          ]
+        },
+        "recency8": {
+          "n": 752,
+          "brier": 0.23973126019965305,
+          "logloss": 0.6722594216553521,
+          "mean_probabilities": [
+            0.4245198280589579,
+            0.5754801719410421
+          ],
+          "event_frequencies": [
+            0.3882978723404255,
+            0.6117021276595744
+          ]
+        },
+        "league_shrink": {
+          "n": 752,
+          "brier": 0.23799669840468257,
+          "logloss": 0.6689105678167618,
+          "mean_probabilities": [
+            0.4115139216887768,
+            0.5884860783112231
+          ],
+          "event_frequencies": [
+            0.3882978723404255,
+            0.6117021276595744
+          ]
+        },
+        "calibrated_base": {
+          "n": 752,
+          "brier": 0.23878174747708142,
+          "logloss": 0.6704532428638591,
+          "mean_probabilities": [
+            0.4265940253725679,
+            0.5734059746274321
+          ],
+          "event_frequencies": [
+            0.3882978723404255,
+            0.6117021276595744
+          ]
+        },
+        "frequency": {
+          "n": 752,
+          "brier": 0.23881175022634676,
+          "logloss": 0.670641700420159,
+          "mean_probabilities": [
+            0.4242021276595745,
+            0.5757978723404256
+          ],
+          "event_frequencies": [
+            0.3882978723404255,
+            0.6117021276595744
+          ]
+        }
+      },
+      "development_choice": "base",
+      "archive_validation": {
+        "base": {
+          "n": 250,
+          "brier": 0.24437330908795332,
+          "logloss": 0.6824198864614976,
+          "mean_probabilities": [
+            0.4138347209420987,
+            0.5861652790579013
+          ],
+          "event_frequencies": [
+            0.44,
+            0.56
+          ]
+        },
+        "frequency": {
+          "n": 250,
+          "brier": 0.24664957277048438,
+          "logloss": 0.6864391110431138,
+          "mean_probabilities": [
+            0.4242021276595745,
+            0.5757978723404256
+          ],
+          "event_frequencies": [
+            0.44,
+            0.56
+          ]
+        }
+      },
+      "locked_for_final": "base",
+      "archive_holdout": {
+        "base": {
+          "n": 205,
+          "brier": 0.2313977341975923,
+          "logloss": 0.6553849469427228,
+          "mean_probabilities": [
+            0.41196870480389897,
+            0.588031295196101
+          ],
+          "event_frequencies": [
+            0.32195121951219513,
+            0.6780487804878049
+          ]
+        },
+        "frequency": {
+          "n": 205,
+          "brier": 0.22875387998376928,
+          "logloss": 0.6503697045540064,
+          "mean_probabilities": [
+            0.4242021276595745,
+            0.5757978723404256
+          ],
+          "event_frequencies": [
+            0.32195121951219513,
+            0.6780487804878049
+          ]
+        }
+      },
+      "date_only_holdout_sensitivity": {
+        "base": {
+          "n": 236,
+          "brier": 0.2324676600317128,
+          "logloss": 0.6577692247440523,
+          "mean_probabilities": [
+            0.391223872521932,
+            0.608776127478068
+          ],
+          "event_frequencies": [
+            0.3432203389830508,
+            0.6567796610169492
+          ]
+        },
+        "frequency": {
+          "n": 236,
+          "brier": 0.23197818798865966,
+          "logloss": 0.6568684122296773,
+          "mean_probabilities": [
+            0.4242021276595745,
+            0.5757978723404256
+          ],
+          "event_frequencies": [
+            0.3432203389830508,
+            0.6567796610169492
+          ]
+        }
+      },
+      "archive_holdout_gain": {
+        "brier": 0.0,
+        "logloss": 0.0
+      },
+      "paired_week_bootstrap_95": null,
+      "decision": "retain_baseline"
+    }
+  },
+  "holdout_examples": [
+    {
+      "date": "2025-11-07",
+      "home": "sv werder bremen",
+      "away": "vfl wolfsburg",
+      "pre_day_archive_utc": "2025-11-04T14:50:42+00:00",
+      "pre_day_archive_revision": "e7b38d4a48ea5aac061104f696e3a9eadc99e7ee",
+      "actual_score": [
+        2,
+        1
+      ],
+      "locked_probabilities": {
+        "over25": [
+          0.5065713747144782,
+          0.4934286252855218
+        ],
+        "1x2": [
+          0.37000958756435354,
+          0.261142998326518,
+          0.36884741410912847
+        ],
+        "btts": [
+          0.4614431948402268,
+          0.5385568051597732
+        ]
+      }
+    },
+    {
+      "date": "2025-11-08",
+      "home": "1. fc union berlin",
+      "away": "fc bayern münchen",
+      "pre_day_archive_utc": "2025-11-04T14:50:42+00:00",
+      "pre_day_archive_revision": "e7b38d4a48ea5aac061104f696e3a9eadc99e7ee",
+      "actual_score": [
+        2,
+        2
+      ],
+      "locked_probabilities": {
+        "over25": [
+          0.3968493040214638,
+          0.6031506959785362
+        ],
+        "1x2": [
+          0.23742642060320202,
+          0.2220841910270775,
+          0.5404893883697206
+        ],
+        "btts": [
+          0.40325893647523137,
+          0.5967410635247686
+        ]
+      }
+    },
+    {
+      "date": "2025-11-08",
+      "home": "bayer 04 leverkusen",
+      "away": "1. fc heidenheim 1846",
+      "pre_day_archive_utc": "2025-11-04T14:50:42+00:00",
+      "pre_day_archive_revision": "e7b38d4a48ea5aac061104f696e3a9eadc99e7ee",
+      "actual_score": [
+        6,
+        0
+      ],
+      "locked_probabilities": {
+        "over25": [
+          0.5196855223036716,
+          0.4803144776963284
+        ],
+        "1x2": [
+          0.6029453914280193,
+          0.22914741746760545,
+          0.16790719110437527
+        ],
+        "btts": [
+          0.5366315985555111,
+          0.4633684014444889
+        ]
+      }
+    }
+  ],
+  "non_tuned_serie_a_transfer": {
+    "competition": "SA",
+    "tuned_on_italy": false,
+    "eligible_for_live_promotion": false,
+    "seasons": {
+      "2024-25": {
+        "scheduled": 380,
+        "known_final": 370,
+        "final_sha256": "7d9bb936de3ccaeec54d57371512a58a5eeb21277e7d5f0882911a834d22b659",
+        "archive_n": 291,
+        "skipped": {
+          "no_earlier_archive": 20,
+          "fixture_not_listed_or_already_scored": 30,
+          "insufficient_venue_history": 33,
+          "no_final_label": 6
+        },
+        "base": {
+          "n": 291,
+          "brier": 0.6120230493083361,
+          "logloss": 1.0222259227952226,
+          "mean_probabilities": [
+            0.4150029705271052,
+            0.25355459240275086,
+            0.3314424370701439
+          ],
+          "event_frequencies": [
+            0.40893470790378006,
+            0.281786941580756,
+            0.30927835051546393
+          ],
+          "hit_rate": 0.5120274914089347
+        },
+        "fixed_season_rule": {
+          "n": 291,
+          "brier": 0.610724174595756,
+          "logloss": 1.0213503196984908,
+          "mean_probabilities": [
+            0.41688829536342104,
+            0.2529767173197169,
+            0.3301349873168621
+          ],
+          "event_frequencies": [
+            0.40893470790378006,
+            0.281786941580756,
+            0.30927835051546393
+          ],
+          "hit_rate": 0.5223367697594502
+        },
+        "gain": {
+          "brier": 0.001298874712580056,
+          "logloss": 0.0008756030967318473
+        },
+        "paired_week_bootstrap_95": [
+          -0.006870412766046869,
+          0.009551594822299541
+        ]
+      },
+      "2025-26": {
+        "scheduled": 380,
+        "known_final": 344,
+        "final_sha256": "28f7773dea86345aeb0cbb4aff2f90231033f7ed855219e70fdd1cf45d4d7e7f",
+        "archive_n": 220,
+        "skipped": {
+          "insufficient_venue_history": 23,
+          "fixture_not_listed_or_already_scored": 116,
+          "no_final_label": 21
+        },
+        "base": {
+          "n": 220,
+          "brier": 0.6090730955122662,
+          "logloss": 1.0177137617482148,
+          "mean_probabilities": [
+            0.4123407697154322,
+            0.26668585331556277,
+            0.320973376969005
+          ],
+          "event_frequencies": [
+            0.42727272727272725,
+            0.17272727272727273,
+            0.4
+          ],
+          "hit_rate": 0.5181818181818182
+        },
+        "fixed_season_rule": {
+          "n": 220,
+          "brier": 0.615261794711865,
+          "logloss": 1.0263575237543574,
+          "mean_probabilities": [
+            0.41210082790932756,
+            0.2698750998324499,
+            0.3180240722582225
+          ],
+          "event_frequencies": [
+            0.42727272727272725,
+            0.17272727272727273,
+            0.4
+          ],
+          "hit_rate": 0.5045454545454545
+        },
+        "gain": {
+          "brier": -0.006188699199598857,
+          "logloss": -0.008643762006142586
+        },
+        "paired_week_bootstrap_95": [
+          -0.014822213589399095,
+          0.0007523895884915524
+        ]
+      }
+    }
+  },
+  "live_strategy_modified": false,
+  "scientific_observations_added": 0
+}

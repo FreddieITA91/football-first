@@ -80,7 +80,7 @@ class Daily(unittest.TestCase):
         self.assertIn("corners",p["tactical_context"])
         self.assertEqual(p["xg"]["provider"],"stats")
         self.assertNotEqual(p["market"]["movement"],[0,0,0])
-        self.assertEqual(set(p["profiles"]),{"base","xg","market","combined"})
+        self.assertEqual(set(p["profiles"]),{"base","xg","market","combined","season_1x2","bl1_frequency_goals"})
         self.assertEqual(p["applied"],"base")
         self.assertFalse(p["news_changes_probability"])
         self.assertEqual(run(self.root,T)["predictions_added"],0)

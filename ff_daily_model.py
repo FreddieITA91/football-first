@@ -15,7 +15,7 @@ def bounded_number(x, low, high):
     return type(x) in (int, float) and math.isfinite(x) and low <= x <= high
 
 
-def fit(rows, fixture, now, field, stamp):
+def fit(rows, fixture, now, field, stamp, window=8):
     """Same competition and season; only previous verified venue results."""
     pools = []
     min_n = 3
@@ -24,7 +24,7 @@ def fit(rows, fixture, now, field, stamp):
                        and r["season"] == fixture["season"] and r[side] == club
                        and stamp(r["final_at"]) < now and stamp(r["observed_at"]) <= now
                        and r["match_id"] != fixture["match_id"]),
-                      key=lambda row: stamp(row["final_at"]), reverse=True)[:8]
+                      key=lambda row: stamp(row["final_at"]), reverse=True)[:window]
         pools.append(pool)
     if any(len(pool) < min_n for pool in pools):
         return None
@@ -104,6 +104,16 @@ def forecast(fixture, history, odds, signals, now, stamp):
     prices = market(odds, fixture, now, stamp)
     profiles = {name: {**{k: p[k] for k in OUTCOMES}, "total_ge_3": p["total_ge_3"],
                        "both_score": p["both_score"]} for name, p in forms.items()}
+    # Diagnostic-only version from the archived Bundesliga replay.
+    # It is intentionally not an automatic promotion candidate in PROFILES.
+    if fixture["competition"] == "BL1":
+        long_form = fit(history, fixture, now, "score", stamp, window=17)
+        if long_form:
+            p = probabilities(*long_form[0])
+            profiles["season_1x2"] = {**profiles["base"], **{k: p[k] for k in OUTCOMES}}
+        # Rates fixed from the replay's 750 earlier matches, add-one smoothing.
+        profiles["bl1_frequency_goals"] = {**profiles["base"], "total_ge_3":467/752,
+                                           "both_score":433/752}
     if prices:
         provider_market, normalized, movement, books = prices
         for anchor, name in (("base", "market"), ("xg", "combined")):

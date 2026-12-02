@@ -360,7 +360,7 @@ def cycle(db, rows, rejected, sources, now):
             today.append(json.loads(body))
     settled_today = [r for r in settled if stamp(r["kickoff"]).astimezone(zone).date().isoformat()==day]
     metrics = {}
-    for name in PROFILES:
+    for name in sorted({p for r in settled_today for p in r["losses"]}):
         losses = [r["losses"][name] for r in settled_today if name in r["losses"]]
         if losses:
             metrics[name] = {**{k:sum(r[k] for r in losses)/len(losses) for k in losses[0]},

@@ -37,3 +37,5 @@ real enrollment or establish predictive validity.
 ## Autonomous calendar and private simulation
 
 See [daily scanner and learning](docs/daily_shadow.md). This deliberately separate cycle does not change FF-P0 or FF-P0-C1.
+
+Historical model checks: [Bundesliga replay and Serie A transfer](docs/historical_backtest.md).
