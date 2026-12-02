@@ -18,17 +18,9 @@
   "source_coverage": {
     "sources": [
       {
-        "code": "de.1",
-        "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/de.1.json",
-        "observed_at": "2026-11-30T20:19:58.554509+00:00",
-        "sha256": "07fab65d4a1de8ce4c8472da9ccf4d1d2b145ecd5abdc5b6d4250a5c119d7681",
-        "verified": false,
-        "match_count": 306
-      },
-      {
         "code": "en.1",
         "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.1.json",
-        "observed_at": "2026-11-30T20:19:58.563171+00:00",
+        "observed_at": "2026-12-02T04:37:15.076148+00:00",
         "sha256": "bb91f0ab3e8359df163bb9ec98549bfed85e200dd4c32f3bd606b5890d932dd2",
         "verified": false,
         "match_count": 380
@@ -36,49 +28,98 @@
       {
         "code": "en.2",
         "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.2.json",
-        "observed_at": "2026-11-30T20:19:58.573107+00:00",
+        "observed_at": "2026-12-02T04:37:15.122232+00:00",
         "sha256": "869f91d6f0c3d48e50c3a7c05d5a220e309077c47ff48a15f3848b78bc346d45",
         "verified": false,
         "match_count": 552
       },
       {
+        "code": "en.3",
+        "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.3.json",
+        "error": "HTTP Error 404: Not Found",
+        "verified": false,
+        "match_count": 0
+      },
+      {
+        "code": "en.4",
+        "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/en.4.json",
+        "error": "HTTP Error 404: Not Found",
+        "verified": false,
+        "match_count": 0
+      },
+      {
+        "code": "de.1",
+        "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/de.1.json",
+        "observed_at": "2026-12-02T04:37:15.086551+00:00",
+        "sha256": "07fab65d4a1de8ce4c8472da9ccf4d1d2b145ecd5abdc5b6d4250a5c119d7681",
+        "verified": false,
+        "match_count": 306
+      },
+      {
+        "code": "de.2",
+        "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/de.2.json",
+        "error": "HTTP Error 404: Not Found",
+        "verified": false,
+        "match_count": 0
+      },
+      {
+        "code": "de.3",
+        "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/de.3.json",
+        "error": "HTTP Error 404: Not Found",
+        "verified": false,
+        "match_count": 0
+      },
+      {
+        "code": "it.1",
+        "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/it.1.json",
+        "observed_at": "2026-12-02T04:37:15.119449+00:00",
+        "sha256": "721a6c220fecb8208287e41401fa2fce652cd23765ce58a39bf98cdaa3d528ad",
+        "verified": false,
+        "match_count": 380
+      },
+      {
+        "code": "it.2",
+        "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/it.2.json",
+        "error": "HTTP Error 404: Not Found",
+        "verified": false,
+        "match_count": 0
+      },
+      {
         "code": "es.1",
         "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/es.1.json",
-        "observed_at": "2026-11-30T20:19:58.608287+00:00",
+        "observed_at": "2026-12-02T04:37:15.129943+00:00",
         "sha256": "4b1a9906e3f2b279a1f25497a38f2f58e21ec19ea726b882fa646da7c07bc0e0",
         "verified": false,
         "match_count": 380
       },
       {
+        "code": "es.2",
+        "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/es.2.json",
+        "error": "HTTP Error 404: Not Found",
+        "verified": false,
+        "match_count": 0
+      },
+      {
         "code": "fr.1",
         "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/fr.1.json",
-        "observed_at": "2026-11-30T20:19:58.693156+00:00",
+        "observed_at": "2026-12-02T04:37:15.141002+00:00",
         "sha256": "f875275f835e378fc8c4e7d48c7a2f327e7d426237bd057fe652fd47f30b5a4f",
         "verified": false,
         "match_count": 306
       },
       {
-        "code": "it.1",
-        "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/it.1.json",
-        "observed_at": "2026-11-30T20:19:58.622722+00:00",
-        "sha256": "721a6c220fecb8208287e41401fa2fce652cd23765ce58a39bf98cdaa3d528ad",
+        "code": "fr.2",
+        "source": "https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/fr.2.json",
+        "error": "HTTP Error 404: Not Found",
         "verified": false,
-        "match_count": 380
+        "match_count": 0
       }
     ],
     "successful": 6,
-    "attempted": 6,
+    "attempted": 13,
     "requested": 13,
-    "unavailable": [
-      "de.2",
-      "de.3",
-      "en.3",
-      "en.4",
-      "es.2",
-      "fr.2",
-      "it.2"
-    ],
-    "discovery_error": null
+    "unavailable": [],
+    "discovery_error": "HTTP Error 403: rate limit exceeded"
   },
   "secondary_coverage": [
     {
@@ -89,7 +130,7 @@
       "valid": 306,
       "finished": 99,
       "rejected": 0,
-      "observed_at": "2026-11-30T20:20:00.071215+00:00",
+      "observed_at": "2026-12-02T04:37:16.841227+00:00",
       "verified": false,
       "attribution": "Data from OpenLigaDB (www.openligadb.de), licensed under ODbL 1.0",
       "license_ref": "https://www.openligadb.de/en/license"
@@ -102,7 +143,7 @@
       "valid": 306,
       "finished": 117,
       "rejected": 0,
-      "observed_at": "2026-11-30T20:20:01.269208+00:00",
+      "observed_at": "2026-12-02T04:37:18.028692+00:00",
       "verified": false,
       "attribution": "Data from OpenLigaDB (www.openligadb.de), licensed under ODbL 1.0",
       "license_ref": "https://www.openligadb.de/en/license"
@@ -115,7 +156,7 @@
       "valid": 380,
       "finished": 150,
       "rejected": 0,
-      "observed_at": "2026-11-30T20:20:02.350525+00:00",
+      "observed_at": "2026-12-02T04:37:19.479994+00:00",
       "verified": false,
       "attribution": "Data from OpenLigaDB (www.openligadb.de), licensed under ODbL 1.0",
       "license_ref": "https://www.openligadb.de/en/license"
