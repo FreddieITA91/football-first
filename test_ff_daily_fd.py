@@ -25,6 +25,10 @@ def entry(code, i, kickoff, status):
 
 class FootballData(unittest.TestCase):
     def setUp(self):
+        # These fixtures use an isolated temporary store and no live transport.
+        env=patch.dict("os.environ",{"GITHUB_ACTIONS":"false"})
+        env.start()
+        self.addCleanup(env.stop)
         handle=tempfile.TemporaryDirectory()
         self.addCleanup(handle.cleanup)
         self.root=Path(handle.name)
@@ -80,6 +84,12 @@ class FootballData(unittest.TestCase):
         self.assertEqual(fetch.call_count,2)
         self.assertEqual(result["supplement"],"stale_or_future")
         self.assertEqual(json.loads((self.root/"snapshot.json").read_text())["result"],[])
+
+    def test_hosted_calendar_refused_before_any_request(self):
+        fetch=Mock()
+        with patch.dict("os.environ",{"GITHUB_ACTIONS":"true"}), self.assertRaisesRegex(ValueError,"Live calendar is off"):
+            collect(self.root,True,"private-example",clock=lambda:NOW,fetch=fetch)
+        fetch.assert_not_called()
 
     def test_no_fetch_without_permission(self):
         fetch=Mock()

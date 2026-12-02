@@ -35,6 +35,10 @@ def result(f, provider, at, score=None):
 
 class Daily(unittest.TestCase):
     def setUp(self):
+        # These fixtures use an isolated temporary store and no live transport.
+        env=patch.dict("os.environ",{"GITHUB_ACTIONS":"false"})
+        env.start()
+        self.addCleanup(env.stop)
         handle=tempfile.TemporaryDirectory()
         self.addCleanup(handle.cleanup)
         self.root=Path(handle.name)
