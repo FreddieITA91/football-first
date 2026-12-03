@@ -98,8 +98,8 @@ def retry_deadline(error, now):
 
 
 def collect(folder, enabled, token, clock=lambda:datetime.now(timezone.utc), fetch=get, sleep=time.sleep,
-            *, external=None, publish=True):
-    if os.environ.get("GITHUB_ACTIONS")=="true" or not enabled or not token or len(token)>256 or any(c.isspace() for c in token):
+            *, external=None, publish=True, verified_private_hosted=False):
+    if (os.environ.get("GITHUB_ACTIONS")=="true" and not verified_private_hosted) or not enabled or not token or len(token)>256 or any(c.isspace() for c in token):
         raise ValueError("Live calendar is off without explicit private activation and credentials")
     folder=root_dir(folder)
     config=read(folder/"source-policy.json",100000)

@@ -1,7 +1,8 @@
 # Autonomous private FootballFirst
 
-This runner replaces the manually supplied snapshot **on a configured private
-host only**. It is not a service running in GitHub or in a ChatGPT conversation.
+This runner replaces the manually supplied snapshot on a configured private
+host or via [GitHub Actions with a dedicated private checkpoint](daily_github.md).
+It does not depend on a ChatGPT conversation.
 No live accounts, paid plans, secrets, feeds or deployed hosts are shipped.
 It never places bets, publishes predictions or enrolls matches in FF-P0-C1.
 

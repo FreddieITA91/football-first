@@ -1,0 +1,62 @@
+name: FootballFirst private shadow on GitHub
+on:
+  schedule:
+    - cron: '12,42 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Synthetic validation, private configuration check, or live shadow cycle
+        type: choice
+        options:
+          - synthetic
+          - preflight
+          - cycle
+        default: synthetic
+permissions:
+  contents: read
+
+jobs:
+  synthetic:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'synthetic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest -v test_ff_github_shadow test_ff_daily_autonomous
+
+  private-cycle:
+    if: >-
+      github.repository == 'FreddieITA91/football-first' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.mode == 'preflight') ||
+       (vars.FF_PUBLIC_SHADOW_ENABLED == 'true' &&
+        (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'cycle'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: footballfirst-shadow
+    concurrency:
+      group: footballfirst-private-shadow
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Run private FootballFirst
+        env:
+          FF_PRIVATE_MODE: ${{ inputs.mode }}
+          FF_STATE_TOKEN: ${{ secrets.FF_STATE_TOKEN }}
+          FF_STATE_REPOSITORY: ${{ secrets.FF_STATE_REPOSITORY }}
+          FF_STATE_REPOSITORY_ID: ${{ secrets.FF_STATE_REPOSITORY_ID }}
+          FF_FD_TOKEN: ${{ secrets.FF_FD_TOKEN }}
+          FF_ODDS_API_TOKEN: ${{ secrets.FF_ODDS_API_TOKEN }}
+          FF_FEED_A: ${{ secrets.FF_FEED_A }}
+          FF_FEED_B: ${{ secrets.FF_FEED_B }}
+          FF_FEED_C: ${{ secrets.FF_FEED_C }}
+          FF_FEED_D: ${{ secrets.FF_FEED_D }}
+        run: |
+          if [ "$FF_PRIVATE_MODE" = preflight ]; then
+            python3 -m ff_github_shadow --preflight
+          else
+            python3 -m ff_github_shadow
+          fi

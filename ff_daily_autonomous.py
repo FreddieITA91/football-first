@@ -105,7 +105,7 @@ def decode(raw, name, sources, now):
     return clean, rejected, g
 
 
-def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect):
+def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_private_hosted=False):
     if os.environ.get("GITHUB_ACTIONS")=="true":
         raise ValueError("Autonomous live cycle is disabled on hosted CI")
     folder = ff_daily.root_dir(folder)
@@ -159,7 +159,7 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect):
         if config.get("use_football_data"):
             try:
                 native = fd_collect(folder, True, os.environ.get("FF_FD_TOKEN"), clock=clock,
-                                    external={}, publish=False)
+                                    external={}, publish=False, verified_private_hosted=verified_private_hosted)
                 for kind in KINDS:
                     rows[kind].extend(native["snapshot"].get(kind,[]))
                 status[fd.PROVIDER] = {"status":"partial" if native["unavailable"] else "ok",
@@ -187,7 +187,7 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect):
                   "missing_feed_roles":sorted(k for k in ("fixture","result","tactical","player","news","market")
                                               if not any(k in sources[p][0] for p in configured))}
         json_write(folder,"autonomous-health.json",health)
-        report = ff_daily.run(folder, now=clock(), competitions=configured_targets)
+        report = ff_daily.run(folder, now=clock(), competitions=configured_targets, verified_private_hosted=verified_private_hosted)
         health.update(state="ok" if len(healthy_origins)>=2 and not health["missing_feed_roles"]
                       and not report["missing_or_partial_competitions"]
                       and all(x["status"]=="ok" for x in status.values()) else "degraded",

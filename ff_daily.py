@@ -409,8 +409,8 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS):
             "active_profile":chosen,"previous_profile":active,"rule_checks":rules}
 
 
-def run(folder, now=None, *, competitions=COMPETITIONS):
-    if os.environ.get("GITHUB_ACTIONS")=="true":
+def run(folder, now=None, *, competitions=COMPETITIONS, verified_private_hosted=False):
+    if os.environ.get("GITHUB_ACTIONS")=="true" and not verified_private_hosted:
         raise ValueError("Private shadow cycle is disabled on hosted CI")
     now = now or datetime.now(timezone.utc)
     if now.utcoffset() is None:
