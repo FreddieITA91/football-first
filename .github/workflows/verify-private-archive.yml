@@ -37,18 +37,23 @@ jobs:
           from ff_daily import read
           from ff_daily_autonomous import json_write
 
-          name = os.environ.get("FF_STATE_REPOSITORY","")
-          identifier = os.environ.get("FF_STATE_REPOSITORY_ID","")
-          token = os.environ.get("FF_STATE_TOKEN","")
-          run_id = os.environ.get("GITHUB_RUN_ID","")
-          if (os.environ.get("GITHUB_REPOSITORY") != PUBLIC_REPO
-                  or os.environ.get("GITHUB_REF") != "refs/heads/main"
-                  or name.lower() == PUBLIC_REPO.lower()
-                  or not re.fullmatch(r"(?i:FreddieITA91)/[A-Za-z0-9_.-]+",name)
-                  or not re.fullmatch(r"[1-9][0-9]{0,20}",identifier)
-                  or not re.fullmatch(r"github_pat_[A-Za-z0-9_]{20,250}",token)
-                  or not re.fullmatch(r"[1-9][0-9]{0,20}",run_id)):
-              raise SystemExit("Required archive environment settings are missing or invalid.")
+          name = os.environ.get("FF_STATE_REPOSITORY","").strip()
+          identifier = os.environ.get("FF_STATE_REPOSITORY_ID","").strip()
+          token = os.environ.get("FF_STATE_TOKEN","").strip()
+          run_id = os.environ.get("GITHUB_RUN_ID","").strip()
+          errors = []
+          if os.environ.get("GITHUB_REPOSITORY") != PUBLIC_REPO or os.environ.get("GITHUB_REF") != "refs/heads/main":
+              errors.append("trusted main context")
+          if name.lower() == PUBLIC_REPO.lower() or not re.fullmatch(r"(?i:FreddieITA91)/[A-Za-z0-9_.-]+",name):
+              errors.append("FF_STATE_REPOSITORY (owner/name)")
+          if not re.fullmatch(r"[1-9][0-9]{0,20}",identifier):
+              errors.append("FF_STATE_REPOSITORY_ID (numeric ID)")
+          if not re.fullmatch(r"github_pat_[A-Za-z0-9_]{20,250}",token):
+              errors.append("FF_STATE_TOKEN (fine-grained token)")
+          if not re.fullmatch(r"[1-9][0-9]{0,20}",run_id):
+              errors.append("workflow run ID")
+          if errors:
+              raise SystemExit("Invalid archive settings: " + ", ".join(errors) + ".")
 
           stage = "verify private identity"
           try:
