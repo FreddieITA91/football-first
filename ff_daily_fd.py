@@ -97,7 +97,8 @@ def retry_deadline(error, now):
         return now+timedelta(minutes=15)
 
 
-def collect(folder, enabled, token, clock=lambda:datetime.now(timezone.utc), fetch=get, sleep=time.sleep):
+def collect(folder, enabled, token, clock=lambda:datetime.now(timezone.utc), fetch=get, sleep=time.sleep,
+            *, external=None, publish=True):
     if os.environ.get("GITHUB_ACTIONS")=="true" or not enabled or not token or len(token)>256 or any(c.isspace() for c in token):
         raise ValueError("Live calendar is off without explicit private activation and credentials")
     folder=root_dir(folder)
@@ -117,14 +118,14 @@ def collect(folder, enabled, token, clock=lambda:datetime.now(timezone.utc), fet
     store.mkdir(mode=0o700,exist_ok=True)
     root_dir(store)
     supplement=folder/"supplement.json"
-    ext, supplement_status = {}, "absent"
-    if supplement.exists() or supplement.is_symlink():
+    ext, supplement_status = external or {}, "included" if external else "absent"
+    if external is None and (supplement.exists() or supplement.is_symlink()):
         try:
             candidate=read(supplement,20*1024*1024)
             if not now-timedelta(hours=12)<=stamp(candidate["generated_at"])<=now:
                 supplement_status="stale_or_future"
             elif any(not isinstance(candidate.get(key,[]),list)
-                     for key in ("market","result","news","tactical","fixture","coverage")):
+                     for key in ("market","result","news","tactical","player","fixture","coverage")):
                 supplement_status="invalid"
             else:
                 ext,supplement_status=candidate,"included"
@@ -166,12 +167,16 @@ def collect(folder, enabled, token, clock=lambda:datetime.now(timezone.utc), fet
                     break
             except (OSError,ValueError,AttributeError,TypeError,KeyError):
                 unavailable.append(code)
-    merged={key:ext.get(key,[]) for key in ("market","result","news","tactical")}
+    merged={key:ext.get(key,[]) for key in ("market","result","news","tactical","player")}
     merged.update(generated_at=clock().astimezone(timezone.utc).isoformat(),
                   intake={"football_data_unavailable":unavailable,"supplement":supplement_status},
                   fixture=ext.get("fixture",[])+rows,coverage=ext.get("coverage",[])+covers)
-    write(folder,"snapshot.json",json.dumps(merged,allow_nan=False).encode())
-    return {"calendar_matches":len(rows),"unavailable":unavailable,"supplement":supplement_status,"eligible_for_science":False}
+    if publish:
+        write(folder,"snapshot.json",json.dumps(merged,allow_nan=False).encode())
+    result = {"calendar_matches":len(rows),"unavailable":unavailable,"supplement":supplement_status,"eligible_for_science":False}
+    if not publish:
+        result["snapshot"] = merged
+    return result
 
 
 def main():

@@ -1,0 +1,213 @@
+"""Private single-writer FootballFirst cycle: collect, forecast, score, report."""
+import argparse
+from datetime import datetime, timedelta, timezone
+import fcntl
+import hashlib
+import json
+import os
+import re
+import stat
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import build_opener, Request
+
+import ff_daily
+import ff_daily_fd as fd
+import ff_daily_odds as odds
+
+LIMIT = 12 * 1024 * 1024
+KINDS = ("coverage", "fixture", "result", "tactical", "market", "news", "player")
+
+
+def utc():
+    return datetime.now(timezone.utc)
+
+
+def json_write(folder, name, value):
+    fd.write(folder, name, (ff_daily.j(value) + "\n").encode())
+
+
+def fetch(url, token):
+    headers = {"Accept":"application/json","User-Agent":"FootballFirstResearch/1.0"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    with build_opener(fd.NoRedirect()).open(Request(url, headers=headers), timeout=15) as response:
+        return response.read(LIMIT + 1)
+
+
+def reviewed(config, folder, now):
+    if (config.get("mode") != "private_autonomous_shadow"
+            or type(config.get("use_football_data", False)) is not bool):
+        raise ValueError("Explicit private autonomous mode required")
+    rules = ff_daily.read(folder/"source-policy.json", 100000)
+    sources = ff_daily.policy(rules)
+    raw_ok = {r["provider"] for r in rules["sources"] if r.get("archive_raw") is True}
+    endpoints = config.get("feeds", [])
+    if type(endpoints) is not list or len(endpoints) > 10:
+        raise ValueError("Configure up to ten reviewed feeds")
+    seen, seen_urls, validated = set(), set(), []
+    native = config.get("use_football_data", False)
+    market = config.get("odds")
+    if market is not None:
+        if (odds.PROVIDER not in raw_ok or "market" not in sources[odds.PROVIDER][0]
+                or sources[odds.PROVIDER][2]>now):
+            raise ValueError("No reviewed market and raw-archive permission")
+        odds.validate(market)
+    for endpoint in endpoints:
+        name = ff_daily.identifier(endpoint["provider"])
+        url = endpoint["url"]
+        u = urlsplit(url)
+        token_env = endpoint.get("token_env")
+        if (name in seen or url in seen_urls or name not in raw_ok or sources[name][2] > now
+                or native and name == fd.PROVIDER or market is not None and name == odds.PROVIDER
+                or u.scheme != "https" or not u.hostname or u.username is not None
+                or u.query or u.fragment or any(x.isspace() or ord(x)<32 for x in url)
+                or (token_env is not None and (not isinstance(token_env, str)
+                    or not re.fullmatch(r"FF_FEED_[A-Z0-9_]{1,60}", token_env)))):
+            raise ValueError("Unreviewed or invalid autonomous feed configuration")
+        seen.add(name)
+        seen_urls.add(url)
+        validated.append((name,url,token_env))
+    if native:
+        if fd.PROVIDER not in raw_ok or "fixture" not in sources[fd.PROVIDER][0] or sources[fd.PROVIDER][2]>now:
+            raise ValueError("Native calendar not reviewed")
+        seen.add(fd.PROVIDER)
+    if not any("fixture" in sources[p][0] for p in seen):
+        raise ValueError("At least one reviewed calendar feed required")
+    if market is not None:
+        seen.add(odds.PROVIDER)
+    return validated, sources, seen
+
+
+def archive(folder, raw):
+    digest = hashlib.sha256(raw).hexdigest()
+    path = folder / (digest + ".json")
+    if path.exists() or path.is_symlink():
+        ff_daily.file_mode(path)
+        with path.open("rb") as stream:
+            if hashlib.sha256(stream.read(LIMIT + 1)).hexdigest() != digest:
+                raise ValueError("Private raw feed archive changed")
+    else:
+        fd.write(folder, path.name, raw)
+    return digest
+
+
+def decode(raw, name, sources, now):
+    if len(raw) > LIMIT:
+        raise ValueError("Autonomous feed response too large")
+    doc = json.loads(raw, parse_constant=ff_daily.not_finite)
+    g = ff_daily.stamp(doc["generated_at"])
+    if not now-timedelta(hours=2) <= g <= now:
+        raise ValueError("Stale or future normalized feed")
+    clean, rejected = ff_daily.snapshot(doc, sources, now)
+    if any(row["provider"] != name for kind in KINDS for row in clean[kind]):
+        raise ValueError("Feed may not assert another provider identity")
+    return clean, rejected, g
+
+
+def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect):
+    if os.environ.get("GITHUB_ACTIONS")=="true":
+        raise ValueError("Autonomous live cycle is disabled on hosted CI")
+    folder = ff_daily.root_dir(folder)
+    lockfd = os.open(folder/".autonomous.lock", os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK, 0o600)
+    with os.fdopen(lockfd,"rb") as lock:
+        s = os.fstat(lock.fileno())
+        if not stat.S_ISREG(s.st_mode) or s.st_mode & 0o077 or s.st_uid != os.getuid():
+            raise ValueError("Unsafe autonomous lock")
+        fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
+        start = clock()
+        config = ff_daily.read(folder/"autonomous.json", 100000)
+        endpoints, sources, configured = reviewed(config, folder, start)
+        configured_targets=config.get("target_competitions",list(ff_daily.COMPETITIONS))
+        if (type(configured_targets) is not list or not 1<=len(configured_targets)<=200
+                or len({ff_daily.identifier(c) for c in configured_targets})!=len(configured_targets)):
+            raise ValueError("Invalid competition coverage targets")
+        raw_dir = folder/"raw-normalized"
+        raw_dir.mkdir(mode=0o700, exist_ok=True)
+        ff_daily.root_dir(raw_dir)
+        status, rows = {}, {kind:[] for kind in KINDS}
+        backoff_path=folder/"feed-backoff.json"
+        backoff=ff_daily.read(backoff_path,30000) if backoff_path.exists() or backoff_path.is_symlink() else {}
+        for name, url, token_env in endpoints:
+            if name in backoff and ff_daily.stamp(backoff[name])>clock():
+                status[name]={"status":"backoff"}
+                continue
+            token = os.environ.get(token_env) if token_env else None
+            if token_env and (not token or len(token)>4096 or not re.fullmatch(r"[!-~]+", token)):
+                status[name]={"status":"credential_missing"}
+                continue
+            try:
+                raw = request(url, token)
+                received = clock()
+                normalized, rejected, generated = decode(raw, name, sources, received)
+                digest = archive(raw_dir, raw)
+                for kind in KINDS:
+                    rows[kind].extend(normalized[kind])
+                status[name] = {"status":"partial" if rejected else "ok","received_at":received.isoformat(),
+                                "generated_at":generated.isoformat(),"archive_sha256":digest,
+                                "rows":{kind:len(normalized[kind]) for kind in KINDS if normalized[kind]},
+                                "rejected":rejected}
+                backoff.pop(name, None)
+            except HTTPError as exc:
+                status[name]={"status":"http_error","code":exc.code}
+                if exc.code in (401,403,429) or 500 <= exc.code <= 599:
+                    backoff[name]=fd.retry_deadline(exc,clock()).isoformat()
+                    json_write(folder,"feed-backoff.json",backoff)
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
+                status[name]={"status":"invalid_or_unavailable"}
+        json_write(folder,"feed-backoff.json",backoff)
+        if config.get("use_football_data"):
+            try:
+                native = fd_collect(folder, True, os.environ.get("FF_FD_TOKEN"), clock=clock,
+                                    external={}, publish=False)
+                for kind in KINDS:
+                    rows[kind].extend(native["snapshot"].get(kind,[]))
+                status[fd.PROVIDER] = {"status":"partial" if native["unavailable"] else "ok",
+                                       "unavailable_competitions":native["unavailable"]}
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
+                status[fd.PROVIDER]={"status":"not_ready_or_unavailable"}
+        if config.get("odds") is not None:
+            try:
+                market, status[odds.PROVIDER]=odds.collect(
+                    folder,config["odds"],rows["fixture"],os.environ.get("FF_ODDS_API_TOKEN"),clock)
+                rows["market"].extend(market)
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
+                status[odds.PROVIDER]={"status":"not_ready_or_unavailable"}
+        now = clock()
+        if now < start:
+            raise ValueError("Clock rollback during collection")
+        result_origins = {sources[p][1] for p in configured if "result" in sources[p][0]}
+        healthy_origins = {sources[p][1] for p in configured if "result" in sources[p][0]
+                           and status.get(p,{}).get("status") in {"ok","partial"}}
+        payload = {**rows,"generated_at":now.isoformat()}
+        json_write(folder,"snapshot.json",payload)
+        health = {"started_at":start.isoformat(),"collected_at":now.isoformat(),
+                  "state":"collected","feeds":status,"configured_result_origins":len(result_origins),
+                  "reachable_result_origins":len(healthy_origins),
+                  "missing_feed_roles":sorted(k for k in ("fixture","result","tactical","player","news","market")
+                                              if not any(k in sources[p][0] for p in configured))}
+        json_write(folder,"autonomous-health.json",health)
+        report = ff_daily.run(folder, now=clock(), competitions=configured_targets)
+        health.update(state="ok" if len(healthy_origins)>=2 and not health["missing_feed_roles"]
+                      and not report["missing_or_partial_competitions"]
+                      and all(x["status"]=="ok" for x in status.values()) else "degraded",
+                      completed_at=clock().isoformat(),day=report["day"],
+                      calendar_count=report["calendar_count"],scored_history=report["scored_history"],
+                      predictions_added=report["predictions_added"],
+                      missing_or_partial_competitions=report["missing_or_partial_competitions"])
+        json_write(folder,"autonomous-health.json",health)
+        return health
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state",required=True)
+    args = parser.parse_args()
+    os.umask(0o077)
+    health=run(args.state)
+    print(ff_daily.j({k:health[k] for k in ("state","day","calendar_count","predictions_added","scored_history")}))
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

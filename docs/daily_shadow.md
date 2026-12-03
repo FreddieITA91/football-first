@@ -101,8 +101,9 @@ after an identity review. Run it explicitly before the cycle:
 [Football-Data.org coverage](https://www.football-data.org/coverage) and
 [API policy](https://docs.football-data.org/general/v4/policies.html) are not
 a grant of independent lineage or long-term archive rights. No live token
-or approval is shipped. The default service consumes an authorized snapshot
-already generated upstream; it is not itself a complete live-feed harvester.
+or approval is shipped. The legacy explicit command consumes an authorized snapshot generated upstream.
+The optional [autonomous runner](daily_autonomous.md) collects configured feeds and
+can call this adapter directly; it still needs reviewed sources and a private host.
 
 ## Remaining requirements for autonomous live use
 

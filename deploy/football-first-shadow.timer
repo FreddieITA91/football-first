@@ -1,11 +1,11 @@
 # Example only: enable after the private host, schedule and inputs are verified.
 [Unit]
-Description=FootballFirst private cycle and result recheck
+Description=FootballFirst private forecasts, result retries and feedback
 
 [Timer]
-OnCalendar=*-*-* *:10,40:00 Europe/Rome
+OnCalendar=*-*-* *:05,20,35,50:00 Europe/Rome
 Persistent=true
-RandomizedDelaySec=90
+RandomizedDelaySec=45
 Unit=football-first-shadow.service
 
 [Install]

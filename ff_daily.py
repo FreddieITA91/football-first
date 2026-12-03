@@ -77,7 +77,7 @@ def policy(value):
         name = identifier(row["provider"])
         uses = row["uses"]
         if (name in sources or type(uses) is not list or not uses
-                or not set(uses) <= {"fixture", "result", "market", "tactical", "news"}
+                or not set(uses) <= {"fixture", "result", "market", "tactical", "news", "player"}
                 or not isinstance(row.get("review_ref"), str) or not row["review_ref"].strip()):
             raise ValueError("Malformed source policy")
         sources[name] = (set(uses), identifier(row["origin_group"]), stamp(row["approved_at"]))
@@ -143,6 +143,17 @@ def normalize(row, kind, sources, now):
         if (row["kind"] not in {"injury", "suspension", "lineup", "rotation", "tactical_note"}
                 or not isinstance(row["summary"], str) or not 1 <= len(row["summary"]) <= 500):
             raise ValueError("Invalid team context")
+    if kind == "player":
+        identifier(row["team"])
+        identifier(row["player"])
+        start, end = stamp(row["period_start"]), stamp(row["period_end"])
+        metrics = row["metrics"]
+        limits = {"minutes":10000,"goals":100,"assists":100,"xg":100,"xa":100,
+                  "shots":1000,"key_passes":1000,"appearances":100}
+        if (not start < end <= at < stamp(row["kickoff"]) or end-start > timedelta(days=366)
+                or type(metrics) is not dict or not metrics or not set(metrics) <= limits.keys()
+                or not all(bounded_number(n,0,limits[k]) for k,n in metrics.items())):
+            raise ValueError("Invalid pre-match player evidence")
     return {**row, "observed_at": at.isoformat()}
 
 
@@ -150,7 +161,7 @@ def snapshot(value, sources, now):
     generated = stamp(value["generated_at"])
     if not now - timedelta(hours=12) <= generated <= now:
         raise ValueError("Stale or future snapshot")
-    types = ("fixture", "coverage", "result", "market", "tactical", "news")
+    types = ("fixture", "coverage", "result", "market", "tactical", "news", "player")
     out, rejects = defaultdict(list), Counter()
     for kind in types:
         rows = value.get(kind, [])
@@ -165,7 +176,7 @@ def snapshot(value, sources, now):
 
 
 def store(db, rows):
-    for kind in ("result", "tactical", "market"):
+    for kind in ("result", "tactical", "market", "player", "news"):
         db.executemany("INSERT OR IGNORE INTO evidence VALUES (?,?,?,?,?,?)",
                        [(kind, r["match_id"], r["provider"], r["observed_at"], r["payload_hash"], j(r))
                         for r in rows[kind]])
@@ -292,7 +303,7 @@ def write_report(folder, report):
         Path(temp).unlink(missing_ok=True)
 
 
-def cycle(db, rows, rejected, sources, now):
+def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS):
     zone = ZoneInfo("Europe/Rome")
     day = now.astimezone(zone).date().isoformat()
     last = db.execute("SELECT max(issued) FROM forecasts").fetchone()[0]
@@ -350,6 +361,19 @@ def cycle(db, rows, rejected, sources, now):
             decisions["insufficient_verified_history"]+=1
             continue
         applied = chosen if chosen in p["profiles"] else "base"
+        players = {}
+        for r in sorted(rows["player"], key=lambda item:item["observed_at"]):
+            if (r["match_id"] == key and r["team"] in (f["home"], f["away"])
+                    and stamp(r["kickoff"]) == kickoff and now-timedelta(days=7) <= stamp(r["observed_at"]) <= now):
+                player_key = (r["provider"], r["team"], r["player"])
+                previous = players.get(player_key)
+                if previous is None or previous["observed_at"] != r["observed_at"]:
+                    players[player_key] = r
+                elif previous != r:
+                    # Do not resolve two different versions with the same timestamp.
+                    players[player_key] = {"observed_at":r["observed_at"], "conflict":True}
+        p["player_context"] = [r for r in players.values() if not r.get("conflict")][-80:]
+        p["player_changes_probability"] = False
         p.update({**f,"issued":now.isoformat(),"applied":applied,
                   "pick":max(OUTCOMES,key=p["profiles"][applied].get)})
         db.execute("INSERT INTO forecasts VALUES (?,?,?,?)",(key,kickoff.isoformat(),now.isoformat(),j(p)))
@@ -358,23 +382,34 @@ def cycle(db, rows, rejected, sources, now):
     for kickoff, body in db.execute("SELECT kickoff,body FROM forecasts ORDER BY kickoff,id"):
         if stamp(kickoff).astimezone(zone).date().isoformat()==day:
             today.append(json.loads(body))
-    settled_today = [r for r in settled if stamp(r["kickoff"]).astimezone(zone).date().isoformat()==day]
-    metrics = {}
-    for name in sorted({p for r in settled_today for p in r["losses"]}):
-        losses = [r["losses"][name] for r in settled_today if name in r["losses"]]
-        if losses:
-            metrics[name] = {**{k:sum(r[k] for r in losses)/len(losses) for k in losses[0]},
-                             "sample":len(losses)}
+    grouped = defaultdict(list)
+    for r in settled:
+        d=stamp(r["kickoff"]).astimezone(zone).date().isoformat()
+        if d >= (now.astimezone(zone).date()-timedelta(days=7)).isoformat():
+            actual=results[r["match_id"]]
+            grouped[d].append({**r,"result_providers":actual["evidence_providers"],
+                               "postmatch_tactical":actual["tactical"]})
+    def metrics(graded):
+        batches = defaultdict(list)
+        for r in graded:
+            batches["applied"].append(r["losses"][r["applied"]])
+            for name, loss in r["losses"].items():
+                batches[name].append(loss)
+        return {name:{**{k:sum(r[k] for r in losses)/len(losses) for k in losses[0]},
+                      "sample":len(losses)} for name, losses in sorted(batches.items())}
+    settled_today=grouped.get(day,[])
+    recent_days={d:{"metrics":metrics(graded),"settled":graded} for d,graded in sorted(grouped.items())}
+
     return {"scope":"private_shadow","day":day,"generated_at":now.isoformat(),"scientific_enrollment":False,
             "calendar_count":len(candidates),"predictions_added":added,"predictions_today":today,
-            "fully_scanned":sorted(fully_scanned),"missing_or_partial_competitions":sorted(set(COMPETITIONS)-fully_scanned),
+            "fully_scanned":sorted(fully_scanned),"missing_or_partial_competitions":sorted(set(competitions)-fully_scanned),
             "rejected_input_rows":rejected,"skips":dict(decisions),"settled_recent":settled[-100:],
-            "settled_today":settled_today,"daily_metrics":metrics,
+            "settled_today":settled_today,"daily_metrics":metrics(settled_today),"recent_days":recent_days,
             "scored_history":len(settled),"unsettled":pending,"quarantined_result_ids":sorted(conflicts),
             "active_profile":chosen,"previous_profile":active,"rule_checks":rules}
 
 
-def run(folder, now=None):
+def run(folder, now=None, *, competitions=COMPETITIONS):
     if os.environ.get("GITHUB_ACTIONS")=="true":
         raise ValueError("Private shadow cycle is disabled on hosted CI")
     now = now or datetime.now(timezone.utc)
@@ -403,7 +438,7 @@ def run(folder, now=None):
         try:
             db.executescript(SCHEMA)
             db.execute("BEGIN IMMEDIATE")
-            report = cycle(db,rows,rejected,sources,now)
+            report = cycle(db,rows,rejected,sources,now,competitions)
             intake = payload.get("intake",{})
             if isinstance(intake,dict) and intake.get("supplement") in ("absent","stale_or_future","invalid","included"):
                 report["supplement_status"] = intake["supplement"]
