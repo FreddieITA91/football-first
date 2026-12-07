@@ -1,4 +1,7 @@
-"""Opt-in Football-Data.org calendar adapter; does not infer a final whistle."""
+"""Opt-in Football-Data.org calendar and private shadow results adapter.
+
+It never infers a final whistle: results carry a declared scheduled estimate.
+"""
 import argparse
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -87,6 +90,66 @@ def decode(raw, code, day, at, zone):
                      "source_ref":f"{HOST}/competitions/{code}/matches"}
 
 
+RESULT_STATE = "fd-results.json"
+# Football-Data.org exposes no final whistle and lastUpdated is never used as one.
+# Result timing is therefore the scheduled kickoff plus this declared estimate,
+# labelled timing="scheduled_estimate" so it is never mistaken for a measurement.
+ESTIMATED_DURATION = timedelta(minutes=115)
+
+
+def regulation_score(score):
+    duration = score.get("duration", "REGULAR")
+    part = score["fullTime"] if duration == "REGULAR" else score["regularTime"]
+    values = [part["home"], part["away"]]
+    if not all(type(v) is int and 0 <= v <= 40 for v in values):
+        raise ValueError("Missing regulation score")
+    return values
+
+
+def decode_results(raw, code, at):
+    """Private shadow results: FINISHED matches with a regulation score only."""
+    payload = json.loads(raw)
+    rows = payload["matches"]
+    if type(rows) is not list:
+        raise ValueError("Malformed match list")
+    proof = dict(provider=PROVIDER, observed_at=at.isoformat(), payload_hash=hashlib.sha256(raw).hexdigest())
+    out, seen = [], set()
+    for r in rows:
+        try:
+            if r["status"] != "FINISHED" or r["competition"]["code"] != code:
+                continue
+            kickoff = stamp(r["utcDate"])
+            final = min(kickoff+ESTIMATED_DURATION, at)
+            mid, h, a = r["id"], r["homeTeam"]["id"], r["awayTeam"]["id"]
+            if (final <= kickoff or not all(type(v) is int and v > 0 for v in (mid, h, a))
+                    or h == a or mid in seen):
+                continue
+            seen.add(mid)
+            year = datetime.strptime(r["season"]["startDate"], "%Y-%m-%d").year
+            out.append({**proof, "competition":code, "season":str(year), "match_id":f"fd-{mid}",
+                        "home":f"fd-{h}", "away":f"fd-{a}", "kickoff":kickoff.isoformat(),
+                        "status":"FINISHED", "actual_kickoff":kickoff.isoformat(),
+                        "final_at":final.isoformat(), "score":regulation_score(r["score"]),
+                        "timing":"scheduled_estimate", "source_ref":f"{HOST}/matches/{mid}"})
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            continue
+    return out
+
+
+def keep(store, raw):
+    """Archive exact response bytes by SHA-256; refuse a changed archived copy."""
+    digest = hashlib.sha256(raw).hexdigest()
+    rawpath = store/(digest+".json")
+    if rawpath.exists() or rawpath.is_symlink():
+        file_mode(rawpath)
+        with rawpath.open("rb") as source:
+            if hashlib.sha256(source.read(LIMIT+1)).hexdigest() != digest:
+                raise ValueError("Archived response changed")
+    else:
+        write(store, rawpath.name, raw)
+    return digest
+
+
 def retry_deadline(error, now):
     value=(error.headers or {}).get("Retry-After","")
     if value.isascii() and value.isdigit() and len(value)<=9:
@@ -95,6 +158,42 @@ def retry_deadline(error, now):
         return max(now+timedelta(minutes=15),parsedate_to_datetime(value).astimezone(timezone.utc))
     except (ValueError,TypeError,OverflowError):
         return now+timedelta(minutes=15)
+
+
+def repair_results(folder, store, comps, token, clock, fetch, sleep, results):
+    """At most one FINISHED-results request per competition per day.
+
+    The first request loads the current season so venue history exists; later
+    ones cover the last few days to repair missed cycles with small payloads.
+    """
+    path = folder/RESULT_STATE
+    state = read(path, 100000) if path.exists() or path.is_symlink() else {}
+    done = state.get("repaired", {})
+    if not isinstance(done, dict):
+        raise ValueError("Invalid result repair state")
+    for code in comps:
+        now = clock().astimezone(timezone.utc)
+        last = done.get(code)
+        if last is not None and now-stamp(last) < timedelta(hours=24):
+            continue
+        query = {"status":"FINISHED"}
+        if last is not None:
+            query.update(dateFrom=(stamp(last)-timedelta(days=3)).date(), dateTo=now.date())
+        sleep(6.5)
+        try:
+            raw = fetch(f"{HOST}/competitions/{code}/matches?{urlencode(query)}", token)
+            observed = clock().astimezone(timezone.utc)
+            keep(store, raw)
+            results.extend(decode_results(raw, code, observed))
+            done[code] = observed.isoformat()
+        except HTTPError as exc:
+            if exc.code in (401,403,429) or 500 <= exc.code <= 599:
+                deadline = retry_deadline(exc, clock().astimezone(timezone.utc))
+                write(folder, "fd-backoff.json", json.dumps({"until":deadline.isoformat()}).encode())
+                break
+        except (OSError,ValueError,AttributeError,TypeError,KeyError):
+            continue
+    write(folder, RESULT_STATE, json.dumps({"repaired":done}, sort_keys=True).encode())
 
 
 def collect(folder, enabled, token, clock=lambda:datetime.now(timezone.utc), fetch=get, sleep=time.sleep,
@@ -135,7 +234,8 @@ def collect(folder, enabled, token, clock=lambda:datetime.now(timezone.utc), fet
     day=now.astimezone(zone).date()
     # Rome local midnight falls on the previous UTC date; filter back to local day after fetch.
     bounds=urlencode({"dateFrom":day-timedelta(days=1),"dateTo":day+timedelta(days=1)})
-    rows,covers,unavailable=[],[],[]
+    rows,covers,unavailable,results=[],[],[],[]
+    with_results,limited="result" in sources[PROVIDER][0],False
     backoff=folder/"fd-backoff.json"
     wait_until=stamp(read(backoff,1000)["until"]) if backoff.exists() or backoff.is_symlink() else None
     if wait_until and now<wait_until:
@@ -148,26 +248,25 @@ def collect(folder, enabled, token, clock=lambda:datetime.now(timezone.utc), fet
                 raw=fetch(f"{HOST}/competitions/{code}/matches?{bounds}",token)
                 observed=clock().astimezone(timezone.utc)
                 fixtures,coverage=decode(raw,code,day,observed,zone)
-                rawpath=store/(coverage["payload_hash"]+".json")
-                if rawpath.exists() or rawpath.is_symlink():
-                    file_mode(rawpath)
-                    with rawpath.open("rb") as source:
-                        if hashlib.sha256(source.read(LIMIT+1)).hexdigest()!=coverage["payload_hash"]:
-                            raise ValueError("Archived response changed")
-                else:
-                    write(store,rawpath.name,raw)
+                keep(store,raw)
                 rows.extend(fixtures)
                 covers.append(coverage)
+                if with_results:
+                    results.extend(decode_results(raw,code,observed))
             except HTTPError as exc:
                 unavailable.append(code)
                 if exc.code in (401,403,429) or 500<=exc.code<=599:
                     unavailable.extend(comps[i+1:])
+                    limited=True
                     deadline=retry_deadline(exc,clock().astimezone(timezone.utc))
                     write(folder,"fd-backoff.json",json.dumps({"until":deadline.isoformat()}).encode())
                     break
             except (OSError,ValueError,AttributeError,TypeError,KeyError):
                 unavailable.append(code)
-    merged={key:ext.get(key,[]) for key in ("market","result","news","tactical","player")}
+        if with_results and not limited:
+            repair_results(folder,store,[c for c in comps if c not in unavailable],token,clock,fetch,sleep,results)
+    merged={key:ext.get(key,[]) for key in ("market","news","tactical","player")}
+    merged["result"]=ext.get("result",[])+results
     merged.update(generated_at=clock().astimezone(timezone.utc).isoformat(),
                   intake={"football_data_unavailable":unavailable,"supplement":supplement_status},
                   fixture=ext.get("fixture",[])+rows,coverage=ext.get("coverage",[])+covers)

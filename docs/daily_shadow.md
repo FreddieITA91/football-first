@@ -105,6 +105,31 @@ or approval is shipped. The legacy explicit command consumes an authorized snaps
 The optional [autonomous runner](daily_autonomous.md) collects configured feeds and
 can call this adapter directly; it still needs reviewed sources and a private host.
 
+## Owner relaxation: single-origin results (private shadow only)
+
+By default history and scoring both need two independent result origins whose
+regulation score, actual kickoff and final time agree. No free source tested
+publishes a measured final whistle, so that default leaves history empty.
+The owner may relax it in `source-policy.json`, never for FF-P0/FF-P0-C1:
+
+    "result_min_origins": {"history": 1, "scoring": 1}
+
+Each value is 1 or 2 and both default to 2. `history: 1` lets a single reviewed
+origin supply venue history; `scoring: 1` also grades forecasts against it.
+With `scoring: 2` a second independent origin must agree on the score.
+
+With `"uses": ["fixture", "result"]` on its policy record, the Football-Data.org
+adapter emits FINISHED matches with the regulation score (regularTime after
+extra time). It never reads `lastUpdated`: `actual_kickoff` is the scheduled
+kickoff and `final_at` is kickoff + 115 minutes (capped at observation), marked
+`"timing": "scheduled_estimate"`. Estimated timings are not compared for
+conflicts; differing scores still quarantine a match. An unchanged estimate is
+stored once, not re-stamped on every poll. The first cycle loads the current
+season's FINISHED matches per competition (one request each); afterwards one
+small request per competition per day re-reads the last three days to repair
+missed cycles. The state is kept in `fd-results.json`. Reports add
+`result_min_origins`, `history_results` and `single_origin_history`.
+
 ## Remaining requirements for autonomous live use
 
 1. **Calendar and outcomes:** verify which competition codes are actually

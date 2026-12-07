@@ -84,6 +84,19 @@ def policy(value):
     return sources
 
 
+def origin_rules(value):
+    """Private shadow only: independent result origins needed for history and scoring.
+
+    Both default to two. One is an explicit owner relaxation for sources such as
+    Football-Data.org that publish scores but no measured final whistle.
+    """
+    rules = value.get("result_min_origins", {"history":2, "scoring":2})
+    if (type(rules) is not dict or set(rules) != {"history", "scoring"}
+            or any(rules[k] not in (1, 2) or type(rules[k]) is not int for k in rules)):
+        raise ValueError("result_min_origins needs history and scoring set to 1 or 2")
+    return rules
+
+
 def proof(row, kind, sources, now):
     name = identifier(row["provider"])
     at = stamp(row["observed_at"])
@@ -177,9 +190,24 @@ def snapshot(value, sources, now):
 
 def store(db, rows):
     for kind in ("result", "tactical", "market", "player", "news"):
+        fresh = rows[kind]
+        if kind == "result":
+            fresh = [r for r in fresh if not repeated_estimate(db, r)]
         db.executemany("INSERT OR IGNORE INTO evidence VALUES (?,?,?,?,?,?)",
                        [(kind, r["match_id"], r["provider"], r["observed_at"], r["payload_hash"], j(r))
-                        for r in rows[kind]])
+                        for r in fresh])
+
+
+def repeated_estimate(db, row):
+    """Do not re-stamp an unchanged estimated-timing result on every poll."""
+    if row.get("timing") != "scheduled_estimate":
+        return False
+    for (body,) in db.execute("SELECT body FROM evidence WHERE kind='result' AND id=? AND provider=?",
+                              (row["match_id"], row["provider"])):
+        old = json.loads(body)
+        if identity(old) == identity(row) and old["score"] == row["score"]:
+            return True
+    return False
 
 
 def evidence(db, sources, now, kind, key=None):
@@ -197,7 +225,7 @@ def evidence(db, sources, now, kind, key=None):
             continue
 
 
-def known_results(db, sources, now):
+def known_results(db, sources, now, history_min=2):
     buckets, advanced = defaultdict(list), defaultdict(list)
     for row in evidence(db, sources, now, "result"):
         buckets[row["match_id"]].append(row)
@@ -206,8 +234,11 @@ def known_results(db, sources, now):
     results, conflicts = {}, set()
     for key, rows in buckets.items():
         signatures = {(identity(r), tuple(r["score"])) for r in rows}
-        actual_times = [stamp(r["actual_kickoff"]) for r in rows]
-        final_times = [stamp(r["final_at"]) for r in rows]
+        # Estimated timings carry no measurement to compare; under the strict
+        # default every row's timing must agree.
+        timed = [r for r in rows if history_min == 2 or r.get("timing") != "scheduled_estimate"] or rows[:1]
+        actual_times = [stamp(r["actual_kickoff"]) for r in timed]
+        final_times = [stamp(r["final_at"]) for r in timed]
         if (len(signatures) != 1 or max(actual_times)-min(actual_times)>timedelta(seconds=60)
                 or max(final_times)-min(final_times)>timedelta(seconds=60)):
             conflicts.add(key)
@@ -222,7 +253,9 @@ def known_results(db, sources, now):
             if pair:
                 break
         if not pair:
-            continue
+            if history_min == 2:
+                continue
+            pair = (rows[0], rows[0])
         a, b = pair
         end = max(stamp(a["final_at"]), stamp(b["final_at"]))
         by_provider = {}
@@ -235,7 +268,8 @@ def known_results(db, sources, now):
                     by_provider[r["provider"]] = (r["observed_at"], r["metrics"])
         results[key] = {**a, "final_at":end.isoformat(), "observed_at":b["observed_at"],
                         "actual_kickoff":min(actual_times).isoformat(),
-                        "evidence_providers":[a["provider"],b["provider"]],
+                        "evidence_providers":[a["provider"]] if a is b else [a["provider"],b["provider"]],
+                        "independent_origins":len({sources[a["provider"]][1],sources[b["provider"]][1]}),
                         "tactical":[{"provider":p,"observed_at":t,"metrics":m}
                                     for p,(t,m) in by_provider.items() if m]}
     return results, conflicts
@@ -303,7 +337,7 @@ def write_report(folder, report):
         Path(temp).unlink(missing_ok=True)
 
 
-def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS):
+def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=None):
     zone = ZoneInfo("Europe/Rome")
     day = now.astimezone(zone).date().isoformat()
     last = db.execute("SELECT max(issued) FROM forecasts").fetchone()[0]
@@ -312,8 +346,10 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS):
     if (last and now<stamp(last)) or now<since:
         raise ValueError("Clock rollback")
     store(db,rows)
-    results, conflicts = known_results(db,sources,now)
-    settled, pending, rules, chosen = evaluate(db,results,conflicts,active,since,now,zone)
+    origins = origins or {"history":2, "scoring":2}
+    results, conflicts = known_results(db,sources,now,origins["history"])
+    scorable = {k:v for k,v in results.items() if v["independent_origins"]>=origins["scoring"]}
+    settled, pending, rules, chosen = evaluate(db,scorable,conflicts,active,since,now,zone)
     if chosen!=active:
         db.execute("INSERT INTO strategy VALUES (?,?,?)",(now.isoformat(),chosen,j(rules[chosen])))
     candidates, coverage = defaultdict(list), defaultdict(list)
@@ -406,7 +442,9 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS):
             "rejected_input_rows":rejected,"skips":dict(decisions),"settled_recent":settled[-100:],
             "settled_today":settled_today,"daily_metrics":metrics(settled_today),"recent_days":recent_days,
             "scored_history":len(settled),"unsettled":pending,"quarantined_result_ids":sorted(conflicts),
-            "active_profile":chosen,"previous_profile":active,"rule_checks":rules}
+            "active_profile":chosen,"previous_profile":active,"rule_checks":rules,
+            "result_min_origins":origins,"history_results":len(results),
+            "single_origin_history":sum(1 for r in results.values() if r["independent_origins"]<2)}
 
 
 def run(folder, now=None, *, competitions=COMPETITIONS, verified_private_hosted=False):
@@ -424,7 +462,8 @@ def run(folder, now=None, *, competitions=COMPETITIONS, verified_private_hosted=
         if not stat.S_ISREG(s.st_mode) or s.st_mode & 0o077 or s.st_uid!=os.getuid():
             raise ValueError("Unsafe writer lock")
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        sources = policy(read(folder/"source-policy.json",100000))
+        rules = read(folder/"source-policy.json",100000)
+        sources, origins = policy(rules), origin_rules(rules)
         payload = read(folder/"snapshot.json",24*1024*1024)
         rows, rejected = snapshot(payload,sources,now)
         dbpath = folder/"shadow.sqlite3"
@@ -438,7 +477,7 @@ def run(folder, now=None, *, competitions=COMPETITIONS, verified_private_hosted=
         try:
             db.executescript(SCHEMA)
             db.execute("BEGIN IMMEDIATE")
-            report = cycle(db,rows,rejected,sources,now,competitions)
+            report = cycle(db,rows,rejected,sources,now,competitions,origins)
             intake = payload.get("intake",{})
             if isinstance(intake,dict) and intake.get("supplement") in ("absent","stale_or_future","invalid","included"):
                 report["supplement_status"] = intake["supplement"]

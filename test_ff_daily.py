@@ -139,3 +139,63 @@ class Daily(unittest.TestCase):
                 final[f"m{k}"]["score"]=[0,1]
             self.assertEqual(evaluate(db,final,set(),"base",T-timedelta(days=10),T,ZoneInfo("Europe/Rome"))[-1],"base")
             self.assertEqual(evaluate(db,final,set(),"base",T-timedelta(hours=3),T,ZoneInfo("Europe/Rome"))[-1],"base")
+
+    def relaxed(self, history, scoring):
+        policy=json.loads((self.root/"source-policy.json").read_text())
+        policy["result_min_origins"]={"history":history,"scoring":scoring}
+        self.write("source-policy.json",policy)
+
+    def single_origin_inputs(self):
+        f, rows=self.inputs()
+        rows["result"]=[{**r,"timing":"scheduled_estimate"} for r in rows["result"] if r["provider"]=="alpha"]
+        return f, rows
+
+    def test_strict_default_ignores_single_origin_history(self):
+        f, rows=self.single_origin_inputs()
+        self.write("snapshot.json",rows)
+        a=run(self.root,T)
+        self.assertEqual(a["predictions_added"],0)
+        self.assertEqual(a["skips"]["insufficient_verified_history"],1)
+        self.assertEqual(a["history_results"],0)
+
+    def test_relaxed_single_origin_history_and_scoring(self):
+        self.relaxed(1,1)
+        f, rows=self.single_origin_inputs()
+        self.write("snapshot.json",rows)
+        a=run(self.root,T)
+        self.assertEqual(a["predictions_added"],1)
+        self.assertEqual(a["single_origin_history"],6)
+        end=T+timedelta(hours=5)
+        late={**result(f,"alpha",end),"timing":"scheduled_estimate"}
+        self.write("snapshot.json",{"generated_at":dt(end),"result":[late]})
+        b=run(self.root,end)
+        self.assertEqual(b["scored_history"],1)
+        self.assertEqual(b["settled_today"][0]["result_providers"],["alpha"])
+        # An unchanged estimate seen again is not re-stamped as new evidence.
+        later=end+timedelta(minutes=30)
+        self.write("snapshot.json",{"generated_at":dt(later),"result":[{**late,**evidence("alpha","future",later)}]})
+        run(self.root,later)
+        db=sqlite3.connect(self.root/"shadow.sqlite3")
+        count=db.execute("SELECT count(*) FROM evidence WHERE kind='result' AND id='future'").fetchone()[0]
+        db.close()
+        self.assertEqual(count,1)
+
+    def test_relaxed_history_still_needs_two_origins_to_score(self):
+        self.relaxed(1,2)
+        f, rows=self.single_origin_inputs()
+        self.write("snapshot.json",rows)
+        self.assertEqual(run(self.root,T)["predictions_added"],1)
+        end=T+timedelta(hours=5)
+        self.write("snapshot.json",{"generated_at":dt(end),"result":[{**result(f,"alpha",end),"timing":"scheduled_estimate"}]})
+        b=run(self.root,end)
+        self.assertEqual(b["scored_history"],0)
+        self.assertEqual(b["unsettled"]["awaiting_verified_result"],1)
+        self.write("snapshot.json",{"generated_at":dt(end),"result":[{**result(f,"beta",end,[2,1]),"timing":"scheduled_estimate"}]})
+        self.assertEqual(run(self.root,end)["scored_history"],1)
+
+    def test_invalid_origin_rule_rejected(self):
+        self.relaxed(0,1)
+        f, rows=self.inputs()
+        self.write("snapshot.json",rows)
+        with self.assertRaisesRegex(ValueError,"result_min_origins"):
+            run(self.root,T)
