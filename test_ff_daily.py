@@ -81,6 +81,8 @@ class Daily(unittest.TestCase):
         self.assertEqual(p["xg"]["provider"],"stats")
         self.assertNotEqual(p["market"]["movement"],[0,0,0])
         self.assertEqual(set(p["profiles"]),{"base","xg","market","combined","season_1x2","bl1_frequency_goals"})
+        self.assertAlmostEqual(p["profiles"]["market"]["home"],p["market"]["fair_1x2"][0])
+        self.assertIn("value_rating",p["diagnostics"])
         self.assertNotIn("strength",p["profiles"])  # Fewer than 20 league results.
         self.assertEqual(p["applied"],"base")
         self.assertFalse(p["news_changes_probability"])
@@ -231,6 +233,8 @@ class Daily(unittest.TestCase):
         self.write("snapshot.json",rows)
         p=run(self.root,T)["predictions_today"][0]["profiles"]
         self.assertIn("strength",p)
+        self.assertAlmostEqual(p["combined"]["home"],.8*p["market"]["home"]+.2*p["blend"]["home"])
+        self.assertEqual(p["combined"]["total_ge_3"],p["blend"]["total_ge_3"])
         for k in ("home","draw","away","total_ge_3","both_score"):
             self.assertAlmostEqual(p["blend"][k],(p["base"][k]+p["strength"][k])/2)
         self.assertAlmostEqual(sum(p["strength"][k] for k in ("home","draw","away")),1)

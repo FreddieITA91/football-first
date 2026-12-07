@@ -1,13 +1,15 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
+from zoneinfo import ZoneInfo
 
 import ff_daily_autonomous as auto
 import ff_daily_odds as odds
+import ff_daily_fdcouk as fdcouk
 from test_ff_daily import T, dt, evidence, result
 import test_ff_daily
 
@@ -126,6 +128,28 @@ class Autonomous(unittest.TestCase):
         with patch.dict("os.environ",{"GITHUB_ACTIONS":"true"}), self.assertRaises(ValueError):
             self.run_job()
         self.assertEqual(self.calls,[])
+
+
+    def test_keyless_csv_odds_feed_is_reviewed_archived_and_used(self):
+        kickoff=datetime.fromisoformat(self.match["kickoff"]).astimezone(ZoneInfo("Europe/London"))
+        csv=("Div,Date,Time,HomeTeam,AwayTeam,B365H,B365D,B365A,BWH,BWD,BWA\n"
+             f"D1,{kickoff:%d/%m/%Y},{kickoff:%H:%M},Home FC,Away FC,2.0,3.6,3.9,2.1,3.5,3.8\n").encode()
+        self.config["fdcouk_odds"]={"competitions":["BL1"],"team_aliases":{"BL1":{"Home FC":"h","Away FC":"a"}}}
+        self.write("autonomous.json",self.config)
+        with patch.object(fdcouk,"get",lambda url:self.fail("network before review")), self.assertRaises(ValueError):
+            self.run_job()
+        policy=json.loads((self.root/"source-policy.json").read_text())
+        policy["sources"].append({"provider":fdcouk.PROVIDER,"origin_group":fdcouk.PROVIDER,"archive_raw":True,
+                                  "approved_at":dt(T-timedelta(days=1)),"uses":["market"],"review_ref":"synthetic"})
+        self.write("source-policy.json",policy)
+        with patch.object(fdcouk,"get",lambda url:csv):
+            health=self.run_job()
+        self.assertEqual(health["feeds"][fdcouk.PROVIDER]["matched_fixtures"],1)
+        self.assertEqual(len(list((self.root/fdcouk.RAW).glob("*.csv"))),1)
+        pre=self.report()["predictions_today"][0]
+        self.assertEqual(self.report().get("rejected_input_rows"),{})
+        self.assertEqual(pre["market"]["provider"],fdcouk.PROVIDER)
+        self.assertIn("value_rating",pre["diagnostics"])
 
 
 class Odds(unittest.TestCase):

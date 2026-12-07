@@ -20,8 +20,9 @@ PUBLIC_REPO = "FreddieITA91/football-first"
 BRANCH = "main"
 SETTINGS = {"source-policy.json", "autonomous.json"}
 REQUIRED = {"shadow.sqlite3", "daily.json", "autonomous-health.json"}
-RUNTIME = REQUIRED | {"feed-backoff.json", "fd-backoff.json", "fd-results.json", "odds-budget.json"}
-RAW = {"raw-fd", "raw-normalized", "raw-odds"}
+RUNTIME = REQUIRED | {"feed-backoff.json", "fd-backoff.json", "fd-results.json", "odds-budget.json", "fdcouk-state.json"}
+RAW = {"raw-fd", "raw-normalized", "raw-odds", "raw-fdcouk"}
+RAW_EXT = {"raw-fdcouk": "csv"}
 MAX_FILE = 24 * 1024**2
 MAX_STATE = 96 * 1024**2
 MAX_FILES = 4000
@@ -99,7 +100,7 @@ def archive_files(root):
             if not p.is_dir() or p.is_symlink():
                 raise ValueError("Invalid evidence directory")
             for item in sorted(p.iterdir()):
-                if not re.fullmatch(r"[a-f0-9]{64}\.json",item.name):
+                if not re.fullmatch(r"[a-f0-9]{64}\."+RAW_EXT.get(p.name,"json"),item.name):
                     raise ValueError("Unexpected archive evidence entry")
                 yield Path(p.name,item.name)
         else:
@@ -115,7 +116,7 @@ def runtime_files(folder):
                 if not p.is_dir() or p.is_symlink():
                     raise ValueError("Invalid evidence directory")
                 for item in sorted(p.iterdir()):
-                    if not re.fullmatch(r"[a-f0-9]{64}\.json",item.name):
+                    if not re.fullmatch(r"[a-f0-9]{64}\."+RAW_EXT.get(p.name,"json"),item.name):
                         raise ValueError("Unexpected generated evidence entry")
                     yield Path(p.name,item.name)
 

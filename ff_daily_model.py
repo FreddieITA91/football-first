@@ -70,6 +70,11 @@ def strength(rows, fixture, now, stamp):
 
 
 def market(rows, fixture, now, stamp):
+    """Consensus de-margined 1X2 from one feed: median over books of each book's latest quote.
+
+    Needs two books quoted in the last six hours. Movement is the median change of
+    books seen at least twice, 30 minutes apart; zero when no book moved or was re-seen.
+    """
     quotes = defaultdict(dict)
     for r in rows:
         at = stamp(r["observed_at"])
@@ -85,28 +90,35 @@ def market(rows, fixture, now, stamp):
             entries[at] = None  # Conflict at same timestamp, not a movement.
         else:
             entries[at] = scaled
-    pairs = []
     by_provider = defaultdict(dict)
     for (provider, book), times in quotes.items():
         by_provider[provider][book] = times
-    # Books in a single feed, with comparable variance and timestamps.
+    choices = []
     for provider, books in sorted(by_provider.items()):
-        candidates = []
+        latest, moves = [], []
         for times in books.values():
-            if any(p is None for p in times.values()) or len(times) < 2:
+            if any(p is None for p in times.values()):
                 continue
             start, end = min(times), max(times)
-            if end - start >= timedelta(minutes=30) and now - end <= timedelta(hours=6):
-                candidates.append((times[start], times[end]))
-        if len(candidates) >= 2:
-            pairs.append((provider, candidates))
-    if not pairs:
+            if now - end > timedelta(hours=6):
+                continue
+            latest.append(times[end])
+            if end - start >= timedelta(minutes=30):
+                moves.append((times[start], times[end]))
+        if len(latest) >= 2:
+            choices.append((len(latest), provider, latest, moves))
+    if not choices:
         return None
-    provider, values = max(pairs, key=lambda pair: len(pair[1]))
-    current = [median([end[i] for _, end in values]) for i in range(3)]
-    before = [median([start[i] for start, _ in values]) for i in range(3)]
-    current, before = ([v / sum(values) for v in values] for values in (current, before))
-    return provider, current, [v - b for v, b in zip(current, before)], len(values)
+    count, provider, latest, moves = max(choices, key=lambda c: (c[0], c[1]))
+    current = [median([q[i] for q in latest]) for i in range(3)]
+    current = [v / sum(current) for v in current]
+    movement = [0.0, 0.0, 0.0]
+    if len(moves) >= 2:
+        end = [median([e[i] for _, e in moves]) for i in range(3)]
+        before = [median([b[i] for b, _ in moves]) for i in range(3)]
+        end, before = ([v / sum(x) for v in x] for x in (end, before))
+        movement = [e - b for e, b in zip(end, before)]
+    return provider, current, movement, count
 
 
 def forecast(fixture, history, odds, signals, now, stamp):
@@ -132,20 +144,23 @@ def forecast(fixture, history, odds, signals, now, stamp):
         # Rates fixed from the replay's 750 earlier matches, add-one smoothing.
         profiles["bl1_frequency_goals"] = {**profiles["base"], "total_ge_3":467/752,
                                            "both_score":433/752}
-    if prices:
-        provider_market, normalized, movement, books = prices
-        for anchor, name in (("base", "market"), ("xg", "combined")):
-            if anchor not in profiles:
-                continue
-            p = profiles[anchor]
-            direction = [v + .25 * d for v, d in zip(normalized, movement)]
-            direction = [max(.001, v) for v in direction]
-            direction = [v / sum(direction) for v in direction]
-            profiles[name] = {**p, **{k: .8 * p[k] + .2 * direction[i] for i, k in enumerate(OUTCOMES)}}
     team = strength(history, fixture, now, stamp)
     if team:
         profiles["strength"] = {k: team[k] for k in KEYS}
         profiles["blend"] = {k: (profiles["base"][k]+team[k])/2 for k in KEYS}
+    model = profiles.get("blend", profiles["base"])
+    diagnostics = {}
+    if team:
+        # Agreement of the two independent models: 1 minus total variation distance on 1X2.
+        diagnostics["model_agreement"] = 1 - sum(abs(profiles["base"][k] - team[k]) for k in OUTCOMES) / 2
+    if prices:
+        provider_market, normalized, movement, books = prices
+        # Season replay 2026-27 (429 matches): de-margined consensus beat every model
+        # (Brier 0.581 vs 0.607 for blend). Market is the challenger; combined keeps
+        # a small model share for the challenger rule to judge.
+        profiles["market"] = {**profiles["base"], **{k: normalized[i] for i, k in enumerate(OUTCOMES)}}
+        profiles["combined"] = {**model, **{k: .8 * normalized[i] + .2 * model[k] for i, k in enumerate(OUTCOMES)}}
+        diagnostics["value_rating"] = {k: model[k] - normalized[i] for i, k in enumerate(OUTCOMES)}
     tactical = {}
     for metric in ("shots", "shots_on_target", "corners", "possession_pct", "pressures"):
         sample = fit(history, fixture, now, metric, stamp)
@@ -164,4 +179,5 @@ def forecast(fixture, history, odds, signals, now, stamp):
                    "away_xg_for": estimates[2], "away_xg_against": estimates[1]} if xg else None,
             "market": {"provider": provider_market, "books": books, "fair_1x2": normalized,
                        "movement": movement} if prices else None,
+            "diagnostics": diagnostics,
             "tactical_context":tactical,"news_context": info, "news_changes_probability": False}

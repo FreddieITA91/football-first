@@ -14,6 +14,7 @@ from urllib.request import build_opener, Request
 import ff_daily
 import ff_daily_fd as fd
 import ff_daily_odds as odds
+import ff_daily_fdcouk as fdcouk
 
 LIMIT = 12 * 1024 * 1024
 KINDS = ("coverage", "fixture", "result", "tactical", "market", "news", "player")
@@ -53,6 +54,12 @@ def reviewed(config, folder, now):
                 or sources[odds.PROVIDER][2]>now):
             raise ValueError("No reviewed market and raw-archive permission")
         odds.validate(market)
+    csv_market = config.get("fdcouk_odds")
+    if csv_market is not None:
+        if (fdcouk.PROVIDER not in raw_ok or "market" not in sources[fdcouk.PROVIDER][0]
+                or sources[fdcouk.PROVIDER][2]>now):
+            raise ValueError("No reviewed market and raw-archive permission")
+        fdcouk.validate(csv_market)
     for endpoint in endpoints:
         name = ff_daily.identifier(endpoint["provider"])
         url = endpoint["url"]
@@ -60,6 +67,7 @@ def reviewed(config, folder, now):
         token_env = endpoint.get("token_env")
         if (name in seen or url in seen_urls or name not in raw_ok or sources[name][2] > now
                 or native and name == fd.PROVIDER or market is not None and name == odds.PROVIDER
+                or csv_market is not None and name == fdcouk.PROVIDER
                 or u.scheme != "https" or not u.hostname or u.username is not None
                 or u.query or u.fragment or any(x.isspace() or ord(x)<32 for x in url)
                 or (token_env is not None and (not isinstance(token_env, str)
@@ -76,6 +84,8 @@ def reviewed(config, folder, now):
         raise ValueError("At least one reviewed calendar feed required")
     if market is not None:
         seen.add(odds.PROVIDER)
+    if csv_market is not None:
+        seen.add(fdcouk.PROVIDER)
     return validated, sources, seen
 
 
@@ -173,6 +183,12 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                 rows["market"].extend(market)
             except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
                 status[odds.PROVIDER]={"status":"not_ready_or_unavailable"}
+        if config.get("fdcouk_odds") is not None:
+            try:
+                market, status[fdcouk.PROVIDER]=fdcouk.collect(folder,config["fdcouk_odds"],rows["fixture"],clock)
+                rows["market"].extend(market)
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
+                status[fdcouk.PROVIDER]={"status":"not_ready_or_unavailable"}
         now = clock()
         if now < start:
             raise ValueError("Clock rollback during collection")

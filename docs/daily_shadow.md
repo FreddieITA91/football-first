@@ -121,6 +121,59 @@ source): 1X2 Brier base 0.616, strength 0.610, blend 0.606; on the November-
 December hold-out base 0.608, strength 0.610, blend 0.602. Over 2.5 and BTTS
 were not improved. These are retrospective, non-monetary diagnostics.
 
+## Market odds challenger (football-data.co.uk, keyless)
+
+`ff_daily_fdcouk.py` reads the public `fixtures.csv` from football-data.co.uk.
+That file carries pre-match 1X2 prices from individual bookmakers for the next
+round. It is enabled only when two things are both true:
+
+- `source-policy.json` lists `football-data-co-uk` with `uses: ["market"]` and
+  `archive_raw: true`;
+- `autonomous.json` has `fdcouk_odds`:
+  `{"competitions": [...], "team_aliases": {"SA": {"Inter": "fd-108", ...}}}`.
+
+How it fetches and matches:
+
+- It runs at most once every three hours, and only when the current Rome day has
+  scheduled fixtures within 16 hours. No key is needed.
+- Each download is archived under `raw-fdcouk/<sha256>.csv`.
+- A row becomes evidence only when both team names have a reviewed alias and it
+  maps to exactly one scheduled fixture within 30 minutes of the kickoff.
+- Max/Avg columns are aggregates and are ignored. Each book is a separate quote.
+
+What the model does with the prices:
+
+- `market` is the median de-margined price across books from one feed. It needs
+  two books quoted in the last six hours.
+- Movement is reported when books were seen at least twice, 30 minutes apart.
+- `combined` is 80% market and 20% model (blend when team strength exists,
+  otherwise base). Both are challengers under the usual two-window rule.
+- Diagnostics: `value_rating` is model minus market, per outcome.
+  `model_agreement` is 1 minus the total variation distance between base and
+  strength. Both are recorded only; neither changes a forecast.
+
+Season replay 2026-27 (429 matches, six leagues), with odds joined from the
+football-data.co.uk season files:
+
+| profile | Brier 1X2 |
+|---|---|
+| base | 0.616 |
+| strength | 0.611 |
+| blend | 0.607 |
+| market, early-week average | 0.584 |
+| market, closing average | 0.581 |
+
+- Blend minus closing market: +0.026, 95% CI [0.008, 0.043].
+- Mixing model and market, tuned on Aug-Oct and tested on Nov-Dec, picks a
+  model weight of 0. The model adds no measurable information beyond the price.
+- Model value-rating buckets, odds drops and goals-minus-xG
+  ("regression") showed no stable effect beyond the closing price at this
+  sample size.
+- Over 2.5: market 0.233 vs model 0.242.
+
+The store keys market evidence by payload and bookmaker. Earlier, all quotes
+from one payload collapsed into one row, so no feed could form a consensus.
+
 ## Owner relaxation: single-origin results (private shadow only)
 
 By default history and scoring both need two independent result origins whose

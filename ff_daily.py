@@ -196,8 +196,10 @@ def store(db, rows):
         fresh = rows[kind]
         if kind == "result":
             fresh = [r for r in fresh if not repeated_estimate(db, r)]
+        # One payload carries many bookmakers: keep each quote, not just the first.
         db.executemany("INSERT OR IGNORE INTO evidence VALUES (?,?,?,?,?,?)",
-                       [(kind, r["match_id"], r["provider"], r["observed_at"], r["payload_hash"], j(r))
+                       [(kind, r["match_id"], r["provider"], r["observed_at"],
+                         r["payload_hash"] + (":" + r["bookmaker"] if kind == "market" else ""), j(r))
                         for r in fresh])
 
 
