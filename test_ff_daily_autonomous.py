@@ -89,6 +89,18 @@ class Autonomous(unittest.TestCase):
         self.assertEqual(report["settled_today"],[])
         self.assertEqual(report["active_profile"],"base")
 
+    def test_verified_hosted_cycle_executes_real_engine(self):
+        # The wrapper verifies archive identity and permission before setting this flag.
+        with patch.dict("os.environ", {"GITHUB_ACTIONS":"true"}):
+            with self.assertRaises(ValueError):
+                self.run_job()
+            self.assertEqual(self.calls, [])
+            health=auto.run(self.root, clock=lambda:self.at, request=self.fetch,
+                            verified_private_hosted=True)
+        self.assertEqual(health["predictions_added"],1)
+        self.assertTrue((self.root/"shadow.sqlite3").is_file())
+        self.assertTrue((self.root/"autonomous-health.json").is_file())
+
     def test_failure_isolation_no_old_snapshot_or_late_forecast(self):
         self.responses["fixtures"]["generated_at"]=dt(T-timedelta(hours=3))
         self.responses["stats"]=HTTPError("https://stats.example/feed",429,"limit",{"Retry-After":"1200"},None)

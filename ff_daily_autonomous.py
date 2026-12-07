@@ -106,8 +106,8 @@ def decode(raw, name, sources, now):
 
 
 def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_private_hosted=False):
-    if os.environ.get("GITHUB_ACTIONS")=="true":
-        raise ValueError("Autonomous live cycle is disabled on hosted CI")
+    if os.environ.get("GITHUB_ACTIONS")=="true" and not verified_private_hosted:
+        raise ValueError("Autonomous live cycle is disabled on hosted CI without verified private archive")
     folder = ff_daily.root_dir(folder)
     lockfd = os.open(folder/".autonomous.lock", os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK, 0o600)
     with os.fdopen(lockfd,"rb") as lock:
