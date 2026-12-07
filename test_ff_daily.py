@@ -81,6 +81,7 @@ class Daily(unittest.TestCase):
         self.assertEqual(p["xg"]["provider"],"stats")
         self.assertNotEqual(p["market"]["movement"],[0,0,0])
         self.assertEqual(set(p["profiles"]),{"base","xg","market","combined","season_1x2","bl1_frequency_goals"})
+        self.assertNotIn("strength",p["profiles"])  # Fewer than 20 league results.
         self.assertEqual(p["applied"],"base")
         self.assertFalse(p["news_changes_probability"])
         self.assertEqual(run(self.root,T)["predictions_added"],0)
@@ -213,3 +214,24 @@ class Daily(unittest.TestCase):
                 self.assertEqual(report["predictions_added"],issued)
                 if not issued:
                     self.assertEqual(report["skips"]["deferred_prematch_window"],1)
+
+    def test_strength_and_blend_challengers_with_enough_league_history(self):
+        f, rows=self.inputs()
+        teams=["h","a","v","w","x","y"]
+        n=0
+        for i in range(30):
+            home, away=teams[i%6], teams[(i+1+i//6)%6]
+            if home==away:
+                continue
+            row=fixture(f"s{i}",T-timedelta(days=40-i),home,away)
+            for provider in ("alpha","beta"):
+                rows["result"].append(result(row,provider,T-timedelta(minutes=2),[i%3,(i+1)%2]))
+            n+=1
+        self.assertGreaterEqual(n,20)
+        self.write("snapshot.json",rows)
+        p=run(self.root,T)["predictions_today"][0]["profiles"]
+        self.assertIn("strength",p)
+        for k in ("home","draw","away","total_ge_3","both_score"):
+            self.assertAlmostEqual(p["blend"][k],(p["base"][k]+p["strength"][k])/2)
+        self.assertAlmostEqual(sum(p["strength"][k] for k in ("home","draw","away")),1)
+        self.assertEqual(run(self.root,T)["rule_checks"]["blend"]["status"],"insufficient_sample")

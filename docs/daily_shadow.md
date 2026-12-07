@@ -105,6 +105,22 @@ or approval is shipped. The legacy explicit command consumes an authorized snaps
 The optional [autonomous runner](daily_autonomous.md) collects configured feeds and
 can call this adapter directly; it still needs reviewed sources and a private host.
 
+## Team-strength challengers
+
+`strength` is a Poisson attack/defence model with home advantage, fitted by
+maximum likelihood on all same-competition, same-season results available
+before the forecast (at least 20), with exponential time decay (0.03/day),
+shrinkage towards the league average (2 pseudo-matches) and the Dixon-Coles
+low-score correction (rho -0.1). `blend` averages it with `base`. Parameters
+were fixed on September-October 2026 replays only (`ff_strength.py`). Both are
+ordinary challengers: logged on every forecast and adopted only through the
+prospective rule above, never by this change.
+
+Season replay of six leagues (430 forecasts, scheduled-estimate timings, one
+source): 1X2 Brier base 0.616, strength 0.610, blend 0.606; on the November-
+December hold-out base 0.608, strength 0.610, blend 0.602. Over 2.5 and BTTS
+were not improved. These are retrospective, non-monetary diagnostics.
+
 ## Owner relaxation: single-origin results (private shadow only)
 
 By default history and scoring both need two independent result origins whose
