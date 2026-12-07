@@ -16,6 +16,9 @@ from ff_daily_model import COMPETITIONS, OUTCOMES, PROFILES, bounded_number, for
 from ff_data import timestamp
 
 REPO = Path(__file__).resolve().parent
+# GitHub-hosted cron runs are often hours apart; a forecast is issued once,
+# at the first cycle within this window before the scheduled kickoff.
+PREMATCH_WINDOW = timedelta(hours=12)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS forecasts(id TEXT PRIMARY KEY, kickoff TEXT NOT NULL, issued TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS evidence(kind TEXT NOT NULL, id TEXT NOT NULL, provider TEXT NOT NULL,
@@ -388,7 +391,7 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
         if db.execute("SELECT 1 FROM forecasts WHERE id=?",(key,)).fetchone():
             decisions["already_issued"]+=1
             continue
-        if kickoff-now>timedelta(hours=4):
+        if kickoff-now>PREMATCH_WINDOW:
             decisions["deferred_prematch_window"]+=1
             continue
         quotes = [r for r in evidence(db,sources,now,"market",key) if stamp(r["kickoff"])==kickoff]

@@ -12,7 +12,7 @@ runtime or spreadsheet. No service is activated by these files.
   five, European club cups, selected domestic leagues and tournaments.
   Explicitly add new codes and team mappings before treating other competitions
   as covered. An empty but complete source is distinct from an unavailable feed.
-- The model records an immutable forecast once, no earlier than four hours
+- The model records an immutable forecast once, no earlier than twelve hours
   before verified scheduled kickoff, using same-competition and same-season
   completed venue history. It provides probabilities for 1X2, over 2.5 and
   both teams to score. Three earlier matches at each relevant venue is a hard
