@@ -5,9 +5,14 @@ import math
 from statistics import mean, median
 
 from ff_model import probabilities
+import ff_strength
 
 OUTCOMES = ("home", "draw", "away")
-PROFILES = ("base", "xg", "market", "combined")
+PROFILES = ("base", "xg", "market", "combined", "strength", "blend")
+# Fixed before evaluation on Sep-Oct 2026 replays of six leagues (decay per day,
+# prior weight in matches, Dixon-Coles rho). Not refitted on later outcomes.
+STRENGTH = {"decay": 0.03, "prior": 2.0, "rho": -0.1}
+KEYS = OUTCOMES + ("total_ge_3", "both_score")
 COMPETITIONS = ("PL", "PD", "SA", "BL1", "FL1", "CL", "EL", "ECL", "DED", "PPL", "ELC", "WC", "EC")
 
 
@@ -49,6 +54,19 @@ def fit(rows, fixture, now, field, stamp, window=8):
             return None
     h, a = [[mean(axis) for axis in zip(*pool)] for pool in vectors]
     return (h[0], a[0], a[1], h[1]), [len(pool) for pool in vectors], name if field != "score" else None
+
+
+def strength(rows, fixture, now, stamp):
+    """Attack/defence challenger from all same-competition, same-season results."""
+    sample = [(r["home"], r["away"], r["score"][0], r["score"][1],
+               (now-stamp(r["final_at"])).total_seconds()/86400) for r in rows
+              if r["competition"] == fixture["competition"] and r["season"] == fixture["season"]
+              and stamp(r["final_at"]) < now and stamp(r["observed_at"]) <= now
+              and r["match_id"] != fixture["match_id"]]
+    if len(sample) < 20:
+        return None
+    params = ff_strength.fit(sample, 0, decay=STRENGTH["decay"], prior=STRENGTH["prior"])
+    return ff_strength.probabilities(params, fixture["home"], fixture["away"], STRENGTH["rho"])
 
 
 def market(rows, fixture, now, stamp):
@@ -124,6 +142,10 @@ def forecast(fixture, history, odds, signals, now, stamp):
             direction = [max(.001, v) for v in direction]
             direction = [v / sum(direction) for v in direction]
             profiles[name] = {**p, **{k: .8 * p[k] + .2 * direction[i] for i, k in enumerate(OUTCOMES)}}
+    team = strength(history, fixture, now, stamp)
+    if team:
+        profiles["strength"] = {k: team[k] for k in KEYS}
+        profiles["blend"] = {k: (profiles["base"][k]+team[k])/2 for k in KEYS}
     tactical = {}
     for metric in ("shots", "shots_on_target", "corners", "possession_pct", "pressures"):
         sample = fit(history, fixture, now, metric, stamp)
