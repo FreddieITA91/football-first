@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from zoneinfo import ZoneInfo
-from ff_daily_fd import PROVIDER, collect, decode
+from ff_daily_fd import PROVIDER, collect, decode, decode_results
 from ff_daily import run
 
 NOW=datetime(2026,12,3,20,0,tzinfo=timezone.utc)
@@ -99,3 +99,47 @@ class FootballData(unittest.TestCase):
             collect(self.root,True,"private-example",clock=lambda:NOW,fetch=fetch)
         fetch.assert_not_called()
         self.assertFalse((self.root/"raw-fd").exists())
+
+    def test_results_use_regulation_score_and_declared_estimate(self):
+        extra=entry("CL",6,NOW-timedelta(hours=4),"FINISHED")
+        extra["competition"]["code"]="BL1"
+        extra["score"]={"duration":"EXTRA_TIME","fullTime":{"home":3,"away":2},"regularTime":{"home":2,"away":2}}
+        late=entry("BL1",7,NOW-timedelta(minutes=100),"FINISHED")
+        missing=entry("BL1",8,NOW-timedelta(hours=5),"FINISHED")
+        missing["score"]={"fullTime":{"home":None,"away":None}}
+        rows=[entry("BL1",5,NOW-timedelta(hours=4),"FINISHED"),extra,late,missing,
+              entry("BL1",9,NOW-timedelta(hours=4),"AWARDED"),entry("PL",10,NOW-timedelta(hours=4),"FINISHED")]
+        out={r["match_id"]:r for r in decode_results(json_bytes({"matches":rows}),"BL1",NOW)}
+        self.assertEqual(sorted(out),["fd-5","fd-6","fd-7"])
+        self.assertEqual(out["fd-5"]["score"],[4,2])
+        self.assertEqual(out["fd-6"]["score"],[2,2])
+        self.assertEqual(out["fd-5"]["timing"],"scheduled_estimate")
+        self.assertEqual(out["fd-5"]["actual_kickoff"],out["fd-5"]["kickoff"])
+        self.assertEqual(out["fd-5"]["final_at"],(NOW-timedelta(hours=4)+timedelta(minutes=115)).isoformat())
+        self.assertEqual(out["fd-7"]["final_at"],NOW.isoformat())
+        self.assertNotEqual(out["fd-5"]["final_at"],NOW.isoformat())
+
+    def test_result_role_loads_season_once_then_repairs_daily(self):
+        self.rule.update(uses=["fixture","result"],competitions=["BL1"])
+        self.save_policy()
+        window=json_bytes({"matches":[entry("BL1",1,NOW+timedelta(hours=1),"TIMED"),
+                                      entry("BL1",2,NOW-timedelta(days=1),"FINISHED")],"resultSet":{"count":2}})
+        season=json_bytes({"matches":[entry("BL1",i,NOW-timedelta(days=i),"FINISHED") for i in (2,3,4)]})
+        fetch=Mock(side_effect=[window,season])
+        collect(self.root,True,"private-example",clock=lambda:NOW,fetch=fetch,sleep=Mock())
+        urls=[c.args[0] for c in fetch.call_args_list]
+        self.assertTrue(urls[1].endswith("/competitions/BL1/matches?status=FINISHED"))
+        snap=json.loads((self.root/"snapshot.json").read_text())
+        self.assertEqual(sorted({r["match_id"] for r in snap["result"]}),["fd-2","fd-3","fd-4"])
+        self.assertEqual([r["match_id"] for r in snap["fixture"]],["fd-1"])
+        fetch=Mock(return_value=window)
+        collect(self.root,True,"private-example",clock=lambda:NOW+timedelta(hours=1),fetch=fetch,sleep=Mock())
+        self.assertEqual(fetch.call_count,1)
+        fetch=Mock(return_value=window)
+        collect(self.root,True,"private-example",clock=lambda:NOW+timedelta(hours=25),fetch=fetch,sleep=Mock())
+        self.assertEqual(fetch.call_count,2)
+        self.assertIn("status=FINISHED&dateFrom=2026-11-30&dateTo=2026-12-04",fetch.call_args_list[1].args[0])
+        with patch.dict("os.environ",{"GITHUB_ACTIONS":"false"}):
+            report=run(self.root,NOW+timedelta(hours=25))
+        self.assertEqual(report["history_results"],0)
+        self.assertEqual(report["result_min_origins"],{"history":2,"scoring":2})
