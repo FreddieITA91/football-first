@@ -199,3 +199,17 @@ class Daily(unittest.TestCase):
         self.write("snapshot.json",rows)
         with self.assertRaisesRegex(ValueError,"result_min_origins"):
             run(self.root,T)
+
+    def test_prematch_window_is_twelve_hours(self):
+        for hours, issued in ((10, 1), (12.5, 0)):
+            with self.subTest(hours=hours):
+                for name in ("shadow.sqlite3", "daily.json"):
+                    (self.root/name).unlink(missing_ok=True)
+                f, rows=self.inputs()
+                kickoff=dt(T+timedelta(hours=hours))
+                rows["fixture"]=[{**r,"kickoff":kickoff} for r in rows["fixture"]]
+                self.write("snapshot.json",rows)
+                report=run(self.root,T)
+                self.assertEqual(report["predictions_added"],issued)
+                if not issued:
+                    self.assertEqual(report["skips"]["deferred_prematch_window"],1)
