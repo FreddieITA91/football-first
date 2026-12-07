@@ -1,5 +1,5 @@
 """Read-only lifecycle controller. Never authorizes enrollment."""
-def assess(original_count, matched_count, holdout, evidence):
+def assess(original_count, matched_count, holdout, evidence, *, fresh_cohort_authorized=False):
     recorded=holdout.get("recorded",0)
     verified=holdout.get("verified",0)
     if not 0<=matched_count<=original_count<=100 or not 0<=verified<=recorded<=100:
@@ -19,7 +19,7 @@ def assess(original_count, matched_count, holdout, evidence):
     elif original_count==100:
         phase="awaiting_calibration_outcomes"
     elif not original_count:
-        phase="awaiting_original_registry"
+        phase="awaiting_first_prospective_record" if fresh_cohort_authorized else "awaiting_original_registry"
     else:
         phase="calibration"
     return {"phase":phase,"calibration_remaining":100-original_count,

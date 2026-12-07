@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 from ff_registry import read
+from ff_gate import authorized
 from ff_reliability import export
 from ff_phase import assess as assess_phase
 from ff_outcomes import join
@@ -22,7 +23,9 @@ def run(root=Path(".")):
             "holdout":assess_holdout(root),
             "evidence_audit":evidence_report(root),
             "status":"retrospective_only" if matched else "awaiting_original_evidence"}
-    result["lifecycle"]=assess_phase(len(entries),len(matched),result["holdout"],result["evidence_audit"])
+    result["lifecycle"]=assess_phase(len(entries),len(matched),result["holdout"],result["evidence_audit"],fresh_cohort_authorized=authorized(root))
+    if authorized(root) and not entries:
+        result["status"]="awaiting_first_prospective_record"
     result["reliability_plots"]=export(result,root/"reports"/"plots")
     p=root/"reports"/"scientific.json"
     p.parent.mkdir(parents=True,exist_ok=True)

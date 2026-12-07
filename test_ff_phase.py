@@ -6,6 +6,10 @@ class PhaseTest(unittest.TestCase):
         self.assertEqual(assess(0,0,{}, {})["phase"],"awaiting_original_registry")
         self.assertEqual(assess(100,99,{}, {})["phase"],"awaiting_calibration_outcomes")
         self.assertEqual(assess(100,100,{}, {})["phase"],"awaiting_freeze")
+    def test_authorized_fresh_cohort(self):
+        result=assess(0,0,{}, {},fresh_cohort_authorized=True)
+        self.assertEqual(result["phase"],"awaiting_first_prospective_record")
+        self.assertFalse(result["new_enrollment_allowed"])
     def test_holdout(self):
         self.assertEqual(assess(100,100,{"freeze_hash":"x"}, {})["phase"],"holdout")
         self.assertEqual(assess(100,100,{"recorded":100,"verified":99}, {})["phase"],"awaiting_holdout_outcomes")
