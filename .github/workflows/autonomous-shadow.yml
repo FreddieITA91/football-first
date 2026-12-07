@@ -5,10 +5,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Synthetic validation, private configuration check, or live shadow cycle
+        description: Synthetic validation, source access check, private configuration check, or live shadow cycle
         type: choice
         options:
           - synthetic
+          - source-check
           - preflight
           - cycle
         default: synthetic
@@ -24,7 +25,24 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - run: python3 -m unittest -v test_ff_github_shadow test_ff_daily_autonomous
+      - run: python3 -m unittest -v test_ff_github_shadow test_ff_daily_autonomous test_ff_source_check
+
+  source-check:
+    if: github.repository == 'FreddieITA91/football-first' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'source-check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: footballfirst-shadow
+    concurrency:
+      group: footballfirst-private-shadow
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check Football-Data.org subscription access without archival
+        env:
+          FF_FD_TOKEN: ${{ secrets.FF_FD_TOKEN }}
+        run: python3 -m ff_source_check
 
   private-cycle:
     if: >-
