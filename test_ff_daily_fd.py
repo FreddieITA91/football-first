@@ -49,9 +49,21 @@ class FootballData(unittest.TestCase):
               entry("BL1",4,NOW+timedelta(hours=1),"SCHEDULED")]
         raw=json_bytes({"matches":rows,"resultSet":{"count":4}})
         f,c=decode(raw,"BL1",NOW.date(),NOW,ZoneInfo("Europe/Rome"))
-        self.assertEqual([x["match_id"] for x in f],["fd-1"])
+        # fd-2 kicks off tomorrow in Rome: listed for an early forecast.
+        self.assertEqual([x["match_id"] for x in f],["fd-1","fd-2"])
         self.assertEqual(c["status"],"PARTIAL")
         self.assertNotIn("score",f[0])
+
+    def test_tomorrow_listed_without_touching_today_coverage(self):
+        rows=[entry("BL1",1,NOW+timedelta(hours=1),"TIMED"),
+              entry("BL1",2,NOW+timedelta(hours=20),"SCHEDULED"),
+              entry("BL1",3,NOW+timedelta(hours=26),"TIMED"),
+              entry("BL1",4,NOW+timedelta(hours=60),"TIMED")]
+        raw=json_bytes({"matches":rows,"resultSet":{"count":4}})
+        f,c=decode(raw,"BL1",NOW.date(),NOW,ZoneInfo("Europe/Rome"))
+        self.assertEqual([x["match_id"] for x in f],["fd-1","fd-3"])
+        self.assertEqual(c["status"],"COMPLETE")
+        self.assertEqual(c["day"],NOW.date().isoformat())
 
     def test_atomic_snapshot_multiple_competitions_end_to_end_and_backoff(self):
         fetch=Mock(side_effect=[json_bytes({"matches":[entry("BL1",1,NOW+timedelta(hours=1),"TIMED")],

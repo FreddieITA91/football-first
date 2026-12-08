@@ -63,13 +63,17 @@ def decode(raw, code, day, at, zone):
             if r["competition"]["code"]!=code:
                 raise ValueError("Wrong competition")
             kickoff=stamp(r["utcDate"])
-            if kickoff.astimezone(zone).date()!=day:
+            local=kickoff.astimezone(zone).date()
+            if local not in (day,day+timedelta(days=1)):
                 continue
+            # Tomorrow's fixtures are listed for early forecasts; coverage stays about today.
+            today=local==day
             if r["status"] in {"SCHEDULED","SUSPENDED"}:
-                status="PARTIAL"  # No confirmed time.
+                if today:
+                    status="PARTIAL"  # No confirmed time.
                 continue
             if r["status"] not in {"TIMED","POSTPONED","CANCELLED"}:
-                if r["status"] not in {"FINISHED","IN_PLAY","PAUSED","AWARDED"}:
+                if today and r["status"] not in {"FINISHED","IN_PLAY","PAUSED","AWARDED"}:
                     status="PARTIAL"
                 continue
             mid,h,a = r["id"],r["homeTeam"]["id"],r["awayTeam"]["id"]

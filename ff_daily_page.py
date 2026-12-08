@@ -21,7 +21,7 @@ COMPETITION = {"PL": "Premier League", "PD": "LaLiga", "SA": "Serie A", "BL1": "
                "WC": "Mondiali", "EC": "Europei"}
 SKIP_LABEL = {"not_eligible": "già iniziate, finite o non programmate",
               "insufficient_verified_history": "storico verificato insufficiente e nessuna quota",
-              "deferred_prematch_window": "più di 12 ore al calcio d'inizio (pronostico rinviato)",
+              "deferred_prematch_window": "più di 36 ore al calcio d'inizio (pronostico rinviato)",
               "already_issued": "pronostico già emesso", "stale_fixture": "calendario non aggiornato",
               "reported_finished": "risultato già riportato", "fixture_conflict": "fonti in disaccordo",
               "market_only_forecast": "emesse solo dalla quota"}
@@ -155,11 +155,11 @@ def render(report, forecasts, names, now):
         for p in upcoming:
             out += forecast_section(p, names)
     else:
-        out += ["Nessun pronostico aperto. Il sistema emette un pronostico solo nelle 12 ore prima del "
-                "calcio d'inizio, nel giorno della partita.", ""]
+        out += ["Nessun pronostico aperto. Il sistema emette un pronostico per le partite di oggi e di domani, "
+                "al primo ciclo nelle 36 ore prima del calcio d'inizio.", ""]
     skips = report.get("skips") or {}
     if skips:
-        out += ["Partite di oggi non pronosticate: " +
+        out += ["Partite di oggi e domani non pronosticate: " +
                 "; ".join(f"{n} {SKIP_LABEL.get(k, k)}" for k, n in sorted(skips.items())) + ".", ""]
     out += ["## Ultimi risultati (7 giorni)", ""]
     settled = [r for day in sorted(report.get("recent_days", {}), reverse=True)

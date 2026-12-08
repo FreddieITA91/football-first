@@ -209,8 +209,10 @@ class Daily(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"result_min_origins"):
             run(self.root,T)
 
-    def test_prematch_window_is_twelve_hours(self):
-        for hours, issued in ((10, 1), (12.5, 0)):
+    def test_prematch_window_covers_today_and_tomorrow(self):
+        # T is 11:00 in Rome: 10 h is tonight, 30 h tomorrow afternoon, 36.5 h tomorrow at 23:30
+        # (listed but beyond the window), 40 h the day after (not listed).
+        for hours, issued in ((10, 1), (30, 1), (36.5, 0)):
             with self.subTest(hours=hours):
                 for name in ("shadow.sqlite3", "daily.json"):
                     (self.root/name).unlink(missing_ok=True)
@@ -222,6 +224,13 @@ class Daily(unittest.TestCase):
                 self.assertEqual(report["predictions_added"],issued)
                 if not issued:
                     self.assertEqual(report["skips"]["deferred_prematch_window"],1)
+        for name in ("shadow.sqlite3", "daily.json"):
+            (self.root/name).unlink(missing_ok=True)
+        f, rows=self.inputs()
+        rows["fixture"]=[{**r,"kickoff":dt(T+timedelta(hours=40))} for r in rows["fixture"]]
+        self.write("snapshot.json",rows)
+        report=run(self.root,T)
+        self.assertEqual((report["calendar_count"],report["predictions_added"]),(0,0))
 
     def test_over_under_quotes_stored_per_market_and_used_for_totals(self):
         f, rows=self.inputs()

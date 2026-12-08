@@ -20,7 +20,7 @@ from ff_data import timestamp
 REPO = Path(__file__).resolve().parent
 # GitHub-hosted cron runs are often hours apart; a forecast is issued once,
 # at the first cycle within this window before the scheduled kickoff.
-PREMATCH_WINDOW = timedelta(hours=12)
+PREMATCH_WINDOW = timedelta(hours=36)  # Today and tomorrow (Rome); see docs.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS forecasts(id TEXT PRIMARY KEY, kickoff TEXT NOT NULL, issued TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS evidence(kind TEXT NOT NULL, id TEXT NOT NULL, provider TEXT NOT NULL,
@@ -392,8 +392,9 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
     if chosen!=active:
         db.execute("INSERT INTO strategy VALUES (?,?,?)",(now.isoformat(),chosen,j(rules[chosen])))
     candidates, coverage = defaultdict(list), defaultdict(list)
+    tomorrow = (now.astimezone(zone).date()+timedelta(days=1)).isoformat()
     for f in rows["fixture"]:
-        if stamp(f["kickoff"]).astimezone(zone).date().isoformat()==day:
+        if stamp(f["kickoff"]).astimezone(zone).date().isoformat() in (day,tomorrow):
             candidates[f["match_id"]].append(f)
     for c in rows["coverage"]:
         if c["day"]==day and now-stamp(c["observed_at"])<=timedelta(hours=12):

@@ -107,7 +107,8 @@ class Timing(Base):
         rows["result"] += more["result"]
         r = self.run_engine(now, rows)
         self.assertEqual(r["day"], "2026-10-25")
-        self.assertEqual(r["calendar_count"], 1)
+        # Both fixtures are candidates (today and tomorrow); only the 25th counts as today.
+        self.assertEqual(r["calendar_count"], 2)
         self.assertEqual([p["match_id"] for p in r["predictions_today"]], ["future"])
 
     def test_dst_end_just_after_rome_midnight(self):

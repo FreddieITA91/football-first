@@ -244,6 +244,21 @@ The replay ran through the real engine: 788 forecasts, 0 rejected rows.
 - Cards are not yet distinguishable from the league rate. Referees, who drive
   card counts, are not modelled.
 
+## Forecast window: today and tomorrow (36 hours)
+
+A forecast is issued once, at the first cycle that sees the fixture within 36 hours of kickoff.
+The calendar now lists today's and tomorrow's fixtures (Rome dates) from the same football-data.org
+request, which already spans day−1 to day+1. Before, it was 12 hours and today only. Scheduled GitHub
+runs are often skipped, so the narrow window could miss matches when no cycle ran in the 12 hours before
+kickoff.
+
+- Coverage (`fully_scanned`, missing competitions) is still about today only. A match tomorrow without
+  a confirmed time does not mark today's calendar as partial.
+- `predictions_today` and the daily metrics keep using the Rome match day. `calendar_count` counts
+  today's and tomorrow's candidates.
+- Trade-off: an earlier forecast uses older odds and no late team news, and it is never revised. Expect
+  a slightly worse score than a forecast issued close to kickoff.
+
 ## Forecast page (PRONOSTICI.md)
 
 After each cycle the engine writes `checkpoint/PRONOSTICI.md` in the private state repository,
