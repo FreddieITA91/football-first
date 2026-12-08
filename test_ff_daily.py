@@ -115,9 +115,11 @@ class Daily(unittest.TestCase):
         self.write("source-policy.json",policy)
         self.write("snapshot.json",rows)
         r=run(self.root,T+timedelta(minutes=2))
-        self.assertEqual(r["predictions_added"],0)
+        # Same-origin results give no history; the remaining valid quotes allow a market-only forecast.
+        self.assertEqual(r["predictions_added"],1)
         self.assertEqual(r["rejected_input_rows"],{"market":1})
-        self.assertEqual(r["skips"]["insufficient_verified_history"],1)
+        self.assertEqual(r["skips"]["market_only_forecast"],1)
+        self.assertEqual(r["predictions_today"][0]["applied"],"market_only")
         (self.root/"snapshot.json").chmod(0o644)
         with self.assertRaises(ValueError):
             run(self.root,T)
@@ -155,6 +157,7 @@ class Daily(unittest.TestCase):
 
     def test_strict_default_ignores_single_origin_history(self):
         f, rows=self.single_origin_inputs()
+        rows["market"]=[]  # Without a market there is no market-only fallback either.
         self.write("snapshot.json",rows)
         a=run(self.root,T)
         self.assertEqual(a["predictions_added"],0)
@@ -216,6 +219,27 @@ class Daily(unittest.TestCase):
                 self.assertEqual(report["predictions_added"],issued)
                 if not issued:
                     self.assertEqual(report["skips"]["deferred_prematch_window"],1)
+
+    def test_market_only_forecast_without_venue_history(self):
+        f, rows=self.inputs()
+        rows["result"]=[]
+        rows["tactical"]=[]
+        self.write("snapshot.json",rows)
+        report=run(self.root,T)
+        p=report["predictions_today"][0]
+        self.assertEqual(p["applied"],"market_only")
+        self.assertEqual(set(p["profiles"]),{"market_only"})
+        self.assertEqual(report["skips"]["market_only_forecast"],1)
+        self.assertAlmostEqual(sum(p["profiles"]["market_only"][k] for k in ("home","draw","away")),1)
+        self.assertEqual(p["profiles"]["market_only"]["total_ge_3"],.5)  # No league history yet.
+        rows["market"]=[]
+        self.root=self.root/"empty"
+        self.root.mkdir(mode=0o700)
+        self.write("source-policy.json",{"mode":"shadow_only","sources":[
+            {"provider":k,"origin_group":k,"approved_at":dt(T-timedelta(days=60)),
+             "uses":v,"review_ref":"synthetic"} for k,v in SOURCES.items()]})
+        self.write("snapshot.json",rows)
+        self.assertEqual(run(self.root,T)["skips"]["insufficient_verified_history"],1)
 
     def test_strength_and_blend_challengers_with_enough_league_history(self):
         f, rows=self.inputs()

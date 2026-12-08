@@ -401,7 +401,9 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
         if p is None:
             decisions["insufficient_verified_history"]+=1
             continue
-        applied = chosen if chosen in p["profiles"] else "base"
+        applied = chosen if chosen in p["profiles"] else "base" if "base" in p["profiles"] else "market_only"
+        if applied == "market_only":
+            decisions["market_only_forecast"]+=1
         players = {}
         for r in sorted(rows["player"], key=lambda item:item["observed_at"]):
             if (r["match_id"] == key and r["team"] in (f["home"], f["away"])
