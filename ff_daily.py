@@ -13,6 +13,7 @@ import tempfile
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 import ff_daily_markets
+import ff_daily_page
 from ff_daily_model import COMPETITIONS, OUTCOMES, PROFILES, bounded_number, forecast
 from ff_data import timestamp
 
@@ -488,6 +489,20 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
             "single_origin_history":sum(1 for r in results.values() if r["independent_origins"]<2)}
 
 
+def publish_page(folder, db, report, now):
+    """Write PRONOSTICI.md; a page failure never touches the stored forecasts or daily.json."""
+    try:
+        since = now-timedelta(days=9)
+        forecasts = {}
+        for kickoff, body in db.execute("SELECT kickoff,body FROM forecasts ORDER BY kickoff,id"):
+            if stamp(kickoff) >= since:
+                p = json.loads(body)
+                forecasts[p["match_id"]] = p
+        ff_daily_page.write(folder,ff_daily_page.render(report,forecasts,ff_daily_page.team_names(folder),now))
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,ZeroDivisionError,sqlite3.Error):
+        (folder/ff_daily_page.PAGE).unlink(missing_ok=True)
+
+
 def run(folder, now=None, *, competitions=COMPETITIONS, verified_private_hosted=False):
     if os.environ.get("GITHUB_ACTIONS")=="true" and not verified_private_hosted:
         raise ValueError("Private shadow cycle is disabled on hosted CI")
@@ -524,6 +539,7 @@ def run(folder, now=None, *, competitions=COMPETITIONS, verified_private_hosted=
                 report["supplement_status"] = intake["supplement"]
             db.commit()
             write_report(folder,report)
+            publish_page(folder,db,report,now)
         finally:
             db.close()
     return report

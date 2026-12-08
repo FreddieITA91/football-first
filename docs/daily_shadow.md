@@ -244,6 +244,21 @@ The replay ran through the real engine: 788 forecasts, 0 rejected rows.
 - Cards are not yet distinguishable from the league rate. Referees, who drive
   card counts, are not modelled.
 
+## Forecast page (PRONOSTICI.md)
+
+After each cycle the engine writes `checkpoint/PRONOSTICI.md` in the private state repository,
+next to `daily.json`. It is plain Markdown, so GitHub shows it as a page (also in the mobile app),
+and only people with access to the private repository can read it. It lists:
+
+- open forecasts (kickoff no more than two hours ago): 1X2, pick, Over 2.5 and BTTS from the applied profile;
+- per match: fair odds (1/probability, no margin), goal lines, multigol, team goals, corners and cards when modelled;
+- why today's other fixtures got no forecast;
+- settled forecasts from the last seven days with score, pick, hit and 1X2 Brier, plus the secondary-market Brier by family.
+
+Club names come from the stored football-data.org payloads (`raw-fd`). The page is built only from what
+the cycle already stored: it never changes a forecast, and if it cannot be built it is removed rather than
+left stale. Probabilities are a private shadow record, not betting advice.
+
 ## Second result origin, tactical data and over 2.5 market
 
 ### Season result files

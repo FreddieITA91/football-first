@@ -106,6 +106,9 @@ class Daily(unittest.TestCase):
         self.assertEqual(c["quarantined_result_ids"],["future"])
         self.assertEqual(c["predictions_today"][0],p)
         self.assertEqual(json.loads((self.root/"daily.json").read_text()),c)
+        text=(self.root/"PRONOSTICI.md").read_text(encoding="utf-8")
+        self.assertIn("# Pronostici FootballFirst",text)
+        self.assertIn("## Ultimi risultati",text)
 
     def test_reject_future_rows_same_upstream_and_unsafe_path(self):
         f, rows=self.inputs()
