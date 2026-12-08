@@ -80,7 +80,8 @@ def market(rows, fixture, now, stamp):
     quotes = defaultdict(dict)
     for r in rows:
         at = stamp(r["observed_at"])
-        if r["match_id"] != fixture["match_id"] or not now - timedelta(hours=36) <= at <= now:
+        if (r["match_id"] != fixture["match_id"] or r.get("market", "1X2_FT") != "1X2_FT"
+                or not now - timedelta(hours=36) <= at <= now):
             continue
         prices = r["decimal"]
         if not isinstance(prices, list) or len(prices) != 3 or not all(bounded_number(p, 1.01, 1000) for p in prices):
@@ -125,6 +126,38 @@ def market(rows, fixture, now, stamp):
     return provider, current, movement, count
 
 
+def market_total(rows, fixture, now, stamp):
+    """De-margined over-2.5 probability: median over books of each book's latest quote.
+
+    Same rules as the 1X2 consensus: one feed, at least two books quoted in the
+    last six hours, overround within MARGIN. Season 2026-27: market 0.236 vs
+    model 0.242 Brier on over 2.5.
+    """
+    books = defaultdict(dict)
+    for r in rows:
+        at = stamp(r["observed_at"])
+        prices = r["decimal"]
+        if (r["match_id"] != fixture["match_id"] or r.get("market") != "OU25_FT"
+                or not now - timedelta(hours=6) <= at <= now or not isinstance(prices, list) or len(prices) != 2
+                or not all(bounded_number(p, 1.01, 1000) for p in prices)):
+            continue
+        implied = [1 / x for x in prices]
+        if not MARGIN[0] <= sum(implied) - 1 <= MARGIN[1]:
+            continue
+        over = implied[0] / sum(implied)
+        times = books[(r["provider"], r["bookmaker"])]
+        times[at] = None if at in times and times[at] != over else over
+    by_provider = defaultdict(list)
+    for (provider, _), times in books.items():
+        latest = times[max(times)]
+        if latest is not None:
+            by_provider[provider].append(latest)
+    choices = [(len(v), p, v) for p, v in by_provider.items() if len(v) >= 2]
+    if not choices:
+        return None
+    return median(max(choices)[2])
+
+
 def league_rates(rows, fixture, now, stamp):
     """Season-to-date over-2.5 and both-score rates, add-one smoothed (0.5 with no history)."""
     seen = [r["score"] for r in rows if r["competition"] == fixture["competition"]
@@ -135,7 +168,7 @@ def league_rates(rows, fixture, now, stamp):
             (sum(a > 0 and b > 0 for a, b in seen) + 1) / (n + 2))
 
 
-def market_only(fixture, history, prices, now, stamp):
+def market_only(fixture, history, prices, odds, now, stamp):
     """Too little venue history for any model, but a priced market: forecast from the price.
 
     Season replays: 358 of 790 matches (2026-27) lacked history; on them the
@@ -143,6 +176,8 @@ def market_only(fixture, history, prices, now, stamp):
     """
     provider, normalized, movement, books = prices
     over, both = league_rates(history, fixture, now, stamp)
+    priced = market_total(odds, fixture, now, stamp)
+    over = over if priced is None else priced
     return {"profiles": {"market_only": {**{k: normalized[i] for i, k in enumerate(OUTCOMES)},
                                          "total_ge_3": over, "both_score": both}},
             "venue_counts": None, "team_profile": None, "xg": None,
@@ -154,7 +189,7 @@ def forecast(fixture, history, odds, signals, now, stamp):
     score_fit = fit(history, fixture, now, "score", stamp)
     if score_fit is None:
         prices = market(odds, fixture, now, stamp)
-        return market_only(fixture, history, prices, now, stamp) if prices else None
+        return market_only(fixture, history, prices, odds, now, stamp) if prices else None
     goals, counts, _ = score_fit
     forms = {"base": probabilities(*goals)}
     xg = fit(history, fixture, now, "xg", stamp)
@@ -190,6 +225,11 @@ def forecast(fixture, history, odds, signals, now, stamp):
         # a small model share for the challenger rule to judge.
         profiles["market"] = {**profiles["base"], **{k: normalized[i] for i, k in enumerate(OUTCOMES)}}
         profiles["combined"] = {**model, **{k: .8 * normalized[i] + .2 * model[k] for i, k in enumerate(OUTCOMES)}}
+        total = market_total(odds, fixture, now, stamp)
+        if total is not None:
+            profiles["market"]["total_ge_3"] = total
+            profiles["combined"]["total_ge_3"] = .8 * total + .2 * model["total_ge_3"]
+            diagnostics["over25_market"] = total
         diagnostics["value_rating"] = {k: model[k] - normalized[i] for i, k in enumerate(OUTCOMES)}
     tactical = {}
     for metric in ("shots", "shots_on_target", "corners", "possession_pct", "pressures"):

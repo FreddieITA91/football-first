@@ -174,6 +174,59 @@ football-data.co.uk season files:
 The store keys market evidence by payload and bookmaker. Earlier, all quotes
 from one payload collapsed into one row, so no feed could form a consensus.
 
+## Second result origin, tactical data and over 2.5 market
+
+### Season result files
+
+With `"results": true` in `fdcouk_odds`, the engine reads the football-data.co.uk
+season files (`mmz4281/<season>/<division>.csv`):
+
+- **Frequency.** At most once a day per league.
+- **Archive.** Downloads go to `raw-fdcouk/`.
+- **Matching.**
+  - Rows are matched only to Football-Data.org results already stored in the
+    last 14 days.
+  - Both team names need a reviewed alias, and the kickoff must be within 30
+    minutes.
+  - Matches already confirmed by this source are not sent again.
+- **What each match yields.**
+  - A second, independent result origin, with origin group
+    `football-data-co-uk`. It uses the same declared 115-minute timing estimate
+    as Football-Data.org.
+  - Post-match tactical rows: xG, shots, shots on target and corners. These feed
+    the existing `xg` challenger.
+- **Policy.** The source must list `uses: ["market", "result", "tactical"]`.
+
+### Over 2.5 odds
+
+- `fixtures.csv` gives over/under 2.5 prices from two individual books
+  (B365 and BFE), stored as `market: "OU25_FT"`.
+- `market`, `combined` and `market_only` use the median de-margined over
+  probability for `total_ge_3`. It needs two books in the last six hours,
+  inside the same margin bounds as 1X2.
+- `combined` mixes it 80/20 with the model.
+- The store keys these quotes by payload, bookmaker and market, so a book's
+  1X2 and over/under quotes are both kept.
+
+### Optional roles in health
+
+- `optional_feed_roles` in `autonomous.json` may list `news` and `player` only.
+  Neither changes a probability; no free, reviewable source exists for them.
+- They are reported under `optional_feed_roles` and do not keep `state` at
+  "degraded".
+
+### End-to-end replay 2026-27
+
+- 788 forecasts, 0 rejected rows.
+- 711 second-origin results, sent once each.
+- Over 2.5 Brier of the applied profile:
+
+| | Brier |
+|---|---|
+| base model | 0.242 |
+| applied profile | 0.231 |
+| market only | 0.221 |
+
 ## Calibration, coverage and fault injection (2026-12-08)
 
 ### Calibration (strict time split)

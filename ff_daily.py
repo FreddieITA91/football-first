@@ -140,8 +140,9 @@ def normalize(row, kind, sources, now):
     if kind == "market":
         identifier(row["bookmaker"])
         prices = row["decimal"]
-        if (row["market"] != "1X2_FT" or not at < stamp(row["kickoff"]) or type(prices) is not list
-                or len(prices) != 3 or not all(bounded_number(p, 1.01, 1000) for p in prices)):
+        size = {"1X2_FT": 3, "OU25_FT": 2}.get(row["market"])
+        if (size is None or not at < stamp(row["kickoff"]) or type(prices) is not list
+                or len(prices) != size or not all(bounded_number(p, 1.01, 1000) for p in prices)):
             raise ValueError("Malformed or late odds")
     if kind == "tactical":
         fields = {"xg", "shots", "shots_on_target", "corners", "possession_pct", "pressures"}
@@ -199,7 +200,8 @@ def store(db, rows):
         # One payload carries many bookmakers: keep each quote, not just the first.
         db.executemany("INSERT OR IGNORE INTO evidence VALUES (?,?,?,?,?,?)",
                        [(kind, r["match_id"], r["provider"], r["observed_at"],
-                         r["payload_hash"] + (":" + r["bookmaker"] if kind == "market" else ""), j(r))
+                         r["payload_hash"] + (":" + r["bookmaker"] if kind == "market" else "")
+                         + (":" + r["market"] if kind == "market" and r["market"] != "1X2_FT" else ""), j(r))
                         for r in fresh])
 
 

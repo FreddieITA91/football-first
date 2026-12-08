@@ -102,3 +102,88 @@ class MarketProfile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+OU_HEAD = "Div,Date,Time,HomeTeam,AwayTeam,B365H,B365D,B365A,BWH,BWD,BWA,B365>2.5,B365<2.5,BFE>2.5,BFE<2.5\n"
+
+
+def ou_line(kickoff, b365=("1.8", "2.0"), bfe=("1.85", "2.1")):
+    local = kickoff.astimezone(LONDON)
+    return ",".join(["D1", local.strftime("%d/%m/%Y"), local.strftime("%H:%M"), "Home FC", "Away FC",
+                     "2.1", "3.6", "3.4", "2.0", "3.7", "3.5", *b365, *bfe]) + "\n"
+
+
+SEASON_HEAD = "Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,HxG,AxG,HS,AS,HST,AST,HC,AC\n"
+
+
+def season_line(kickoff, home="Home FC", away="Away FC", score=("2", "1"), xg=("1.4", "0.9")):
+    local = kickoff.astimezone(LONDON)
+    return ",".join(["D1", local.strftime("%d/%m/%Y"), local.strftime("%H:%M"), home, away, *score, *xg,
+                     "14", "9", "5", "3", "6", "4"]) + "\n"
+
+
+class Totals(unittest.TestCase):
+    def test_decode_emits_over_under_for_individual_books(self):
+        k = T + timedelta(hours=12)
+        f = {**fixture("future", k, "h", "a"), "status": "SCHEDULED"}
+        rows, _ = fdcouk.decode((OU_HEAD + ou_line(k)).encode(), ["BL1"], CFG["team_aliases"], [f], T)
+        ou = sorted((r["bookmaker"], r["decimal"]) for r in rows if r["market"] == "OU25_FT")
+        self.assertEqual(ou, [("b365", [1.8, 2.0]), ("bfe", [1.85, 2.1])])
+        self.assertEqual(len([r for r in rows if r["market"] == "1X2_FT"]), 2)
+
+    def test_market_total_needs_two_books_and_sane_margin(self):
+        f = fixture("m", T + timedelta(hours=5), "h", "a")
+        q = lambda book, prices, market="OU25_FT", at=T - timedelta(minutes=5): {
+            **evidence("csv", f"{book}-{market}", at), "match_id": "m", "bookmaker": book,
+            "market": market, "decimal": prices}
+        rows = [q("one", [1.8, 2.0]), q("two", [1.9, 1.95])]
+        over = model.market_total(rows, f, T, stamp)
+        self.assertTrue(.45 < over < .55)
+        self.assertIsNone(model.market_total(rows[:1], f, T, stamp))
+        self.assertIsNone(model.market_total([q("one", [1.2, 1.2]), q("two", [1.2, 1.2])], f, T, stamp))
+        self.assertIsNone(model.market_total([q("one", [1.8, 2.0], at=T - timedelta(hours=7)),
+                                              q("two", [1.8, 2.0], at=T - timedelta(hours=7))], f, T, stamp))
+        # 1X2 rows never leak into the totals consensus and vice versa.
+        self.assertIsNone(model.market_total([q("one", [2, 3.4, 3.6], "1X2_FT"),
+                                              q("two", [2, 3.4, 3.6], "1X2_FT")], f, T, stamp))
+        self.assertIsNone(model.market(rows, f, T, stamp))
+
+
+class SeasonResults(unittest.TestCase):
+    def setUp(self):
+        self.k = T - timedelta(days=2)
+        self.known = [{"match_id": "fd-9", "competition": "BL1", "season": "2026", "home": "h", "away": "a",
+                       "kickoff": dt(self.k)}]
+
+    def test_decode_results_matches_known_and_keeps_tactical(self):
+        raw = (SEASON_HEAD + season_line(self.k) + season_line(self.k, "Other", "Away FC")
+               + season_line(self.k + timedelta(days=1), score=("", ""))).encode()
+        results, tactical, _ = fdcouk.decode_results(raw, "BL1", CFG["team_aliases"], self.known, T, "https://x.example/D1.csv")
+        self.assertEqual([(r["match_id"], r["score"], r["kickoff"]) for r in results], [("fd-9", [2, 1], dt(self.k))])
+        self.assertEqual(tactical[0]["metrics"], {"xg": [1.4, .9], "shots": [14, 9], "shots_on_target": [5, 3],
+                                                  "corners": [6, 4]})
+        dup = (SEASON_HEAD + season_line(self.k) + season_line(self.k + timedelta(minutes=10), score=("0", "2"))).encode()
+        self.assertEqual(fdcouk.decode_results(dup, "BL1", CFG["team_aliases"], self.known, T, "https://x")[:2], ([], []))
+
+    def test_collect_results_daily_archive_and_backoff(self):
+        raw = (SEASON_HEAD + season_line(self.k)).encode()
+        calls, now = [], [T]
+        def fetch(url):
+            calls.append(url)
+            return raw
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            r, t, status = fdcouk.collect_results(root, CFG, self.known, lambda: now[0], fetch)
+            self.assertEqual((len(r), len(t), status["status"]), (1, 1, "ok"))
+            self.assertTrue(calls[0].endswith("/mmz4281/2627/D1.csv"))
+            self.assertEqual(fdcouk.collect_results(root, CFG, self.known, lambda: now[0], fetch)[2]["fetched"], [])
+            now[0] += timedelta(hours=25)
+            def refuse(url):
+                raise HTTPError(url, 503, "down", {}, io.BytesIO())
+            self.assertEqual(fdcouk.collect_results(root, CFG, self.known, lambda: now[0], refuse)[2]["status"], "partial")
+            self.assertEqual(fdcouk.collect_results(root, CFG, self.known, lambda: now[0], fetch)[2]["status"], "backoff")
+            (root / fdcouk.RESULT_STATE).write_text("{broken")
+            (root / fdcouk.RESULT_STATE).chmod(0o600)
+            now[0] += timedelta(hours=2)
+            self.assertEqual(fdcouk.collect_results(root, CFG, self.known, lambda: now[0], fetch)[2]["status"], "ok")
+            self.assertEqual(len(calls), 2)
