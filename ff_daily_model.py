@@ -5,6 +5,7 @@ import math
 from statistics import mean, median
 
 from ff_model import probabilities
+import ff_daily_markets as markets
 import ff_strength
 
 OUTCOMES = ("home", "draw", "away")
@@ -14,7 +15,8 @@ PROFILES = ("base", "xg", "market", "combined", "strength", "blend")
 # strength Brier 0.609 -> 0.604 on 432 matches. Not refitted on later outcomes.
 STRENGTH = {"decay": 0.01, "prior": 4.0, "rho": -0.05}
 KEYS = OUTCOMES + ("total_ge_3", "both_score")
-MARGIN = (-0.02, 0.25)  # Accepted bookmaker overround; exchanges sit near zero.
+MARGIN = (-0.02, 0.25)
+GOAL_SOURCE = "market_implied"  # Score matrix for goal markets when a price exists; see docs.  # Accepted bookmaker overround; exchanges sit near zero.
 COMPETITIONS = ("PL", "PD", "SA", "BL1", "FL1", "CL", "EL", "ECL", "DED", "PPL", "ELC", "WC", "EC")
 
 
@@ -168,6 +170,40 @@ def league_rates(rows, fixture, now, stamp):
             (sum(a > 0 and b > 0 for a, b in seen) + 1) / (n + 2))
 
 
+def league_counts(rows, fixture, now, stamp, field):
+    """Season-to-date per-side means of a post-match count, from verified results."""
+    seen = []
+    for r in rows:
+        if (r["competition"] != fixture["competition"] or r["season"] != fixture["season"]
+                or not stamp(r["final_at"]) < now or not stamp(r["observed_at"]) <= now
+                or r["match_id"] == fixture["match_id"]):
+            continue
+        values = [m["metrics"][field] for m in r.get("tactical", [])
+                  if field in m["metrics"] and stamp(m["observed_at"]) <= now]
+        if values:
+            seen.append(values[0])
+    if len(seen) < 20:
+        return markets.COUNT_MODEL[field]["prior"], len(seen)
+    return (mean(v[0] for v in seen), mean(v[1] for v in seen)), len(seen)
+
+
+def secondary(fixture, history, now, stamp, matrix, source):
+    """Goal lines, multigol, team goals, BTTS, corners and cards for one fixture."""
+    goals = markets.goal_markets(matrix)
+    out = {"goals_source": source, "goals": {k: v for k, v in goals.items() if k not in OUTCOMES}}
+    for field in ("corners", "cards"):
+        venue = fit(history, fixture, now, field, stamp)
+        if venue is None:
+            out[field] = None
+            continue
+        values, counts, provider = venue
+        league, league_n = league_counts(history, fixture, now, stamp, field)
+        mh, ma = markets.expected_counts(values, league, field)
+        out[field] = {"provider": provider, "venue_counts": counts, "league_matches": league_n,
+                      "expected": [mh, ma], "probabilities": markets.count_markets(field, mh, ma)}
+    return out
+
+
 def market_only(fixture, history, prices, odds, now, stamp):
     """Too little venue history for any model, but a priced market: forecast from the price.
 
@@ -178,8 +214,11 @@ def market_only(fixture, history, prices, odds, now, stamp):
     over, both = league_rates(history, fixture, now, stamp)
     priced = market_total(odds, fixture, now, stamp)
     over = over if priced is None else priced
+    implied = markets.score_matrix(*markets.implied_rates(normalized[0], normalized[2], priced), STRENGTH["rho"])
+    extra = secondary(fixture, history, now, stamp, implied, "market_implied")
     return {"profiles": {"market_only": {**{k: normalized[i] for i, k in enumerate(OUTCOMES)},
                                          "total_ge_3": over, "both_score": both}},
+            "markets": extra,
             "venue_counts": None, "team_profile": None, "xg": None,
             "market": {"provider": provider, "books": books, "fair_1x2": normalized, "movement": movement},
             "diagnostics": {}, "tactical_context": {}, "news_context": [], "news_changes_probability": False}
@@ -231,6 +270,16 @@ def forecast(fixture, history, odds, signals, now, stamp):
             profiles["combined"]["total_ge_3"] = .8 * total + .2 * model["total_ge_3"]
             diagnostics["over25_market"] = total
         diagnostics["value_rating"] = {k: model[k] - normalized[i] for i, k in enumerate(OUTCOMES)}
+    base_matrix = markets.score_matrix(forms["base"]["lambda_home"], forms["base"]["lambda_away"], 0.0)
+    if prices and GOAL_SOURCE == "market_implied":
+        matrix, source = markets.score_matrix(*markets.implied_rates(normalized[0], normalized[2], total),
+                                              STRENGTH["rho"]), "market_implied"
+    elif team:
+        matrix, source = markets.mix(base_matrix, markets.score_matrix(
+            team["lambda_home"], team["lambda_away"], STRENGTH["rho"])), "blend"
+    else:
+        matrix, source = base_matrix, "base"
+    extra = secondary(fixture, history, now, stamp, matrix, source)
     tactical = {}
     for metric in ("shots", "shots_on_target", "corners", "possession_pct", "pressures"):
         sample = fit(history, fixture, now, metric, stamp)
@@ -249,5 +298,5 @@ def forecast(fixture, history, odds, signals, now, stamp):
                    "away_xg_for": estimates[2], "away_xg_against": estimates[1]} if xg else None,
             "market": {"provider": provider_market, "books": books, "fair_1x2": normalized,
                        "movement": movement} if prices else None,
-            "diagnostics": diagnostics,
+            "diagnostics": diagnostics, "markets": extra,
             "tactical_context":tactical,"news_context": info, "news_changes_probability": False}

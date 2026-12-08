@@ -181,6 +181,33 @@ class Autonomous(unittest.TestCase):
             self.run_job()  # Season results need result and tactical use in the policy.
 
 
+class CardBackfill(unittest.TestCase):
+    def test_matches_confirmed_without_cards_are_read_once_more(self):
+        import sqlite3
+        import ff_daily
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            db = sqlite3.connect(root/"shadow.sqlite3")
+            db.executescript(ff_daily.SCHEMA)
+            def put(kind, mid, provider, body, observed):
+                db.execute("INSERT INTO evidence VALUES (?,?,?,?,?,?)",
+                           (kind, mid, provider, observed, "d", json.dumps(body)))
+            for i in range(4):
+                put("result", f"m{i}", "fd", {"match_id": f"m{i}", "competition": "SA", "season": "2026",
+                                              "home": "h", "away": "a", "kickoff": dt(T-timedelta(days=40+i))}, dt(T))
+            put("result", "m0", "csv", {}, dt(T))  # Confirmed with cards: done.
+            put("tactical", "m0", "csv", {"metrics": {"corners": [1, 2], "cards": [1, 1]}}, dt(T))
+            put("result", "m1", "csv", {}, dt(T))  # Confirmed before cards were read: once more.
+            put("tactical", "m1", "csv", {"metrics": {"corners": [1, 2]}}, dt(T))
+            put("result", "m2", "csv", {}, dt(T))  # Confirmed, file had no statistics: done.
+            db.commit()
+            db.close()
+            ids = lambda **kw: sorted(r["match_id"] for r in auto.recent_results(root, T, "fd", **kw))
+            self.assertEqual(ids(days=60, confirmed_by="csv"), ["m1", "m3"])
+            self.assertEqual(ids(days=14, confirmed_by="csv"), [])
+            self.assertEqual(ids(days=60), ["m0", "m1", "m2", "m3"])
+
+
 class Odds(unittest.TestCase):
     def test_only_exact_regulation_aliases_and_bounded_requests(self):
         _,data=test_ff_daily.Daily().inputs()

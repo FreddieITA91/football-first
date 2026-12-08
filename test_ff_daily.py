@@ -237,6 +237,42 @@ class Daily(unittest.TestCase):
         db=sqlite3.connect(self.root/"shadow.sqlite3")
         self.assertEqual(db.execute("SELECT count(*) FROM evidence WHERE kind='market'").fetchone()[0],6)
 
+    def test_secondary_markets_forecast_and_settle(self):
+        f, rows=self.inputs()
+        for t in rows["tactical"]:
+            t["metrics"]["cards"]=[2,1]
+        self.write("snapshot.json",rows)
+        p=run(self.root,T)["predictions_today"][0]
+        m=p["markets"]
+        self.assertEqual(m["goals_source"],"market_implied")
+        g=m["goals"]
+        for key in ("goals_over_0.5","goals_over_4.5","multigol_1-3","multigol_4-6","btts",
+                    "home_over_1.5","away_multigol_2-3"):
+            self.assertTrue(0<g[key]<1,key)
+        self.assertNotIn("home",g)
+        self.assertEqual(m["corners"]["provider"],"stats")
+        self.assertEqual(m["corners"]["league_matches"],6)  # Under 20: league prior used.
+        self.assertIn("corners_over_9.5",m["corners"]["probabilities"])
+        self.assertIn("cards_over_4.5",m["cards"]["probabilities"])
+        later=T+timedelta(hours=5)
+        rows["result"]+=[result(f,provider,later-timedelta(minutes=5),[2,2]) for provider in ("alpha","beta")]
+        rows["tactical"].append({**f,**evidence("stats","future",later-timedelta(minutes=5)),
+                                 "final_at":rows["result"][-1]["final_at"],
+                                 "metrics":{"corners":[7,4],"cards":[3,2]}})
+        rows["generated_at"]=dt(later)
+        self.write("snapshot.json",rows)
+        report=run(self.root,later)
+        settled=[r for r in report["settled_recent"] if r["match_id"]=="future"][0]
+        losses=settled["market_losses"]
+        self.assertAlmostEqual(losses["btts"],(1-g["btts"])**2)
+        self.assertAlmostEqual(losses["multigol_4-6"],(1-g["multigol_4-6"])**2)
+        self.assertAlmostEqual(losses["goals_over_4.5"],g["goals_over_4.5"]**2)
+        self.assertAlmostEqual(losses["corners_over_10.5"],(1-m["corners"]["probabilities"]["corners_over_10.5"])**2)
+        self.assertAlmostEqual(losses["away_cards_over_1.5"],(1-m["cards"]["probabilities"]["away_cards_over_1.5"])**2)
+        families=report["secondary_markets"]["by_family"]
+        self.assertEqual(set(families),{"goals","corners","cards"})
+        self.assertEqual(families["corners"]["sample"],len(m["corners"]["probabilities"]))
+
     def test_market_only_forecast_without_venue_history(self):
         f, rows=self.inputs()
         rows["result"]=[]
@@ -249,6 +285,8 @@ class Daily(unittest.TestCase):
         self.assertEqual(report["skips"]["market_only_forecast"],1)
         self.assertAlmostEqual(sum(p["profiles"]["market_only"][k] for k in ("home","draw","away")),1)
         self.assertEqual(p["profiles"]["market_only"]["total_ge_3"],.5)  # No league history yet.
+        self.assertEqual(p["markets"]["goals_source"],"market_implied")
+        self.assertIsNone(p["markets"]["corners"])  # No venue history: no count forecast.
         rows["market"]=[]
         self.root=self.root/"empty"
         self.root.mkdir(mode=0o700)

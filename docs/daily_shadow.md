@@ -174,6 +174,76 @@ football-data.co.uk season files:
 The store keys market evidence by payload and bookmaker. Earlier, all quotes
 from one payload collapsed into one row, so no feed could form a consensus.
 
+## Secondary markets: goals, multigol, team goals, BTTS, corners and cards
+
+Every forecast also carries a `markets` block. These probabilities are reported
+and scored, but never enter the challenger rule or the 1X2 profile choice. No
+free source prices these markets, so there is no bookmaker comparison.
+
+### Goal markets
+
+All goal markets come from one score matrix, so they agree with each other.
+
+| Family | Lines |
+|---|---|
+| Total goals over | 0.5, 1.5, 2.5, 3.5, 4.5 |
+| Multigol (total goals in a range) | 1-2, 1-3, 1-4, 1-5, 2-3, 2-4, 2-5, 2-6, 3-4, 3-5, 3-6, 4-6 |
+| Home / away goals over | 0.5, 1.5, 2.5 |
+| Home / away multigol | 1-2, 1-3, 2-3 |
+| Both teams to score | `btts` |
+
+Which score matrix is used (`goals_source`):
+
+1. **`market_implied`, when a price exists.** The engine finds the two goal
+   rates whose Dixon-Coles matrix (rho -0.05) best reproduces the de-margined
+   1X2 and over 2.5 consensus.
+2. **`blend`, otherwise.** The average of the base and strength matrices.
+3. **`base`, when there is no strength model.**
+
+Evaluation (mean Brier over all goal lines; lower is better):
+
+| Source | 2025-26 (1562) | 2026-27 (430) |
+|---|---|---|
+| market implied | **0.1989** | **0.2044** |
+| implied from 1X2 only | 0.1994 | 0.2050 |
+| blend | 0.2022 | 0.2064 |
+| base | 0.2027 | 0.2075 |
+| league rate | 0.2039 | 0.2117 |
+
+### Corners and cards
+
+Each side's count follows a negative binomial distribution.
+
+- **Mean.** A 0.4 weight on the two clubs' venue averages (last 8 home or away
+  matches), plus 0.6 on the league's season-to-date per-side average. The 2025-26
+  means stand in until a league has 20 counted matches.
+- **Dispersion.** Size 12 for both corners and cards.
+- **Tuning.** The weight and dispersion were grid-tuned on 2025-26 and tested
+  once on 2026-27.
+- **Lines.** Corners over 7.5 to 11.5 and per side over 3.5 to 5.5. Cards over
+  2.5 to 5.5 and per side over 1.5 and 2.5.
+- **Card count.** A yellow and a red each count one.
+- **Data.** Counts come from the football-data.co.uk season files (`corners`,
+  `cards`; a single origin).
+  - The engine now matches the season files against every Football-Data.org
+    result of the running season, not just the last 14 days.
+  - A match confirmed before cards were read is read once more to backfill
+    them.
+
+### End-to-end replay 2026-27
+
+The replay ran through the real engine: 788 forecasts, 0 rejected rows.
+
+| Family | Model Brier | League rate | Paired gain per match (95% CI) |
+|---|---|---|---|
+| goals (30 markets, 788 matches) | 0.2043 | 0.2154 | -0.0111 (-0.0141, -0.0082) |
+| corners (11 markets, 410 matches) | 0.2272 | 0.2326 | -0.0055 (-0.0087, -0.0022) |
+| cards (8 markets, 410 matches) | 0.2127 | 0.2143 | -0.0017 (-0.0048, +0.0015) |
+
+- Goal and corner markets beat the league rate.
+- Cards are not yet distinguishable from the league rate. Referees, who drive
+  card counts, are not modelled.
+
 ## Second result origin, tactical data and over 2.5 market
 
 ### Season result files
@@ -184,8 +254,8 @@ season files (`mmz4281/<season>/<division>.csv`):
 - **Frequency.** At most once a day per league.
 - **Archive.** Downloads go to `raw-fdcouk/`.
 - **Matching.**
-  - Rows are matched only to Football-Data.org results already stored in the
-    last 14 days.
+  - Rows are matched only to Football-Data.org results of the running season
+    already stored.
   - Both team names need a reviewed alias, and the kickoff must be within 30
     minutes.
   - Matches already confirmed by this source are not sent again.
