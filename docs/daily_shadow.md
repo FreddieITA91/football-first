@@ -244,6 +244,27 @@ The replay ran through the real engine: 788 forecasts, 0 rejected rows.
 - Cards are not yet distinguishable from the league rate. Referees, who drive
   card counts, are not modelled.
 
+## Forecast window: today and tomorrow (36 hours), revised in the last 12
+
+A forecast is issued once, at the first cycle that sees the fixture within 36 hours of kickoff.
+The calendar now lists today's and tomorrow's fixtures (Rome dates) from the same football-data.org
+request, which already spans day−1 to day+1. Before, it was 12 hours and today only. Scheduled GitHub
+runs are often skipped, so the narrow window could miss matches when no cycle ran in the 12 hours before
+kickoff.
+
+- Coverage (`fully_scanned`, missing competitions) is still about today only. A match tomorrow without
+  a confirmed time does not mark today's calendar as partial.
+- `predictions_today` and the daily metrics keep using the Rome match day. `calendar_count` counts
+  today's and tomorrow's candidates.
+- **One revision.** A forecast issued more than 12 hours before kickoff is computed again, once, at the
+  first cycle within the last 12 hours. The revision uses newer results, odds and news. It replaces the
+  forecast, and the first estimate is kept inside it under `early` (issued, applied profile, pick,
+  probabilities, markets). A forecast first issued within 12 hours is not revised. If the revision cannot
+  be computed, the first estimate stays (`revision_unavailable`).
+- **Scoring.** The revised forecast is the one scored and used by the challenger rule, as before.
+  The first estimate is scored on its own (`settled[].early.loss`). `daily.json → revisions` compares the
+  two: Brier, picks changed and hits.
+
 ## Forecast page (PRONOSTICI.md)
 
 After each cycle the engine writes `checkpoint/PRONOSTICI.md` in the private state repository,

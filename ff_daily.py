@@ -20,7 +20,8 @@ from ff_data import timestamp
 REPO = Path(__file__).resolve().parent
 # GitHub-hosted cron runs are often hours apart; a forecast is issued once,
 # at the first cycle within this window before the scheduled kickoff.
-PREMATCH_WINDOW = timedelta(hours=12)
+PREMATCH_WINDOW = timedelta(hours=36)  # Today and tomorrow (Rome); see docs.
+REVISION_WINDOW = timedelta(hours=12)  # An earlier forecast is revised once inside this window.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS forecasts(id TEXT PRIMARY KEY, kickoff TEXT NOT NULL, issued TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS evidence(kind TEXT NOT NULL, id TEXT NOT NULL, provider TEXT NOT NULL,
@@ -300,6 +301,19 @@ def market_losses(extra, score, tactical):
     return {k: (probs[k]-v)**2 for k, v in hit.items() if k in probs}
 
 
+def revision_summary(graded):
+    """Early forecast against its revision, on settled matches that had both."""
+    pairs = [r for r in graded if r.get("early")]
+    if not pairs:
+        return {"settled":0}
+    return {"settled":len(pairs),
+            "early_brier":sum(r["early"]["loss"]["brier"] for r in pairs)/len(pairs),
+            "revised_brier":sum(r["losses"][r["applied"]]["brier"] for r in pairs)/len(pairs),
+            "pick_changed":sum(r["early"]["pick"]!=r["pick"] for r in pairs),
+            "early_hits":sum(r["early"]["pick"]==r["outcome"] for r in pairs),
+            "revised_hits":sum(r["pick"]==r["outcome"] for r in pairs)}
+
+
 def market_summary(graded):
     """Mean Brier per secondary market and per family over settled forecasts."""
     acc = defaultdict(list)
@@ -331,14 +345,19 @@ def evaluate(db, results, conflicts, active, since, now, zone):
         s, t = actual["score"]
         observed = "home" if s > t else "away" if t > s else "draw"
         truth = {"total_ge_3": int(s+t>=3), "both_score": int(s>0 and t>0)}
-        losses = {}
-        for name, prob in p["profiles"].items():
-            losses[name] = {"brier":sum((prob[k]-(k == observed))**2 for k in OUTCOMES),
-                            "logloss":-math.log(max(prob[observed],1e-12)),
-                            **{k:(prob[k]-v)**2 for k,v in truth.items()}}
-        settled.append({"match_id":key,"kickoff":p["kickoff"],"score":[s,t],"outcome":observed,
-                        "applied":p["applied"],"pick":p["pick"],"losses":losses,
-                        "market_losses":market_losses(p.get("markets"),(s,t),actual.get("tactical",[]))})
+        def score(prob):
+            return {"brier":sum((prob[k]-(k == observed))**2 for k in OUTCOMES),
+                    "logloss":-math.log(max(prob[observed],1e-12)),
+                    **{k:(prob[k]-v)**2 for k,v in truth.items()}}
+        losses = {name:score(prob) for name, prob in p["profiles"].items()}
+        entry = {"match_id":key,"kickoff":p["kickoff"],"score":[s,t],"outcome":observed,
+                 "applied":p["applied"],"pick":p["pick"],"losses":losses,
+                 "market_losses":market_losses(p.get("markets"),(s,t),actual.get("tactical",[]))}
+        if p.get("early"):
+            e = p["early"]
+            entry["early"] = {"issued":e["issued"],"applied":e["applied"],"pick":e["pick"],
+                              "loss":score(e["profiles"][e["applied"]])}
+        settled.append(entry)
         if stamp(p["issued"]) >= since:
             eligible.append((stamp(p["kickoff"]).astimezone(zone).date(), losses))
     checks = {}
@@ -392,8 +411,9 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
     if chosen!=active:
         db.execute("INSERT INTO strategy VALUES (?,?,?)",(now.isoformat(),chosen,j(rules[chosen])))
     candidates, coverage = defaultdict(list), defaultdict(list)
+    tomorrow = (now.astimezone(zone).date()+timedelta(days=1)).isoformat()
     for f in rows["fixture"]:
-        if stamp(f["kickoff"]).astimezone(zone).date().isoformat()==day:
+        if stamp(f["kickoff"]).astimezone(zone).date().isoformat() in (day,tomorrow):
             candidates[f["match_id"]].append(f)
     for c in rows["coverage"]:
         if c["day"]==day and now-stamp(c["observed_at"])<=timedelta(hours=12):
@@ -424,16 +444,19 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
         if now-stamp(latest)>timedelta(hours=8):
             decisions["stale_fixture"]+=1
             continue
-        if db.execute("SELECT 1 FROM forecasts WHERE id=?",(key,)).fetchone():
+        stored = db.execute("SELECT body FROM forecasts WHERE id=?",(key,)).fetchone()
+        early = json.loads(stored[0]) if stored else None
+        if early is not None and ("early" in early or kickoff-stamp(early["issued"])<=REVISION_WINDOW
+                                  or kickoff-now>REVISION_WINDOW):
             decisions["already_issued"]+=1
             continue
-        if kickoff-now>PREMATCH_WINDOW:
+        if early is None and kickoff-now>PREMATCH_WINDOW:
             decisions["deferred_prematch_window"]+=1
             continue
         quotes = [r for r in evidence(db,sources,now,"market",key) if stamp(r["kickoff"])==kickoff]
         p = forecast(f,history,quotes,[n for n in rows["news"] if n["team"] in (f["home"],f["away"])],now,stamp)
         if p is None:
-            decisions["insufficient_verified_history"]+=1
+            decisions["revision_unavailable" if early else "insufficient_verified_history"]+=1
             continue
         applied = chosen if chosen in p["profiles"] else "base" if "base" in p["profiles"] else "market_only"
         if applied == "market_only":
@@ -453,6 +476,12 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
         p["player_changes_probability"] = False
         p.update({**f,"issued":now.isoformat(),"applied":applied,
                   "pick":max(OUTCOMES,key=p["profiles"][applied].get)})
+        if early is not None:
+            # One revision with fresher data; the first forecast is kept and scored on its own.
+            p["early"] = {k:early[k] for k in ("issued","applied","pick","profiles","markets") if k in early}
+            db.execute("UPDATE forecasts SET issued=?, body=? WHERE id=?",(now.isoformat(),j(p),key))
+            decisions["revised"]+=1
+            continue
         db.execute("INSERT INTO forecasts VALUES (?,?,?,?)",(key,kickoff.isoformat(),now.isoformat(),j(p)))
         added+=1
     today = []
@@ -483,7 +512,8 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
             "fully_scanned":sorted(fully_scanned),"missing_or_partial_competitions":sorted(set(competitions)-fully_scanned),
             "rejected_input_rows":rejected,"skips":dict(decisions),"settled_recent":settled[-100:],
             "settled_today":settled_today,"daily_metrics":metrics(settled_today),"recent_days":recent_days,
-            "scored_history":len(settled),"secondary_markets":market_summary(settled),"unsettled":pending,"quarantined_result_ids":sorted(conflicts),
+            "scored_history":len(settled),"secondary_markets":market_summary(settled),
+            "revisions":revision_summary(settled),"unsettled":pending,"quarantined_result_ids":sorted(conflicts),
             "active_profile":chosen,"previous_profile":active,"rule_checks":rules,
             "result_min_origins":origins,"history_results":len(results),
             "single_origin_history":sum(1 for r in results.values() if r["independent_origins"]<2)}

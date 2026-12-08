@@ -48,6 +48,21 @@ class Page(unittest.TestCase):
         self.assertIn("1/1 pick corretti", text)
         self.assertIn("Mercati goals: Brier medio 0.2000 su 30", text)
 
+    def test_revised_forecast_shows_first_estimate_and_revision_scores(self):
+        f = forecast()
+        f["early"] = {"issued": (NOW - timedelta(hours=20)).isoformat(), "applied": "base", "pick": "draw",
+                      "profiles": {"base": {"home": .36, "draw": .37, "away": .27}}}
+        report = {"skips": {"revised": 1, "already_issued": 2},
+                  "revisions": {"settled": 4, "early_brier": .61, "revised_brier": .58, "pick_changed": 1,
+                                "early_hits": 1, "revised_hits": 2}}
+        text = page.render(report, {"fd-1": f}, {}, NOW)
+        self.assertIn("**1** ↻ |", text)
+        self.assertIn("Prima stima (11/12 15:00): 1 36% · X 37% · 2 27%, pick X.", text)
+        self.assertIn("Pronostici rivisti in questo ciclo: 1", text)
+        self.assertIn("2 pronostico già emesso", text)
+        self.assertNotIn("revised", text)
+        self.assertIn("Brier prima stima 0.610, dopo revisione 0.580; pick cambiati 1, corretti 1 → 2.", text)
+
     def test_empty_state(self):
         text = page.render({}, {}, {}, NOW)
         self.assertIn("Nessuna partita pronosticata è ancora stata valutata", text)

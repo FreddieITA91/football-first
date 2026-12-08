@@ -21,10 +21,11 @@ COMPETITION = {"PL": "Premier League", "PD": "LaLiga", "SA": "Serie A", "BL1": "
                "WC": "Mondiali", "EC": "Europei"}
 SKIP_LABEL = {"not_eligible": "già iniziate, finite o non programmate",
               "insufficient_verified_history": "storico verificato insufficiente e nessuna quota",
-              "deferred_prematch_window": "più di 12 ore al calcio d'inizio (pronostico rinviato)",
+              "deferred_prematch_window": "più di 36 ore al calcio d'inizio (pronostico rinviato)",
               "already_issued": "pronostico già emesso", "stale_fixture": "calendario non aggiornato",
               "reported_finished": "risultato già riportato", "fixture_conflict": "fonti in disaccordo",
-              "market_only_forecast": "emesse solo dalla quota"}
+              "market_only_forecast": "emesse solo dalla quota",
+              "revision_unavailable": "revisione non possibile (resta la prima stima)"}
 SHOWN_GOALS = ("goals_over_1.5", "goals_over_3.5", "multigol_1-3", "multigol_2-4",
                "home_over_0.5", "home_over_1.5", "away_over_0.5", "away_over_1.5")
 SHOWN_CORNERS = ("corners_over_8.5", "corners_over_9.5", "corners_over_10.5",
@@ -118,6 +119,12 @@ def forecast_section(p, names):
     if extra:
         lines += ["", "| Mercato | Probabilità | Quota equa |", "|---|---|---|"]
         lines += [f"| {name} | {pct(v)} | {fair(v)} |" for name, v in extra]
+    e = p.get("early")
+    if e:
+        a = e["profiles"][e["applied"]]
+        lines += ["", f"_Rivisto il {local(p['issued']):%d/%m %H:%M} con dati più aggiornati. Prima stima "
+                      f"({local(e['issued']):%d/%m %H:%M}): 1 {pct(a['home'])} · X {pct(a['draw'])} · "
+                      f"2 {pct(a['away'])}, pick {OUTCOME_LABEL.get(e['pick'], '?')}._"]
     m = p.get("markets") or {}
     notes = []
     for kind, word in (("corners", "angoli"), ("cards", "cartellini")):
@@ -150,16 +157,18 @@ def render(report, forecasts, names, now):
             a = p["profiles"][p["applied"]]
             out.append(f"| {local(p['kickoff']):%d/%m %H:%M} | {p['competition']} | {match_name(p, names)} | "
                        f"{pct(a['home'])} | {pct(a['draw'])} | {pct(a['away'])} | "
-                       f"**{OUTCOME_LABEL.get(p.get('pick'), '?')}** | {pct(a.get('total_ge_3'))} | {pct(a.get('both_score'))} |")
+                       f"**{OUTCOME_LABEL.get(p.get('pick'), '?')}**{' ↻' if p.get('early') else ''} | {pct(a.get('total_ge_3'))} | {pct(a.get('both_score'))} |")
         out += ["", "## Dettaglio per partita", ""]
         for p in upcoming:
             out += forecast_section(p, names)
     else:
-        out += ["Nessun pronostico aperto. Il sistema emette un pronostico solo nelle 12 ore prima del "
-                "calcio d'inizio, nel giorno della partita.", ""]
-    skips = report.get("skips") or {}
+        out += ["Nessun pronostico aperto. Il sistema emette un pronostico per le partite di oggi e di domani, "
+                "al primo ciclo nelle 36 ore prima del calcio d'inizio, e lo rivede una volta nelle ultime 12 ore.", ""]
+    skips = {k: n for k, n in (report.get("skips") or {}).items() if k != "revised"}
+    if (report.get("skips") or {}).get("revised"):
+        out += [f"Pronostici rivisti in questo ciclo: {report['skips']['revised']} (↻ in tabella).", ""]
     if skips:
-        out += ["Partite di oggi non pronosticate: " +
+        out += ["Partite di oggi e domani non pronosticate: " +
                 "; ".join(f"{n} {SKIP_LABEL.get(k, k)}" for k, n in sorted(skips.items())) + ".", ""]
     out += ["## Ultimi risultati (7 giorni)", ""]
     settled = [r for day in sorted(report.get("recent_days", {}), reverse=True)
@@ -182,6 +191,11 @@ def render(report, forecasts, names, now):
         brier = sum(r["losses"][r["applied"]]["brier"] for r in graded) / len(graded)
         out.append(f"- Ultimi 7 giorni: {hits}/{len(graded)} pick corretti, Brier 1X2 medio {brier:.3f} "
                    "(0.667 = tirare a caso, più basso è meglio).")
+    rev = report.get("revisions") or {}
+    if rev.get("settled"):
+        out.append(f"- Revisioni valutate: {rev['settled']}. Brier prima stima {rev['early_brier']:.3f}, "
+                   f"dopo revisione {rev['revised_brier']:.3f}; pick cambiati {rev['pick_changed']}, "
+                   f"corretti {rev['early_hits']} → {rev['revised_hits']}.")
     families = (report.get("secondary_markets") or {}).get("by_family") or {}
     for name, row in sorted(families.items()):
         out.append(f"- Mercati {name}: Brier medio {row['brier']:.4f} su {row['sample']} previsioni.")
