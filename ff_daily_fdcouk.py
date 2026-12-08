@@ -20,6 +20,9 @@ LIMIT = 2_000_000
 STATE = "fdcouk-state.json"
 RAW = "raw-fdcouk"
 REFRESH = timedelta(hours=3)
+# The site republishes the file before each round. Unchanged bytes seen for longer
+# than this are an abandoned file, not a current quote (re-fetching is not re-observing).
+MAX_UNCHANGED = timedelta(days=4)
 LONDON, ROME = ZoneInfo("Europe/London"), ZoneInfo("Europe/Rome")
 # Individual books only: Max/Avg columns are aggregates, not independent quotes.
 BOOKS = ("B365", "BFD", "BV", "BW", "PP", "SKB", "BFE")
@@ -64,6 +67,8 @@ def decode(raw, comps, aliases, fixtures, observed):
     rows, claimed, clash = [], {}, set()
     for line in csv.DictReader(io.StringIO(text)):
         try:
+            if None in line or None in line.values():
+                continue  # Field count differs from the header: columns may be shifted.
             code = division.get(line["Div"])
             if code is None:
                 continue
@@ -120,7 +125,8 @@ def collect(folder, config, fixtures, clock, fetch=None):
         raise ValueError("Clock rollback in football-data.co.uk state")
     if last and now - stamp(last) < REFRESH:
         return [], {"status": "ok", "quotes": 0, "fetched": False}
-    state = {"fetched_at": now.isoformat()}
+    previous = {k: state[k] for k in ("digest", "first_seen") if k in state}
+    state = {"fetched_at": now.isoformat(), **previous}
     write(folder, path.name, j(state).encode())  # Record before the call: at most one try per window.
     raw_dir = folder / RAW
     raw_dir.mkdir(mode=0o700, exist_ok=True)
@@ -131,6 +137,12 @@ def collect(folder, config, fixtures, clock, fetch=None):
         if len(raw) > LIMIT:
             raise ValueError("Odds file too large")
         rows, digest = decode(raw, comps, aliases, eligible, observed)
+        if previous.get("digest") != digest:
+            state.update(digest=digest, first_seen=observed.isoformat())
+            write(folder, path.name, j(state).encode())
+        unchanged = observed - stamp(state["first_seen"])
+        if unchanged > MAX_UNCHANGED:
+            rows = []
         target = raw_dir / (digest + ".csv")
         if target.exists() or target.is_symlink():
             file_mode(target)
@@ -145,5 +157,6 @@ def collect(folder, config, fixtures, clock, fetch=None):
             write(folder, path.name, j(state).encode())
         return [], {"status": "http_error", "code": exc.code}
     matched = len({r["match_id"] for r in rows})
-    return rows, {"status": "ok", "fetched": True, "quotes": len(rows), "matched_fixtures": matched,
-                  "eligible_fixtures": len(eligible)}
+    return rows, {"status": "stale_file" if unchanged > MAX_UNCHANGED else "ok", "fetched": True,
+                  "quotes": len(rows), "matched_fixtures": matched, "eligible_fixtures": len(eligible),
+                  "file_unchanged_hours": round(unchanged.total_seconds() / 3600, 1)}

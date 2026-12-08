@@ -100,6 +100,8 @@ def validate(config):
             raise ValueError("Missing reviewed aliases")
         for value in aliases[code].values():
             identifier(value)
+        if len(set(aliases[code].values())) != len(aliases[code]):
+            raise ValueError("Two names map to one team")
     return budget, league_map, aliases, region
 
 

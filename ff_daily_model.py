@@ -9,10 +9,12 @@ import ff_strength
 
 OUTCOMES = ("home", "draw", "away")
 PROFILES = ("base", "xg", "market", "combined", "strength", "blend")
-# Fixed before evaluation on Sep-Oct 2026 replays of six leagues (decay per day,
-# prior weight in matches, Dixon-Coles rho). Not refitted on later outcomes.
-STRENGTH = {"decay": 0.03, "prior": 2.0, "rho": -0.1}
+# Tuned on the full 2025-26 season of six leagues (2058 matches; decay per day,
+# prior weight in matches, Dixon-Coles rho), then tested once on 2026-27:
+# strength Brier 0.609 -> 0.604 on 432 matches. Not refitted on later outcomes.
+STRENGTH = {"decay": 0.01, "prior": 4.0, "rho": -0.05}
 KEYS = OUTCOMES + ("total_ge_3", "both_score")
+MARGIN = (-0.02, 0.25)  # Accepted bookmaker overround; exchanges sit near zero.
 COMPETITIONS = ("PL", "PD", "SA", "BL1", "FL1", "CL", "EL", "ECL", "DED", "PPL", "ELC", "WC", "EC")
 
 
@@ -84,6 +86,8 @@ def market(rows, fixture, now, stamp):
         if not isinstance(prices, list) or len(prices) != 3 or not all(bounded_number(p, 1.01, 1000) for p in prices):
             continue
         implied = [1 / x for x in prices]
+        if not MARGIN[0] <= sum(implied) - 1 <= MARGIN[1]:
+            continue  # Typical 1X2 overround is 2-12%; outside this the quote is broken.
         scaled = tuple(x / sum(implied) for x in implied)
         entries = quotes[(r["provider"], r["bookmaker"])]
         if at in entries and entries[at] != scaled:
@@ -121,10 +125,36 @@ def market(rows, fixture, now, stamp):
     return provider, current, movement, count
 
 
+def league_rates(rows, fixture, now, stamp):
+    """Season-to-date over-2.5 and both-score rates, add-one smoothed (0.5 with no history)."""
+    seen = [r["score"] for r in rows if r["competition"] == fixture["competition"]
+            and r["season"] == fixture["season"] and stamp(r["final_at"]) < now
+            and stamp(r["observed_at"]) <= now and r["match_id"] != fixture["match_id"]]
+    n = len(seen)
+    return ((sum(a + b >= 3 for a, b in seen) + 1) / (n + 2),
+            (sum(a > 0 and b > 0 for a, b in seen) + 1) / (n + 2))
+
+
+def market_only(fixture, history, prices, now, stamp):
+    """Too little venue history for any model, but a priced market: forecast from the price.
+
+    Season replays: 358 of 790 matches (2026-27) lacked history; on them the
+    de-margined market scored Brier 0.575 (uniform 0.667). Totals use league rates.
+    """
+    provider, normalized, movement, books = prices
+    over, both = league_rates(history, fixture, now, stamp)
+    return {"profiles": {"market_only": {**{k: normalized[i] for i, k in enumerate(OUTCOMES)},
+                                         "total_ge_3": over, "both_score": both}},
+            "venue_counts": None, "team_profile": None, "xg": None,
+            "market": {"provider": provider, "books": books, "fair_1x2": normalized, "movement": movement},
+            "diagnostics": {}, "tactical_context": {}, "news_context": [], "news_changes_probability": False}
+
+
 def forecast(fixture, history, odds, signals, now, stamp):
     score_fit = fit(history, fixture, now, "score", stamp)
     if score_fit is None:
-        return None
+        prices = market(odds, fixture, now, stamp)
+        return market_only(fixture, history, prices, now, stamp) if prices else None
     goals, counts, _ = score_fit
     forms = {"base": probabilities(*goals)}
     xg = fit(history, fixture, now, "xg", stamp)

@@ -174,6 +174,63 @@ football-data.co.uk season files:
 The store keys market evidence by payload and bookmaker. Earlier, all quotes
 from one payload collapsed into one row, so no feed could form a consensus.
 
+## Calibration, coverage and fault injection (2026-12-08)
+
+### Calibration (strict time split)
+
+Every choice was tuned on 2025-26 only (2058 matches, six leagues) and tested
+once on 2026-27 (790 matches). Base (frozen FF-P0) was not tuned.
+
+| Choice | 2026-27 result | Decision |
+|---|---|---|
+| Strength decay 0.01, prior 4, rho -0.05 | Brier 0.609 -> 0.604 | applied |
+| Blend weight | no gain beyond strength | unchanged (0.5) |
+| Market share in `combined` | 0.5818 vs pure market 0.5815 | unchanged (0.8) |
+| Temperature / draw factor | no gain; draws predicted 23.7%, observed 23.4% | not applied |
+| Value-rating selection | negative on train at every threshold; also negative on test | not used |
+
+### Market-only forecasts
+
+- When venue history is too short for any model but the market is priced, the
+  engine issues a forecast with the single profile `market_only`.
+  - Totals use season-to-date league rates (add-one smoothed).
+  - It is counted as `market_only_forecast` in the report skips.
+- In the end-to-end replay with odds (788 fixtures), coverage went from 430 to
+  788 forecasts.
+- Applied Brier: 0.587 overall, 0.575 on the market-only part.
+- The challenger rule promoted `market` on 26 October.
+
+### Fault-injection campaign
+
+An independent tester wrote 104 black-box scenarios, now kept in
+`fault_tests/`.
+
+Fixes:
+
+- `fixtures.csv` rows whose field count differs from the header are dropped.
+  Shifted columns produced wrong prices.
+- A corrupt `shadow.sqlite3` stops the autonomous cycle before any request.
+- A corrupt `fd-results.json` resets result bookkeeping instead of dropping the
+  calendar.
+- Results repair failures no longer discard the calendar.
+- Football-Data.org: 403 and a single 5xx affect only that competition. Two 5xx
+  in a row, 401 or 429 trigger the global backoff.
+- Retry-After is capped at 24 hours.
+- A match or result listed twice in one payload is dropped entirely, not
+  first-copy-wins.
+- The Odds API aliases may not map two names to one team, as for the CSV feed.
+- Market quotes with overround outside [-2%, 25%] are ignored.
+
+Documented design choices:
+
+- A re-fetched, unchanged `fixtures.csv` is a confirmation that the published
+  price list is still live, so rows carry the fetch time.
+  - Bytes unchanged for more than four days are treated as an abandoned file:
+    status `stale_file`, no quotes.
+- Match identity relies on one calendar provider assigning canonical IDs. The
+  same match under two IDs is a configuration error and is not detected; a test
+  pins this.
+
 ## Owner relaxation: single-origin results (private shadow only)
 
 By default history and scoring both need two independent result origins whose
