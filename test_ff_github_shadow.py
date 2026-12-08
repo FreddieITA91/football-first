@@ -125,3 +125,16 @@ class HostedShadow(unittest.TestCase):
         with patch.object(host,"hosted",side_effect=RuntimeError("secret fixture detail")), redirect_stdout(log):
             self.assertEqual(host.main([]),1)
         self.assertNotIn("secret fixture detail",log.getvalue())
+
+
+class RawArchiveNames(unittest.TestCase):
+    def test_csv_evidence_only_in_its_own_directory(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            (root/"raw-fdcouk").mkdir()
+            (root/"raw-fdcouk"/("a"*64+".csv")).write_text("Div\n")
+            self.assertEqual(list(host.archive_files(root)),[Path("raw-fdcouk","a"*64+".csv")])
+            (root/"raw-odds").mkdir()
+            (root/"raw-odds"/("b"*64+".csv")).write_text("Div\n")
+            with self.assertRaises(ValueError):
+                list(host.runtime_files(root))
