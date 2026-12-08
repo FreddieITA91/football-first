@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import stat
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -115,6 +116,23 @@ def decode(raw, name, sources, now):
     return clean, rejected, g
 
 
+def check_store(folder):
+    path = folder/"shadow.sqlite3"
+    if not (path.exists() or path.is_symlink()):
+        return
+    ff_daily.file_mode(path)
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=1)
+        try:
+            verdict = db.execute("PRAGMA quick_check").fetchone()
+        finally:
+            db.close()
+    except sqlite3.Error as exc:
+        raise ValueError("Shadow store unreadable") from exc
+    if verdict != ("ok",):
+        raise ValueError("Shadow store failed integrity check")
+
+
 def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_private_hosted=False):
     if os.environ.get("GITHUB_ACTIONS")=="true" and not verified_private_hosted:
         raise ValueError("Autonomous live cycle is disabled on hosted CI without verified private archive")
@@ -132,6 +150,7 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
         if (type(configured_targets) is not list or not 1<=len(configured_targets)<=200
                 or len({ff_daily.identifier(c) for c in configured_targets})!=len(configured_targets)):
             raise ValueError("Invalid competition coverage targets")
+        check_store(folder)  # Before any request: a broken store would waste quota every cycle.
         raw_dir = folder/"raw-normalized"
         raw_dir.mkdir(mode=0o700, exist_ok=True)
         ff_daily.root_dir(raw_dir)

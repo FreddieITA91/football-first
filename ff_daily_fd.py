@@ -57,7 +57,7 @@ def decode(raw, code, day, at, zone):
     digest = hashlib.sha256(raw).hexdigest()
     proof = dict(provider=PROVIDER, observed_at=at.isoformat(), payload_hash=digest)
     status, calendar = "COMPLETE", []
-    touched = set()
+    touched, repeated = set(), set()
     for r in rows:
         try:
             if r["competition"]["code"]!=code:
@@ -84,6 +84,10 @@ def decode(raw, code, day, at, zone):
                              "source_ref":f"{HOST}/matches/{mid}"})
         except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
             status="PARTIAL"
+            if isinstance(r,dict) and r.get("id") in touched:
+                repeated.add(f"fd-{r['id']}")
+    # A match listed twice is ambiguous: drop every copy, not just the later one.
+    calendar=[f for f in calendar if f["match_id"] not in repeated]
     if payload.get("resultSet",{}).get("count") != len(rows):
         status="PARTIAL"
     return calendar,{**proof,"competition":code,"day":day.isoformat(),"status":status,
@@ -113,7 +117,7 @@ def decode_results(raw, code, at):
     if type(rows) is not list:
         raise ValueError("Malformed match list")
     proof = dict(provider=PROVIDER, observed_at=at.isoformat(), payload_hash=hashlib.sha256(raw).hexdigest())
-    out, seen = [], set()
+    out, seen, twice = [], set(), set()
     for r in rows:
         try:
             if r["status"] != "FINISHED" or r["competition"]["code"] != code:
@@ -121,8 +125,10 @@ def decode_results(raw, code, at):
             kickoff = stamp(r["utcDate"])
             final = min(kickoff+ESTIMATED_DURATION, at)
             mid, h, a = r["id"], r["homeTeam"]["id"], r["awayTeam"]["id"]
-            if (final <= kickoff or not all(type(v) is int and v > 0 for v in (mid, h, a))
-                    or h == a or mid in seen):
+            if mid in seen:
+                twice.add(f"fd-{mid}")
+                continue
+            if final <= kickoff or not all(type(v) is int and v > 0 for v in (mid, h, a)) or h == a:
                 continue
             seen.add(mid)
             year = datetime.strptime(r["season"]["startDate"], "%Y-%m-%d").year
@@ -133,7 +139,8 @@ def decode_results(raw, code, at):
                         "timing":"scheduled_estimate", "source_ref":f"{HOST}/matches/{mid}"})
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             continue
-    return out
+    # A result listed twice in one payload may disagree: keep neither copy.
+    return [r for r in out if r["match_id"] not in twice]
 
 
 def keep(store, raw):
@@ -150,12 +157,16 @@ def keep(store, raw):
     return digest
 
 
+MAX_BACKOFF = 24 * 3600  # A hostile or broken Retry-After never silences a feed for longer.
+
+
 def retry_deadline(error, now):
     value=(error.headers or {}).get("Retry-After","")
     if value.isascii() and value.isdigit() and len(value)<=9:
-        return now+timedelta(seconds=max(900,int(value)))
+        return now+timedelta(seconds=min(MAX_BACKOFF,max(900,int(value))))
     try:
-        return max(now+timedelta(minutes=15),parsedate_to_datetime(value).astimezone(timezone.utc))
+        return min(now+timedelta(seconds=MAX_BACKOFF),
+                   max(now+timedelta(minutes=15),parsedate_to_datetime(value).astimezone(timezone.utc)))
     except (ValueError,TypeError,OverflowError):
         return now+timedelta(minutes=15)
 
@@ -167,10 +178,16 @@ def repair_results(folder, store, comps, token, clock, fetch, sleep, results):
     ones cover the last few days to repair missed cycles with small payloads.
     """
     path = folder/RESULT_STATE
-    state = read(path, 100000) if path.exists() or path.is_symlink() else {}
-    done = state.get("repaired", {})
-    if not isinstance(done, dict):
-        raise ValueError("Invalid result repair state")
+    try:
+        state = read(path, 100000) if path.exists() or path.is_symlink() else {}
+        done = state.get("repaired", {})
+        if not isinstance(done, dict) or not all(isinstance(v, str) for v in done.values()):
+            raise ValueError("Invalid result repair state")
+        for v in done.values():
+            stamp(v)
+    except (OSError, ValueError, TypeError, AttributeError):
+        # Corrupt bookkeeping only costs a full-season reload, never the calendar.
+        done = {}
     for code in comps:
         now = clock().astimezone(timezone.utc)
         last = done.get(code)
@@ -241,6 +258,7 @@ def collect(folder, enabled, token, clock=lambda:datetime.now(timezone.utc), fet
     if wait_until and now<wait_until:
         unavailable=list(comps)
     else:
+        failures=0
         for i,code in enumerate(comps):
             if i:
                 sleep(6.5)
@@ -253,9 +271,13 @@ def collect(folder, enabled, token, clock=lambda:datetime.now(timezone.utc), fet
                 covers.append(coverage)
                 if with_results:
                     results.extend(decode_results(raw,code,observed))
+                failures=0
             except HTTPError as exc:
                 unavailable.append(code)
-                if exc.code in (401,403,429) or 500<=exc.code<=599:
+                # 401/429 are account-wide. 403 (competition outside the plan) and a
+                # single 5xx are per competition; two 5xx in a row mean the service is down.
+                failures=failures+1 if 500<=exc.code<=599 else 0
+                if exc.code in (401,429) or failures>=2:
                     unavailable.extend(comps[i+1:])
                     limited=True
                     deadline=retry_deadline(exc,clock().astimezone(timezone.utc))
@@ -264,7 +286,10 @@ def collect(folder, enabled, token, clock=lambda:datetime.now(timezone.utc), fet
             except (OSError,ValueError,AttributeError,TypeError,KeyError):
                 unavailable.append(code)
         if with_results and not limited:
-            repair_results(folder,store,[c for c in comps if c not in unavailable],token,clock,fetch,sleep,results)
+            try:
+                repair_results(folder,store,[c for c in comps if c not in unavailable],token,clock,fetch,sleep,results)
+            except (OSError,ValueError,AttributeError,TypeError,KeyError):
+                pass  # Results repair is best effort; the calendar already collected is kept.
     merged={key:ext.get(key,[]) for key in ("market","news","tactical","player")}
     merged["result"]=ext.get("result",[])+results
     merged.update(generated_at=clock().astimezone(timezone.utc).isoformat(),

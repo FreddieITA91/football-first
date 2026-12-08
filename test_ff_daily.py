@@ -62,7 +62,7 @@ class Daily(unittest.TestCase):
             tactical.append({**row,**evidence("stats",row["match_id"],T-timedelta(hours=1)),
                              "final_at":past[-1]["final_at"],"metrics":{"xg":[1.7,.8],"corners":[4,2]}})
         q=[{**evidence("book",f"future-{book}-{h}",T-timedelta(hours=h)), **f,
-            "bookmaker":book,"market":"1X2_FT","decimal":[2+h/4,3.8,4.2]} for h in (1,3) for book in ("a","b")]
+            "bookmaker":book,"market":"1X2_FT","decimal":[2+h/10,3.4,3.6]} for h in (1,3) for book in ("a","b")]
         n={**evidence("club","absence",T-timedelta(hours=2)),"match_id":"future","team":"h",
            "kind":"injury","summary":"Synthetic confirmed absence","player":"player-x"}
         coverage=[{**evidence("fixtures","coverage",T),"competition":"BL1","day":"2026-12-03","status":"COMPLETE"}]

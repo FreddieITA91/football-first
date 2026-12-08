@@ -14,6 +14,7 @@ PROFILES = ("base", "xg", "market", "combined", "strength", "blend")
 # strength Brier 0.609 -> 0.604 on 432 matches. Not refitted on later outcomes.
 STRENGTH = {"decay": 0.01, "prior": 4.0, "rho": -0.05}
 KEYS = OUTCOMES + ("total_ge_3", "both_score")
+MARGIN = (-0.02, 0.25)  # Accepted bookmaker overround; exchanges sit near zero.
 COMPETITIONS = ("PL", "PD", "SA", "BL1", "FL1", "CL", "EL", "ECL", "DED", "PPL", "ELC", "WC", "EC")
 
 
@@ -85,6 +86,8 @@ def market(rows, fixture, now, stamp):
         if not isinstance(prices, list) or len(prices) != 3 or not all(bounded_number(p, 1.01, 1000) for p in prices):
             continue
         implied = [1 / x for x in prices]
+        if not MARGIN[0] <= sum(implied) - 1 <= MARGIN[1]:
+            continue  # Typical 1X2 overround is 2-12%; outside this the quote is broken.
         scaled = tuple(x / sum(implied) for x in implied)
         entries = quotes[(r["provider"], r["bookmaker"])]
         if at in entries and entries[at] != scaled:
