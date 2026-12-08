@@ -232,6 +232,51 @@ class Daily(unittest.TestCase):
         report=run(self.root,T)
         self.assertEqual((report["calendar_count"],report["predictions_added"]),(0,0))
 
+    def test_early_forecast_is_revised_once_and_both_are_scored(self):
+        kickoff=T+timedelta(hours=30)  # Tomorrow in Rome.
+        f, rows=self.inputs()
+        f={**f,"kickoff":dt(kickoff)}
+        rows["fixture"]=[{**r,"kickoff":dt(kickoff)} for r in rows["fixture"]]
+        rows["market"]=[{**q,"kickoff":dt(kickoff)} for q in rows["market"]]
+        self.write("snapshot.json",rows)
+        a=run(self.root,T)
+        self.assertEqual(a["predictions_added"],1)
+        db=sqlite3.connect(self.root/"shadow.sqlite3")
+        first=json.loads(db.execute("SELECT body FROM forecasts").fetchone()[0])
+        db.close()
+        self.assertNotIn("early",first)
+        # Eight hours later the forecast is still more than 12 h away: no revision yet.
+        mid=T+timedelta(hours=8)
+        self.write("snapshot.json",{**rows,"generated_at":dt(mid),
+                                    "fixture":[{**rows["fixture"][0],**evidence("fixtures","future",mid)}]})
+        self.assertEqual(run(self.root,mid)["skips"],{"already_issued":1})
+        later=T+timedelta(hours=20)
+        quotes=[{**evidence("book",f"late-{b}",later-timedelta(minutes=30)),**f,"bookmaker":b,
+                 "market":"1X2_FT","decimal":[1.6,4.0,5.5]} for b in ("a","b")]
+        self.write("snapshot.json",{**rows,"generated_at":dt(later),"market":quotes,
+                                    "fixture":[{**rows["fixture"][0],**evidence("fixtures","future",later)}]})
+        b=run(self.root,later)
+        self.assertEqual((b["predictions_added"],b["skips"]),(0,{"revised":1}))
+        db=sqlite3.connect(self.root/"shadow.sqlite3")
+        issued, body=db.execute("SELECT issued,body FROM forecasts").fetchone()
+        db.close()
+        revised=json.loads(body)
+        self.assertEqual(issued,dt(later))
+        self.assertEqual(revised["early"]["issued"],first["issued"])
+        self.assertEqual(revised["early"]["profiles"],first["profiles"])
+        self.assertNotEqual(revised["profiles"]["market"],first["profiles"]["market"])
+        self.assertEqual(run(self.root,later+timedelta(minutes=5))["skips"],{"already_issued":1})
+        page=(self.root/"PRONOSTICI.md").read_text(encoding="utf-8")
+        self.assertIn("Rivisto il",page)
+        end=kickoff+timedelta(hours=3)
+        self.write("snapshot.json",{"generated_at":dt(end),
+                                    "result":[result(f,"alpha",end,[0,1]),result(f,"beta",end,[0,1])]})
+        c=run(self.root,end)
+        settled=c["settled_today"][0]
+        self.assertEqual(settled["early"]["pick"],first["pick"])
+        self.assertEqual(c["revisions"]["settled"],1)
+        self.assertAlmostEqual(c["revisions"]["revised_brier"],settled["losses"][settled["applied"]]["brier"])
+
     def test_over_under_quotes_stored_per_market_and_used_for_totals(self):
         f, rows=self.inputs()
         ou=[{**evidence("book",f"ou-{b}",T-timedelta(minutes=30)),**f,"bookmaker":b,"market":"OU25_FT",
