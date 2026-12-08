@@ -187,6 +187,12 @@ def season_code(now):
     return f"{year % 100:02d}{(year + 1) % 100:02d}"
 
 
+def season_days(now):
+    """Days since 1 July of the running season: the span one season file covers."""
+    year = now.year if now.month >= 7 else now.year - 1
+    return (now - datetime(year, 7, 1, tzinfo=timezone.utc)).days + 1
+
+
 def pair(line, home, away, kind=float):
     values = [kind(line[home]), kind(line[away])]
     return values
@@ -238,6 +244,13 @@ def decode_results(raw, code, aliases, known, observed, url):
                     continue
                 if all(bounded_number(v, 0, limit) for v in values):
                     metrics[name] = values
+            try:
+                # Cards shown per side: a yellow and a red each count one.
+                cards = [a + b for a, b in zip(pair(line, "HY", "AY", int), pair(line, "HR", "AR", int))]
+                if all(0 <= v <= 30 for v in cards):
+                    metrics["cards"] = cards
+            except (KeyError, TypeError, ValueError):
+                pass
             found[mid] = (result, {**base, "metrics": metrics} if metrics else None)
         except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
             continue

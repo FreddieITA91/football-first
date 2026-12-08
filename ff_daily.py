@@ -12,6 +12,7 @@ import stat
 import tempfile
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
+import ff_daily_markets
 from ff_daily_model import COMPETITIONS, OUTCOMES, PROFILES, bounded_number, forecast
 from ff_data import timestamp
 
@@ -145,7 +146,7 @@ def normalize(row, kind, sources, now):
                 or len(prices) != size or not all(bounded_number(p, 1.01, 1000) for p in prices)):
             raise ValueError("Malformed or late odds")
     if kind == "tactical":
-        fields = {"xg", "shots", "shots_on_target", "corners", "possession_pct", "pressures"}
+        fields = {"xg", "shots", "shots_on_target", "corners", "cards", "possession_pct", "pressures"}
         metrics = row["metrics"]
         if not kickoff < stamp(row["final_at"]) <= at or type(metrics) is not dict or not metrics or not set(metrics) <= fields:
             raise ValueError("Invalid tactical observation")
@@ -282,6 +283,35 @@ def known_results(db, sources, now, history_min=2):
     return results, conflicts
 
 
+def market_losses(extra, score, tactical):
+    """Squared error per secondary market; corners and cards only once counted."""
+    if not extra:
+        return {}
+    counts = {}
+    for field in ("corners", "cards"):
+        values = [m["metrics"][field] for m in tactical if field in m["metrics"]]
+        counts[field] = values[0] if len({tuple(v) for v in values}) == 1 else None
+    hit = ff_daily_markets.truth(score, counts["corners"], counts["cards"])
+    probs = dict(extra["goals"])
+    for field in ("corners", "cards"):
+        if extra.get(field):
+            probs.update(extra[field]["probabilities"])
+    return {k: (probs[k]-v)**2 for k, v in hit.items() if k in probs}
+
+
+def market_summary(graded):
+    """Mean Brier per secondary market and per family over settled forecasts."""
+    acc = defaultdict(list)
+    for r in graded:
+        for k, v in r.get("market_losses", {}).items():
+            acc[k].append(v)
+    family = defaultdict(list)
+    for k, v in acc.items():
+        family["corners" if "corners" in k else "cards" if "cards" in k else "goals"].extend(v)
+    return {"by_market": {k: {"brier": sum(v)/len(v), "sample": len(v)} for k, v in sorted(acc.items())},
+            "by_family": {k: {"brier": sum(v)/len(v), "sample": len(v)} for k, v in sorted(family.items())}}
+
+
 def evaluate(db, results, conflicts, active, since, now, zone):
     pending, eligible, settled = Counter(), [], []
     for (body,) in db.execute("SELECT body FROM forecasts ORDER BY kickoff,id"):
@@ -306,7 +336,8 @@ def evaluate(db, results, conflicts, active, since, now, zone):
                             "logloss":-math.log(max(prob[observed],1e-12)),
                             **{k:(prob[k]-v)**2 for k,v in truth.items()}}
         settled.append({"match_id":key,"kickoff":p["kickoff"],"score":[s,t],"outcome":observed,
-                        "applied":p["applied"],"pick":p["pick"],"losses":losses})
+                        "applied":p["applied"],"pick":p["pick"],"losses":losses,
+                        "market_losses":market_losses(p.get("markets"),(s,t),actual.get("tactical",[]))})
         if stamp(p["issued"]) >= since:
             eligible.append((stamp(p["kickoff"]).astimezone(zone).date(), losses))
     checks = {}
@@ -443,14 +474,15 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
         return {name:{**{k:sum(r[k] for r in losses)/len(losses) for k in losses[0]},
                       "sample":len(losses)} for name, losses in sorted(batches.items())}
     settled_today=grouped.get(day,[])
-    recent_days={d:{"metrics":metrics(graded),"settled":graded} for d,graded in sorted(grouped.items())}
+    recent_days={d:{"metrics":metrics(graded),"markets":market_summary(graded),"settled":graded}
+                 for d,graded in sorted(grouped.items())}
 
     return {"scope":"private_shadow","day":day,"generated_at":now.isoformat(),"scientific_enrollment":False,
             "calendar_count":len(candidates),"predictions_added":added,"predictions_today":today,
             "fully_scanned":sorted(fully_scanned),"missing_or_partial_competitions":sorted(set(competitions)-fully_scanned),
             "rejected_input_rows":rejected,"skips":dict(decisions),"settled_recent":settled[-100:],
             "settled_today":settled_today,"daily_metrics":metrics(settled_today),"recent_days":recent_days,
-            "scored_history":len(settled),"unsettled":pending,"quarantined_result_ids":sorted(conflicts),
+            "scored_history":len(settled),"secondary_markets":market_summary(settled),"unsettled":pending,"quarantined_result_ids":sorted(conflicts),
             "active_profile":chosen,"previous_profile":active,"rule_checks":rules,
             "result_min_origins":origins,"history_results":len(results),
             "single_origin_history":sum(1 for r in results.values() if r["independent_origins"]<2)}

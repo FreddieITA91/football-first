@@ -1,0 +1,199 @@
+"""Secondary markets for the private shadow: goal lines, multigol, team goals,
+both-teams-to-score, corners and cards. Never modifies frozen FF-P0.
+
+Goal markets are read off one full score matrix, so every line is consistent
+with the 1X2 and over 2.5 already forecast. Corners and cards use their own
+count model (negative binomial per side) on venue history of the two clubs,
+shrunk towards the league's season-to-date averages.
+
+No free source prices these markets, so they carry no bookmaker comparison.
+"""
+import math
+
+GOAL_LINES = (0.5, 1.5, 2.5, 3.5, 4.5)
+MULTIGOL = ((1, 2), (1, 3), (1, 4), (1, 5), (2, 3), (2, 4), (2, 5), (2, 6),
+            (3, 4), (3, 5), (3, 6), (4, 6))
+TEAM_LINES = (0.5, 1.5, 2.5)
+TEAM_MULTIGOL = ((1, 2), (1, 3), (2, 3))
+CORNER_LINES = (7.5, 8.5, 9.5, 10.5, 11.5)
+TEAM_CORNER_LINES = (3.5, 4.5, 5.5)
+CARD_LINES = (2.5, 3.5, 4.5, 5.5)
+TEAM_CARD_LINES = (1.5, 2.5)
+MAX_GOALS = 10
+MAX_COUNT = 40
+# Grid-tuned on 2025-26 (six leagues, 1698 matches with venue history), tested
+# once on 2026-27 (432): corners Brier 0.227 vs league rate 0.233, cards 0.213
+# vs 0.215. Priors are 2025-26 per-side means, used until a league has 20 matches.
+COUNT_MODEL = {
+    "corners": {"weight": 0.4, "size": 12.0, "prior": (5.37, 4.32)},
+    "cards": {"weight": 0.4, "size": 12.0, "prior": (1.83, 2.15)},
+}
+
+
+def poisson(lam, top):
+    p = [math.exp(-lam)]
+    for k in range(1, top + 1):
+        p.append(p[-1] * lam / k)
+    return p
+
+
+def tau(x, y, lh, la, rho):
+    if x == 0 and y == 0:
+        return 1 - lh * la * rho
+    if x == 0 and y == 1:
+        return 1 + lh * rho
+    if x == 1 and y == 0:
+        return 1 + la * rho
+    if x == 1 and y == 1:
+        return 1 - rho
+    return 1.0
+
+
+def score_matrix(lh, la, rho=0.0):
+    """P(home goals = x, away goals = y), Dixon-Coles adjusted, normalised."""
+    if not all(math.isfinite(v) and 0 < v <= 60 for v in (lh, la)):
+        raise ValueError("Invalid goal rates")
+    peak = max(lh, la)
+    top = max(MAX_GOALS, int(peak + 10 * math.sqrt(peak) + 10))  # Grows with extreme rates.
+    ph, pa = poisson(lh, top), poisson(la, top)
+    m = [[max(ph[x] * pa[y] * tau(x, y, lh, la, rho), 0.0) for y in range(top + 1)]
+         for x in range(top + 1)]
+    total = sum(map(sum, m))
+    return [[v / total for v in row] for row in m]
+
+
+def mix(a, b):
+    return [[(x + y) / 2 for x, y in zip(r, s)] for r, s in zip(a, b)]
+
+
+def label(line):
+    return f"{line:.1f}"
+
+
+def goal_markets(m):
+    """Every goal market derived from one score matrix."""
+    n = len(m)
+    total = [0.0] * (2 * n)
+    home, away = [0.0] * n, [0.0] * n
+    out = {"home": 0.0, "draw": 0.0, "away": 0.0, "btts": 0.0}
+    for x in range(n):
+        for y in range(n):
+            p = m[x][y]
+            total[x + y] += p
+            home[x] += p
+            away[y] += p
+            out["home" if x > y else "away" if y > x else "draw"] += p
+            out["btts"] += p * (x > 0 and y > 0)
+    for line in GOAL_LINES:
+        out[f"goals_over_{label(line)}"] = sum(total[int(line) + 1:])
+    for a, b in MULTIGOL:
+        out[f"multigol_{a}-{b}"] = sum(total[a:b + 1])
+    for side, dist in (("home", home), ("away", away)):
+        for line in TEAM_LINES:
+            out[f"{side}_over_{label(line)}"] = sum(dist[int(line) + 1:])
+        for a, b in TEAM_MULTIGOL:
+            out[f"{side}_multigol_{a}-{b}"] = sum(dist[a:b + 1])
+    return out
+
+
+def implied_rates(home, away, over=None, rho=-0.05):
+    """Goal rates whose score matrix reproduces a priced 1X2 (and over 2.5).
+
+    Deterministic coarse-to-fine search on squared error; no randomness."""
+    def loss(lh, la):
+        ph, pa = poisson(lh, MAX_GOALS), poisson(la, MAX_GOALS)
+        h = a = low = norm = 0.0
+        for x, p in enumerate(ph):
+            for y, q in enumerate(pa):
+                v = p * q * (tau(x, y, lh, la, rho) if x < 2 and y < 2 else 1.0)
+                norm += v
+                if x > y:
+                    h += v
+                elif y > x:
+                    a += v
+                if x + y <= 2:
+                    low += v
+        e = (h / norm - home) ** 2 + (a / norm - away) ** 2
+        return e + ((1 - low / norm - over) ** 2 if over is not None else 0.0)
+    best = min(((loss(h / 10, a / 10), h / 10, a / 10) for h in range(2, 41, 2) for a in range(2, 41, 2)))
+    _, lh, la = best
+    step = 0.1
+    while step > 0.0001:
+        moved = True
+        while moved:
+            moved = False
+            for dh, da in ((step, 0), (-step, 0), (0, step), (0, -step),
+                           (step, step), (-step, -step), (step, -step), (-step, step)):
+                h, a = lh + dh, la + da
+                if 0.05 <= h <= 6 and 0.05 <= a <= 6:
+                    v = loss(h, a)
+                    if v < best[0] - 1e-15:
+                        best, lh, la, moved = (v, h, a), h, a, True
+        step /= 2
+    return lh, la
+
+
+def negative_binomial(mean, size, top=MAX_COUNT):
+    """P(N = k) with given mean and size (dispersion); size=inf is Poisson."""
+    if not (math.isfinite(mean) and 0 < mean < 100) or not size > 0:
+        raise ValueError("Invalid count parameters")
+    if math.isinf(size):
+        p = poisson(mean, top)
+    else:
+        q = size / (size + mean)
+        p = [q ** size]
+        for k in range(1, top + 1):
+            p.append(p[-1] * (k - 1 + size) / k * (1 - q))
+    rest = max(1 - sum(p), 0.0)
+    p[-1] += rest
+    return p
+
+
+def expected_counts(venue, league, kind):
+    """Shrunk per-side means: venue = (home_for, away_against, away_for, home_against)."""
+    w = COUNT_MODEL[kind]["weight"]
+    lh, la = league
+    return (w * (venue[0] + venue[1]) / 2 + (1 - w) * lh,
+            w * (venue[2] + venue[3]) / 2 + (1 - w) * la)
+
+
+def count_markets(kind, mh, ma, size=None):
+    size = COUNT_MODEL[kind]["size"] if size is None else size
+    ph, pa = negative_binomial(mh, size), negative_binomial(ma, size)
+    total = [0.0] * (2 * len(ph))
+    for x, p in enumerate(ph):
+        for y, q in enumerate(pa):
+            total[x + y] += p * q
+    lines = CORNER_LINES if kind == "corners" else CARD_LINES
+    team = TEAM_CORNER_LINES if kind == "corners" else TEAM_CARD_LINES
+    out = {f"{kind}_over_{label(t)}": sum(total[int(t) + 1:]) for t in lines}
+    for side, dist in (("home", ph), ("away", pa)):
+        for t in team:
+            out[f"{side}_{kind}_over_{label(t)}"] = sum(dist[int(t) + 1:])
+    return out
+
+
+def truth(score, corners=None, cards=None):
+    """Observed 0/1 outcome of every market that the data can settle."""
+    s, t = score
+    hit = {"btts": int(s > 0 and t > 0)}
+    for line in GOAL_LINES:
+        hit[f"goals_over_{label(line)}"] = int(s + t > line)
+    for a, b in MULTIGOL:
+        hit[f"multigol_{a}-{b}"] = int(a <= s + t <= b)
+    for side, g in (("home", s), ("away", t)):
+        for line in TEAM_LINES:
+            hit[f"{side}_over_{label(line)}"] = int(g > line)
+        for a, b in TEAM_MULTIGOL:
+            hit[f"{side}_multigol_{a}-{b}"] = int(a <= g <= b)
+    for kind, pair, lines, team in (("corners", corners, CORNER_LINES, TEAM_CORNER_LINES),
+                                    ("cards", cards, CARD_LINES, TEAM_CARD_LINES)):
+        if pair is None:
+            continue
+        h, a = pair
+        for t in lines:
+            hit[f"{kind}_over_{label(t)}"] = int(h + a > t)
+        for side, v in (("home", h), ("away", a)):
+            for t in team:
+                hit[f"{side}_{kind}_over_{label(t)}"] = int(v > t)
+    return hit

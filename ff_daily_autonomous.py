@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import fcntl
 import hashlib
 import json
+from collections import defaultdict
 import os
 import re
 import sqlite3
@@ -126,15 +127,23 @@ def recent_results(folder, now, provider, days=14, confirmed_by=None):
     """Results already stored from one provider, for cross-matching a second origin.
 
     Matches already confirmed by `confirmed_by` are left out, so a second origin
-    is not re-sent every day."""
+    is not re-sent every day. A match confirmed before card counts were read
+    (tactical rows without "cards") is read once more to backfill them."""
     path = folder/"shadow.sqlite3"
     if not path.exists():
         return []
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=1)
     try:
         bodies = db.execute("SELECT body FROM evidence WHERE kind='result' AND provider=?", (provider,)).fetchall()
-        done = {i for (i,) in db.execute("SELECT DISTINCT id FROM evidence WHERE kind='result' AND provider=?",
-                                         (confirmed_by,))} if confirmed_by else set()
+        done = set()
+        if confirmed_by:
+            done = {i for (i,) in db.execute("SELECT DISTINCT id FROM evidence WHERE kind='result' AND provider=?",
+                                             (confirmed_by,))}
+            carded = defaultdict(bool)
+            for i, body in db.execute("SELECT id, body FROM evidence WHERE kind='tactical' AND provider=?",
+                                      (confirmed_by,)):
+                carded[i] |= "cards" in json.loads(body).get("metrics", {})
+            done -= {i for i, has in carded.items() if not has}
     finally:
         db.close()
     out, seen = [], set()
@@ -241,7 +250,8 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                 status[fdcouk.PROVIDER]={"status":"not_ready_or_unavailable"}
             if config["fdcouk_odds"].get("results"):
                 try:
-                    known = recent_results(folder, clock(), fd.PROVIDER, confirmed_by=fdcouk.PROVIDER)
+                    known = recent_results(folder, clock(), fd.PROVIDER, days=fdcouk.season_days(clock()),
+                                           confirmed_by=fdcouk.PROVIDER)
                     found, extra, outcome = fdcouk.collect_results(folder, config["fdcouk_odds"], known, clock)
                     rows["result"].extend(found)
                     rows["tactical"].extend(extra)
