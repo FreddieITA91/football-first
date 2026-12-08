@@ -220,6 +220,23 @@ class Daily(unittest.TestCase):
                 if not issued:
                     self.assertEqual(report["skips"]["deferred_prematch_window"],1)
 
+    def test_over_under_quotes_stored_per_market_and_used_for_totals(self):
+        f, rows=self.inputs()
+        ou=[{**evidence("book",f"ou-{b}",T-timedelta(minutes=30)),**f,"bookmaker":b,"market":"OU25_FT",
+             "decimal":[1.7,2.15]} for b in ("a","b")]
+        bad={**ou[0],"decimal":[1.7,2.1,3.0],"payload_hash":sha256(b"bad").hexdigest()}
+        rows["market"]+=ou+[bad]
+        self.write("snapshot.json",rows)
+        r=run(self.root,T)
+        self.assertEqual(r["rejected_input_rows"],{"market":1})
+        p=r["predictions_today"][0]
+        over=(1/1.7)/((1/1.7)+(1/2.15))
+        self.assertAlmostEqual(p["profiles"]["market"]["total_ge_3"],over)
+        self.assertAlmostEqual(p["diagnostics"]["over25_market"],over)
+        self.assertNotEqual(p["profiles"]["base"]["total_ge_3"],over)
+        db=sqlite3.connect(self.root/"shadow.sqlite3")
+        self.assertEqual(db.execute("SELECT count(*) FROM evidence WHERE kind='market'").fetchone()[0],6)
+
     def test_market_only_forecast_without_venue_history(self):
         f, rows=self.inputs()
         rows["result"]=[]

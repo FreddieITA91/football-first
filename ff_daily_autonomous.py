@@ -61,6 +61,12 @@ def reviewed(config, folder, now):
                 or sources[fdcouk.PROVIDER][2]>now):
             raise ValueError("No reviewed market and raw-archive permission")
         fdcouk.validate(csv_market)
+        if type(csv_market.get("results", False)) is not bool or csv_market.get("results") and not {
+                "result", "tactical"} <= sources[fdcouk.PROVIDER][0]:
+            raise ValueError("Season results need reviewed result and tactical use")
+    optional = config.get("optional_feed_roles", [])
+    if type(optional) is not list or not set(optional) <= {"news", "player"}:
+        raise ValueError("Only news and player may be declared optional")
     for endpoint in endpoints:
         name = ff_daily.identifier(endpoint["provider"])
         url = endpoint["url"]
@@ -114,6 +120,31 @@ def decode(raw, name, sources, now):
     if any(row["provider"] != name for kind in KINDS for row in clean[kind]):
         raise ValueError("Feed may not assert another provider identity")
     return clean, rejected, g
+
+
+def recent_results(folder, now, provider, days=14, confirmed_by=None):
+    """Results already stored from one provider, for cross-matching a second origin.
+
+    Matches already confirmed by `confirmed_by` are left out, so a second origin
+    is not re-sent every day."""
+    path = folder/"shadow.sqlite3"
+    if not path.exists():
+        return []
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=1)
+    try:
+        bodies = db.execute("SELECT body FROM evidence WHERE kind='result' AND provider=?", (provider,)).fetchall()
+        done = {i for (i,) in db.execute("SELECT DISTINCT id FROM evidence WHERE kind='result' AND provider=?",
+                                         (confirmed_by,))} if confirmed_by else set()
+    finally:
+        db.close()
+    out, seen = [], set()
+    for (body,) in bodies:
+        r = json.loads(body)
+        k = ff_daily.stamp(r["kickoff"])
+        if now - timedelta(days=days) <= k <= now and r["match_id"] not in seen and r["match_id"] not in done:
+            seen.add(r["match_id"])
+            out.append({key: r[key] for key in ("match_id", "competition", "season", "home", "away", "kickoff")})
+    return out
 
 
 def check_store(folder):
@@ -208,6 +239,17 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                 rows["market"].extend(market)
             except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
                 status[fdcouk.PROVIDER]={"status":"not_ready_or_unavailable"}
+            if config["fdcouk_odds"].get("results"):
+                try:
+                    known = recent_results(folder, clock(), fd.PROVIDER, confirmed_by=fdcouk.PROVIDER)
+                    found, extra, outcome = fdcouk.collect_results(folder, config["fdcouk_odds"], known, clock)
+                    rows["result"].extend(found)
+                    rows["tactical"].extend(extra)
+                    status[fdcouk.PROVIDER] = {**status.get(fdcouk.PROVIDER, {}), "season_results": outcome}
+                    if outcome["status"] not in ("ok", "partial") and status[fdcouk.PROVIDER].get("status") == "ok":
+                        status[fdcouk.PROVIDER]["status"] = "partial"
+                except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):
+                    status.setdefault(fdcouk.PROVIDER, {})["season_results"] = {"status": "not_ready_or_unavailable"}
         now = clock()
         if now < start:
             raise ValueError("Clock rollback during collection")
@@ -220,7 +262,9 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                   "state":"collected","feeds":status,"configured_result_origins":len(result_origins),
                   "reachable_result_origins":len(healthy_origins),
                   "missing_feed_roles":sorted(k for k in ("fixture","result","tactical","player","news","market")
-                                              if not any(k in sources[p][0] for p in configured))}
+                                              if not any(k in sources[p][0] for p in configured)
+                                              and k not in config.get("optional_feed_roles", [])),
+                  "optional_feed_roles":sorted(config.get("optional_feed_roles", []))}
         json_write(folder,"autonomous-health.json",health)
         report = ff_daily.run(folder, now=clock(), competitions=configured_targets, verified_private_hosted=verified_private_hosted)
         health.update(state="ok" if len(healthy_origins)>=2 and not health["missing_feed_roles"]

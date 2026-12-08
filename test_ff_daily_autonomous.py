@@ -152,6 +152,35 @@ class Autonomous(unittest.TestCase):
         self.assertIn("value_rating",pre["diagnostics"])
 
 
+    def test_optional_roles_season_results_gate_and_recent_results(self):
+        self.config["optional_feed_roles"]=["news","player"]
+        self.config["feeds"]=[f for f in self.config["feeds"] if f["provider"] not in ("club","player")]
+        self.write("autonomous.json",self.config)
+        health=self.run_job()
+        self.assertEqual(health["missing_feed_roles"],[])
+        self.assertEqual(health["optional_feed_roles"],["news","player"])
+        stored=auto.recent_results(self.root,T,"alpha")
+        self.assertTrue(stored)
+        self.assertEqual(len({r["match_id"] for r in stored}),len(stored))
+        self.assertEqual(auto.recent_results(self.root,T,"nobody"),[])
+        self.assertEqual(auto.recent_results(self.root,T,"alpha",confirmed_by="beta"),[])
+        for bad in (["market"],"news"):
+            self.config["optional_feed_roles"]=bad
+            self.write("autonomous.json",self.config)
+            with self.assertRaises(ValueError):
+                self.run_job()
+        self.config["optional_feed_roles"]=[]
+        self.config["fdcouk_odds"]={"competitions":["BL1"],"results":True,
+                                    "team_aliases":{"BL1":{"Home FC":"h","Away FC":"a"}}}
+        self.write("autonomous.json",self.config)
+        policy=json.loads((self.root/"source-policy.json").read_text())
+        policy["sources"].append({"provider":fdcouk.PROVIDER,"origin_group":fdcouk.PROVIDER,"archive_raw":True,
+                                  "approved_at":dt(T-timedelta(days=1)),"uses":["market"],"review_ref":"synthetic"})
+        self.write("source-policy.json",policy)
+        with patch.object(fdcouk,"get",lambda url:self.fail("network before review")), self.assertRaises(ValueError):
+            self.run_job()  # Season results need result and tactical use in the policy.
+
+
 class Odds(unittest.TestCase):
     def test_only_exact_regulation_aliases_and_bounded_requests(self):
         _,data=test_ff_daily.Daily().inputs()
