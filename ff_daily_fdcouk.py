@@ -15,7 +15,7 @@ from ff_daily import bounded_number, file_mode, identifier, j, read, root_dir, s
 from ff_daily_fd import NoRedirect, retry_deadline, write
 
 PROVIDER = "football-data-co-uk"
-URL = "https://www.football-data.co.uk/fixtures.csv"
+URL = "https://football-data.co.uk/fixtures.csv"
 LIMIT = 2_000_000
 STATE = "fdcouk-state.json"
 RAW = "raw-fdcouk"
@@ -176,7 +176,7 @@ def collect(folder, config, fixtures, clock, fetch=None):
 # Season result files: a second, independent origin for results plus post-match
 # tactical data (xG, shots, corners). Matched only to Football-Data.org results
 # already in the store, by reviewed aliases and kickoff within 30 minutes.
-SEASON_URL = "https://www.football-data.co.uk/mmz4281/{season}/{division}.csv"
+SEASON_URL = "https://football-data.co.uk/mmz4281/{season}/{division}.csv"
 RESULT_STATE = "fdcouk-results.json"
 RESULT_REFRESH = timedelta(hours=24)
 ESTIMATED_DURATION = timedelta(minutes=115)  # Same declared estimate as Football-Data.org.
