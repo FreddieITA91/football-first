@@ -97,6 +97,35 @@ class Choice(unittest.TestCase):
         self.assertIn("clear_favourite", select.patterns([.7, .2, .1], None, {}))
 
 
+class DerivedRates(unittest.TestCase):
+    def test_competition_without_frozen_rates_learns_goal_and_1x2_rates_from_its_results(self):
+        self.assertIsNone(select.derived_rates([(1, 0)] * (select.DERIVED_MIN - 1)))
+        scores = [(3, 1)] * 30 + [(1, 1)] * 10
+        rates = select.derived_rates(scores)
+        mean = sum(r["goals_over_2.5"] for r in select.PARAMS["base_rates"].values()) / 6
+        expected = (30 + select.DERIVED_PRIOR * mean) / (40 + select.DERIVED_PRIOR)
+        self.assertAlmostEqual(rates["goals_over_2.5"], expected)
+        self.assertGreater(rates["home"], select.PARAMS["base_rates"]["SA"]["home"])
+        self.assertFalse(any(k for k in rates if "corners" in k or "cards" in k or "shots" in k))
+        probs = {"home": .40, "draw": .27, "away": .33, "btts": .48, "goals_over_2.5": .45}
+        self.assertIsNone(select.choose("CL", probs))
+        out = select.choose("CL", probs, rates)
+        self.assertIn(out["chosen"]["family"], {"1X2", "BTTS", "Over/Under gol", "Gol squadra"})
+        # A league with frozen rates keeps them.
+        self.assertEqual(select.choose("SA", probs, rates), select.choose("SA", probs))
+
+    def test_selection_marks_derived_rates_and_needs_enough_results(self):
+        fixture = {"competition": "CL"}
+        extra = {"goals": {"btts": .48, "goals_over_2.5": .45}}
+        one = {"home": .40, "draw": .27, "away": .33}
+        game = lambda i: {"competition": "CL", "score": [2, 1], "final_at": (T - timedelta(days=i + 1)).isoformat()}
+        out = model.selection(fixture, extra, one, [.40, .27, .33], {}, [game(i) for i in range(12)], T, stamp)
+        self.assertEqual(out["base_rates"], {"source": "competition_results", "results": 12})
+        self.assertIsNotNone(out["chosen"])
+        later = [{**game(0), "final_at": (T + timedelta(days=1)).isoformat()}] * 12
+        self.assertIsNone(model.selection(fixture, extra, one, [.40, .27, .33], {}, later, T, stamp)["chosen"])
+
+
 class Price(unittest.TestCase):
     def ranked(self, key="home", side="yes", p=.6, extra=None):
         probs = {(key, side): p, (key, "no" if side == "yes" else "yes"): 1 - p, **(extra or {})}
