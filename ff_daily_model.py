@@ -6,6 +6,7 @@ from statistics import mean, median
 
 from ff_model import probabilities
 import ff_daily_markets as markets
+import ff_daily_select as select
 import ff_strength
 
 OUTCOMES = ("home", "draw", "away")
@@ -160,6 +161,36 @@ def market_total(rows, fixture, now, stamp):
     return median(max(choices)[2])
 
 
+def best_prices(rows, fixture, now, stamp):
+    """Best decimal price per priced outcome over books quoted in the last six hours.
+
+    Keys: home, draw, away (1X2) and goals_over_2.5 with sides yes/no (over/under).
+    Only each book's latest quote counts; quotes outside MARGIN are ignored.
+    """
+    latest = {}
+    for r in rows:
+        at = stamp(r["observed_at"])
+        kind = r.get("market", "1X2_FT")
+        prices = r["decimal"]
+        if (r["match_id"] != fixture["match_id"] or kind not in ("1X2_FT", "OU25_FT")
+                or not now - timedelta(hours=6) <= at <= now or not isinstance(prices, list)
+                or len(prices) != (3 if kind == "1X2_FT" else 2)
+                or not all(bounded_number(p, 1.01, 1000) for p in prices)
+                or not MARGIN[0] <= sum(1 / x for x in prices) - 1 <= MARGIN[1]):
+            continue
+        key = (r["provider"], r["bookmaker"], kind)
+        if key not in latest or latest[key][0] < at:
+            latest[key] = (at, prices)
+    best = {}
+    for (provider, book, kind), (_, prices) in sorted(latest.items()):
+        names = ([("home", "yes"), ("draw", "yes"), ("away", "yes")] if kind == "1X2_FT"
+                 else [("goals_over_2.5", "yes"), ("goals_over_2.5", "no")])
+        for name, price in zip(names, prices):
+            if name not in best or price > best[name]["odds"]:  # Ties keep the first book by name.
+                best[name] = {"odds": price, "bookmaker": book, "provider": provider}
+    return best
+
+
 def league_rates(rows, fixture, now, stamp):
     """Season-to-date over-2.5 and both-score rates, add-one smoothed (0.5 with no history)."""
     seen = [r["score"] for r in rows if r["competition"] == fixture["competition"]
@@ -183,25 +214,73 @@ def league_counts(rows, fixture, now, stamp, field):
         if values:
             seen.append(values[0])
     if len(seen) < 20:
-        return markets.COUNT_MODEL[field]["prior"], len(seen)
+        prior = markets.COUNT_MODEL[field]["prior"] if field in markets.COUNT_MODEL else select.prior(field)
+        return prior, len(seen)
     return (mean(v[0] for v in seen), mean(v[1] for v in seen)), len(seen)
 
 
-def secondary(fixture, history, now, stamp, matrix, source):
-    """Goal lines, multigol, team goals, BTTS, corners and cards for one fixture."""
+def venue_stat(history, fixture, now, stamp, field):
+    """Venue means of one post-match count for both clubs, with the league's per-side means."""
+    venue = fit(history, fixture, now, field, stamp)
+    if venue is None:
+        return None
+    values, counts, provider = venue
+    league, league_n = league_counts(history, fixture, now, stamp, field)
+    return {"values": values, "counts": counts, "league": league, "provider": provider, "league_n": league_n}
+
+
+def secondary(fixture, history, now, stamp, matrix, source, fair=None):
+    """Goal lines, multigol, team goals, BTTS, corners, cards, shots and shots on target.
+
+    Counts use the v2 regression when the cross-signal is available (ff_daily_select);
+    corners and cards fall back to the earlier venue-and-league blend otherwise.
+    """
     goals = markets.goal_markets(matrix)
-    out = {"goals_source": source, "goals": {k: v for k, v in goals.items() if k not in OUTCOMES}}
-    for field in ("corners", "cards"):
-        venue = fit(history, fixture, now, field, stamp)
-        if venue is None:
-            out[field] = None
+    out = {"goals_source": source, "goals": {k: v for k, v in goals.items() if k not in OUTCOMES},
+           "expected_goals": sum((x + y) * matrix[x][y] for x in range(len(matrix)) for y in range(len(matrix)))}
+    stats = {}
+    for field in ("corners", "cards", "shots", "shots_on_target", "fouls"):
+        stats[field] = venue_stat(history, fixture, now, stamp, field)
+    for kind, (field, cross_field) in select.FIELDS.items():
+        main, cross = stats[field], stats[cross_field]
+        if main is None:
+            out[kind] = None
             continue
-        values, counts, provider = venue
-        league, league_n = league_counts(history, fixture, now, stamp, field)
-        mh, ma = markets.expected_counts(values, league, field)
-        out[field] = {"provider": provider, "venue_counts": counts, "league_matches": league_n,
-                      "expected": [mh, ma], "probabilities": markets.count_markets(field, mh, ma)}
+        if cross is not None:
+            mh, ma = select.expected_v2(kind, (main["values"], main["counts"], main["league"]),
+                                        (cross["values"], cross["counts"], cross["league"]), fair)
+            probs, model = select.probabilities(kind, mh, ma), "v2"
+        elif kind in markets.COUNT_MODEL:
+            mh, ma = markets.expected_counts(main["values"], main["league"], kind)
+            probs, model = markets.count_markets(kind, mh, ma), "v1"
+        else:
+            out[kind] = None
+            continue
+        out[kind] = {"provider": main["provider"], "venue_counts": main["counts"], "league_matches": main["league_n"],
+                     "expected": [mh, ma], "probabilities": probs, "model": model}
+    fouls = stats["fouls"]
+    if fouls is not None:
+        v = select.shrunk(fouls["values"], fouls["counts"], fouls["league"])
+        out["expected_fouls"] = sum(v) / 2
     return out
+
+
+def selection(fixture, extra, one_x_two, fair, prices):
+    """Chosen market, readability, match patterns and price check for one forecast."""
+    probs = dict(extra["goals"])
+    probs.update({k: one_x_two[k] for k in OUTCOMES})
+    for kind in select.FIELDS:
+        if extra.get(kind):
+            probs.update(extra[kind]["probabilities"])
+    ranked = select.choose(fixture["competition"], probs)
+    expected = {k: extra[k]["expected"] for k in select.FIELDS if extra.get(k)}
+    if "expected_fouls" in extra:
+        expected["fouls"] = extra["expected_fouls"]
+    tags = select.patterns(fair, extra.get("expected_goals"), expected)
+    if ranked is None:
+        return {"chosen": None, "patterns": tags}
+    price = select.price_check(ranked, prices)
+    return {**{k: v for k, v in ranked.items() if k != "probabilities"}, "patterns": tags, "price": price}
 
 
 def market_only(fixture, history, prices, odds, now, stamp):
@@ -215,7 +294,9 @@ def market_only(fixture, history, prices, odds, now, stamp):
     priced = market_total(odds, fixture, now, stamp)
     over = over if priced is None else priced
     implied = markets.score_matrix(*markets.implied_rates(normalized[0], normalized[2], priced), STRENGTH["rho"])
-    extra = secondary(fixture, history, now, stamp, implied, "market_implied")
+    extra = secondary(fixture, history, now, stamp, implied, "market_implied", normalized)
+    one_x_two = {k: normalized[i] for i, k in enumerate(OUTCOMES)}
+    extra["selection"] = selection(fixture, extra, one_x_two, normalized, best_prices(odds, fixture, now, stamp))
     return {"profiles": {"market_only": {**{k: normalized[i] for i, k in enumerate(OUTCOMES)},
                                          "total_ge_3": over, "both_score": both}},
             "markets": extra,
@@ -279,7 +360,10 @@ def forecast(fixture, history, odds, signals, now, stamp):
             team["lambda_home"], team["lambda_away"], STRENGTH["rho"])), "blend"
     else:
         matrix, source = base_matrix, "base"
-    extra = secondary(fixture, history, now, stamp, matrix, source)
+    fair = normalized if prices else None
+    extra = secondary(fixture, history, now, stamp, matrix, source, fair)
+    one_x_two = profiles["market"] if prices else model
+    extra["selection"] = selection(fixture, extra, one_x_two, fair, best_prices(odds, fixture, now, stamp))
     tactical = {}
     for metric in ("shots", "shots_on_target", "corners", "possession_pct", "pressures"):
         sample = fit(history, fixture, now, metric, stamp)

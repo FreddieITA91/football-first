@@ -19,6 +19,13 @@ CORNER_LINES = (7.5, 8.5, 9.5, 10.5, 11.5)
 TEAM_CORNER_LINES = (3.5, 4.5, 5.5)
 CARD_LINES = (2.5, 3.5, 4.5, 5.5)
 TEAM_CARD_LINES = (1.5, 2.5)
+SHOT_LINES = (20.5, 22.5, 24.5, 26.5)
+TEAM_SHOT_LINES = (9.5, 11.5, 13.5)
+SOT_LINES = (6.5, 7.5, 8.5, 9.5)
+TEAM_SOT_LINES = (2.5, 3.5, 4.5)
+# Market key prefix -> (match lines, team lines). "sot" is shots on target.
+COUNT_LINES = {"corners": (CORNER_LINES, TEAM_CORNER_LINES), "cards": (CARD_LINES, TEAM_CARD_LINES),
+               "shots": (SHOT_LINES, TEAM_SHOT_LINES), "sot": (SOT_LINES, TEAM_SOT_LINES)}
 MAX_GOALS = 10
 MAX_COUNT = 40
 # Grid-tuned on 2025-26 (six leagues, 1698 matches with venue history), tested
@@ -164,8 +171,7 @@ def count_markets(kind, mh, ma, size=None):
     for x, p in enumerate(ph):
         for y, q in enumerate(pa):
             total[x + y] += p * q
-    lines = CORNER_LINES if kind == "corners" else CARD_LINES
-    team = TEAM_CORNER_LINES if kind == "corners" else TEAM_CARD_LINES
+    lines, team = COUNT_LINES[kind]
     out = {f"{kind}_over_{label(t)}": sum(total[int(t) + 1:]) for t in lines}
     for side, dist in (("home", ph), ("away", pa)):
         for t in team:
@@ -173,7 +179,7 @@ def count_markets(kind, mh, ma, size=None):
     return out
 
 
-def truth(score, corners=None, cards=None):
+def truth(score, corners=None, cards=None, shots=None, sot=None):
     """Observed 0/1 outcome of every market that the data can settle."""
     s, t = score
     hit = {"btts": int(s > 0 and t > 0)}
@@ -186,8 +192,8 @@ def truth(score, corners=None, cards=None):
             hit[f"{side}_over_{label(line)}"] = int(g > line)
         for a, b in TEAM_MULTIGOL:
             hit[f"{side}_multigol_{a}-{b}"] = int(a <= g <= b)
-    for kind, pair, lines, team in (("corners", corners, CORNER_LINES, TEAM_CORNER_LINES),
-                                    ("cards", cards, CARD_LINES, TEAM_CARD_LINES)):
+    for kind, pair in (("corners", corners), ("cards", cards), ("shots", shots), ("sot", sot)):
+        lines, team = COUNT_LINES[kind]
         if pair is None:
             continue
         h, a = pair

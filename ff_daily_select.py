@@ -1,0 +1,185 @@
+"""Per-match market choice, match patterns and price check for the private shadow.
+
+Never modifies frozen FF-P0. Parameters are frozen in ff_daily_selection.json, learned on
+football-data.co.uk 2024-25 and 2025-26 (six leagues) and checked once on 2026-27; see
+docs/daily_shadow.md, "Market choice and price check". They are not refitted on live outcomes.
+
+- Count models v2: one Poisson regression per stat (corners, cards, shots, shots on target)
+  on the two clubs' venue history, a cross-signal (shots for corners, fouls for cards,
+  shots on target for shots and vice versa) and the strength implied by the 1X2 price.
+- Market choice: every market's probability is calibrated, then scored by how far it sits
+  from the league's base rate, weighted by how reliable that market family proved out of
+  sample. The best score is the chosen market; below the frozen "strong" threshold the
+  match is flagged as hard to read.
+- Price check: a forecast is only marked as worth playing when a priced market (1X2 or
+  over/under 2.5) offers odds above the minimum fair price plus a safety margin.
+"""
+import json
+import math
+from pathlib import Path
+
+import ff_daily_markets as markets
+
+PARAMS = json.loads((Path(__file__).resolve().parent / "ff_daily_selection.json").read_text(encoding="utf-8"))
+# kind -> (venue metric, cross-signal metric) as stored in tactical evidence.
+FIELDS = {"corners": ("corners", "shots"), "cards": ("cards", "fouls"),
+          "shots": ("shots", "shots_on_target"), "sot": ("shots_on_target", "shots")}
+SHRINK = 3.0
+FAMILY = {"corners": "Angoli", "cards": "Cartellini", "shots": "Tiri", "sot": "Tiri in porta"}
+
+
+def family(key):
+    if key in ("home", "draw", "away"):
+        return "1X2"
+    if key == "btts":
+        return "BTTS"
+    if key.startswith("goals_"):
+        return "Over/Under gol"
+    if key.startswith("multigol"):
+        return "Multigol"
+    for kind in ("sot", "corners", "cards", "shots"):
+        if f"{kind}_" in key:
+            return FAMILY[kind]
+    return "Gol squadra"
+
+
+def shrunk(venue, counts, league):
+    """Venue means (home_for, away_against, away_for, home_against) pulled towards league means."""
+    nh, na = counts
+    lh, la = league
+    return ((venue[0] * nh + SHRINK * lh) / (nh + SHRINK), (venue[1] * na + SHRINK * lh) / (na + SHRINK),
+            (venue[2] * na + SHRINK * la) / (na + SHRINK), (venue[3] * nh + SHRINK * la) / (nh + SHRINK))
+
+
+def log_ratio(a, b):
+    return math.log(max(a, 1e-3) / max(b, 1e-3))
+
+
+def expected_v2(kind, main, cross, fair_1x2=None):
+    """main/cross: (venue, counts, league) for the stat and its cross-signal. Returns (home, away) means."""
+    model = PARAMS["count_models"][kind]
+    v, c = shrunk(*main), shrunk(*cross)
+    lg, clg = main[2], cross[2]
+    strength = log_ratio(fair_1x2[0], fair_1x2[2]) if fair_1x2 else 0.0
+    means = []
+    for i, (own, opp) in enumerate(((0, 1), (2, 3))):
+        x = [1.0, float(i == 0), log_ratio(v[own], lg[i]), log_ratio(v[opp], lg[i]),
+             log_ratio(c[own], clg[i]), log_ratio(c[opp], clg[i]), strength if i == 0 else -strength]
+        eta = math.log(lg[i]) + sum(b * xi for b, xi in zip(model["beta"], x))
+        means.append(math.exp(min(eta, 5.0)))
+    return means[0], means[1]
+
+
+def probabilities(kind, mh, ma):
+    return markets.count_markets(kind, mh, ma, PARAMS["count_models"][kind]["size"])
+
+
+def calibrated(key, p):
+    row = PARAMS["calibration"].get(key)
+    v = row[min(int(p * 10), 9)] if row else None
+    return p if v is None else min(max(v, 0.01), 0.99)
+
+
+def choose(competition, probs):
+    """Rank markets for one match. probs: market key -> raw probability. None if nothing to rank."""
+    rates = PARAMS["base_rates"].get(competition)
+    if not rates:
+        return None
+    ranked = []
+    for key, p in probs.items():
+        if key not in rates or not 0 < p < 1:
+            continue
+        pc, base = calibrated(key, p), rates[key]
+        fam = family(key)
+        score = (pc - base) ** 2 * PARAMS["reliability"].get(fam, 0.0)
+        yes = pc >= 0.5
+        ranked.append({"key": key, "family": fam, "side": "yes" if yes else "no",
+                       "probability": pc if yes else 1 - pc, "base_rate": base if yes else 1 - base,
+                       "score": score})
+    if not ranked:
+        return None
+    ranked.sort(key=lambda r: (-r["score"], r["key"]))
+    best = ranked[0]
+    # Calibrated probability of each side, for the price check of priced outcomes.
+    sides = {}
+    for key, p in probs.items():
+        if 0 < p < 1:
+            pc = calibrated(key, p)
+            sides[(key, "yes")], sides[(key, "no")] = pc, 1 - pc
+    return {"chosen": best, "strong": best["score"] >= PARAMS["strong_score"],
+            "alternatives": ranked[1:4], "threshold": PARAMS["strong_score"], "probabilities": sides}
+
+
+def patterns(fair_1x2, expected_goals, expected):
+    """Pre-match match type, thresholds fixed on train (top or bottom fifth of expectations)."""
+    th = PARAMS["patterns"]
+    tags = []
+    if fair_1x2:
+        if abs(fair_1x2[0] - fair_1x2[2]) < 0.12:
+            tags.append("balanced")
+        if max(fair_1x2[0], fair_1x2[2]) >= 0.60:
+            tags.append("clear_favourite")
+    if expected_goals is not None:
+        if expected_goals >= th["exp_goals"][1]:
+            tags.append("open")
+        if expected_goals <= th["exp_goals"][0]:
+            tags.append("locked")
+    cards = expected.get("cards")
+    if cards:
+        if sum(cards) >= th["exp_cards"][1]:
+            tags.append("nervous")
+        if sum(cards) <= th["exp_cards"][0]:
+            tags.append("calm")
+    fouls = expected.get("fouls")
+    if fouls is not None and fouls >= th["exp_fouls"][1]:
+        tags.append("foul_heavy")
+    shots = expected.get("shots")
+    if shots and abs(shots[0] / sum(shots) - 0.5) >= th["shot_dom"]:
+        tags.append("shot_dominance")
+    corners = expected.get("corners")
+    if corners and sum(corners) >= th["exp_corners"][1]:
+        tags.append("many_corners")
+    return tags
+
+
+PRIOR_NAME = {"shots_on_target": "sot"}
+
+
+def prior(field):
+    """Per-side league mean from train, used until a league has 20 settled matches."""
+    return tuple(PARAMS["priors"][PRIOR_NAME.get(field, field)])
+
+
+def price_check(ranked, prices):
+    """Is the forecast worth its price? prices: (key, side) -> {"odds", "bookmaker", "provider"}.
+
+    A price is worth playing only if odds >= fair odds x (1 + margin) and odds >= the floor:
+    the forecast must pay more than its risk, with a safety margin for model error.
+    Only 1X2 and over/under 2.5 have prices in the feeds; other markets get the minimum
+    odds to look for and no play.
+    """
+    rule = PARAMS["value_rule"]
+    chosen = ranked["chosen"]
+
+    def judge(key, side, p):
+        fair_odds = 1 / p
+        need = max(fair_odds * (1 + rule["margin"]), rule["min_odds"])
+        quote = prices.get((key, side))
+        out = {"key": key, "side": side, "probability": p, "fair_odds": fair_odds, "min_odds": need}
+        if quote is None:
+            return {**out, "verdict": "no_price"}
+        edge = p * quote["odds"] - 1
+        return {**out, "odds": quote["odds"], "bookmaker": quote["bookmaker"], "provider": quote["provider"],
+                "edge": edge, "verdict": "play" if quote["odds"] >= need else "no_value"}
+
+    main = judge(chosen["key"], chosen["side"], chosen["probability"])
+    # A priced outcome the forecast rates above its price, even if it is not the chosen market.
+    best = None
+    for (key, side), quote in sorted(prices.items()):
+        p = ranked["probabilities"].get((key, side))
+        if p is None or (key, side) == (chosen["key"], chosen["side"]):
+            continue
+        cand = judge(key, side, p)
+        if cand["verdict"] == "play" and (best is None or cand["edge"] > best["edge"]):
+            best = cand
+    return {**main, "value_alternative": best}

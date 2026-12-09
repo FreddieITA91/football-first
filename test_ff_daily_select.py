@@ -1,0 +1,156 @@
+from datetime import datetime, timedelta, timezone
+import unittest
+
+import ff_daily
+import ff_daily_markets as markets
+import ff_daily_model as model
+import ff_daily_page as page
+import ff_daily_select as select
+
+T = datetime(2026, 12, 12, 12, tzinfo=timezone.utc)
+
+
+def stamp(value):
+    return datetime.fromisoformat(value)
+
+
+def venue(level, n=8):
+    """(values, counts, league) with every club at the league level."""
+    return (level[0], level[1], level[1], level[0]), (n, n), level
+
+
+class CountModels(unittest.TestCase):
+    def test_more_own_volume_and_market_strength_raise_the_mean(self):
+        league = (13.9, 11.4)
+        cross = venue((4.8, 4.0))
+        mh, ma = select.expected_v2("shots", venue(league), cross)
+        self.assertTrue(10 < mh < 18 and 8 < ma < 15)
+        busy = ((20.0, 11.4, 11.4, 13.9), (8, 8), league)
+        self.assertGreater(select.expected_v2("shots", busy, cross)[0], mh)
+        favoured = select.expected_v2("shots", venue(league), cross, [.7, .18, .12])
+        self.assertGreater(favoured[0], mh)
+        self.assertLess(favoured[1], ma)
+
+    def test_short_history_is_pulled_to_the_league(self):
+        lg = (5.0, 4.0)
+        one = select.shrunk((15.0, 5.0, 4.0, 4.0), (1, 8), lg)
+        self.assertAlmostEqual(one[0], (15 + 3 * 5) / 4)
+        self.assertAlmostEqual(one[1], 5.0)
+
+    def test_probabilities_cover_every_line(self):
+        p = select.probabilities("sot", 4.8, 4.0)
+        self.assertEqual(len(p), len(markets.SOT_LINES) + 2 * len(markets.TEAM_SOT_LINES))
+        self.assertGreater(p["sot_over_6.5"], p["sot_over_9.5"])
+
+    def test_truth_settles_shots_and_shots_on_target(self):
+        hit = markets.truth((1, 0), shots=(15, 9), sot=(5, 2))
+        self.assertEqual((hit["shots_over_22.5"], hit["shots_over_24.5"], hit["home_shots_over_13.5"]), (1, 0, 1))
+        self.assertEqual((hit["sot_over_6.5"], hit["sot_over_7.5"], hit["away_sot_over_2.5"]), (1, 0, 0))
+
+
+class Choice(unittest.TestCase):
+    def test_clear_favourite_is_a_strong_read_and_alternatives_follow(self):
+        probs = {"home": .82, "draw": .12, "away": .06, "btts": .45, "goals_over_2.5": .55}
+        out = select.choose("SA", probs)
+        self.assertEqual((out["chosen"]["key"], out["chosen"]["side"]), ("home", "yes"))
+        self.assertTrue(out["strong"])
+        self.assertEqual(len(out["alternatives"]), 3)
+        self.assertIsNone(select.choose("XX", probs))
+
+    def test_balanced_match_without_signal_is_weak(self):
+        out = select.choose("SA", {"home": .36, "draw": .29, "away": .35, "btts": .52})
+        self.assertFalse(out["strong"])
+
+    def test_patterns(self):
+        th = select.PARAMS["patterns"]
+        tags = select.patterns([.36, .29, .35], th["exp_goals"][1] + .1,
+                               {"cards": (3.0, 3.0), "shots": (20.0, 6.0), "fouls": th["exp_fouls"][1] + 1})
+        for t in ("balanced", "open", "nervous", "shot_dominance", "foul_heavy"):
+            self.assertIn(t, tags)
+        self.assertIn("clear_favourite", select.patterns([.7, .2, .1], None, {}))
+
+
+class Price(unittest.TestCase):
+    def ranked(self, key="home", side="yes", p=.6, extra=None):
+        probs = {(key, side): p, (key, "no" if side == "yes" else "yes"): 1 - p, **(extra or {})}
+        return {"chosen": {"key": key, "side": side, "probability": p}, "probabilities": probs}
+
+    def test_play_only_when_odds_beat_fair_price_plus_margin(self):
+        quote = {"odds": 1.9, "bookmaker": "b1", "provider": "x"}
+        out = select.price_check(self.ranked(), {("home", "yes"): quote})
+        self.assertEqual(out["verdict"], "play")
+        self.assertAlmostEqual(out["min_odds"], (1 / .6) * 1.07)
+        low = select.price_check(self.ranked(), {("home", "yes"): {**quote, "odds": 1.7}})
+        self.assertEqual(low["verdict"], "no_value")
+        self.assertEqual(select.price_check(self.ranked(), {})["verdict"], "no_price")
+
+    def test_short_prices_need_the_floor(self):
+        out = select.price_check(self.ranked(p=.9), {("home", "yes"): {"odds": 1.25, "bookmaker": "b", "provider": "x"}})
+        self.assertEqual(out["min_odds"], 1.30)
+        self.assertEqual(out["verdict"], "no_value")  # 1.25 beats 1/0.9 x 1.07 but not the floor.
+
+    def test_value_on_another_priced_outcome_is_reported(self):
+        ranked = self.ranked(key="corners_over_9.5", p=.7, extra={("goals_over_2.5", "yes"): .6, ("goals_over_2.5", "no"): .4})
+        prices = {("goals_over_2.5", "yes"): {"odds": 2.0, "bookmaker": "b", "provider": "x"},
+                  ("goals_over_2.5", "no"): {"odds": 1.8, "bookmaker": "b", "provider": "x"}}
+        out = select.price_check(ranked, prices)
+        self.assertEqual(out["verdict"], "no_price")
+        self.assertEqual((out["value_alternative"]["key"], out["value_alternative"]["side"]), ("goals_over_2.5", "yes"))
+
+    def test_best_prices_use_each_books_latest_recent_quote(self):
+        f = {"match_id": "m"}
+
+        def q(book, prices, minutes, market="1X2_FT"):
+            return {"match_id": "m", "provider": "p", "bookmaker": book, "market": market, "decimal": prices,
+                    "observed_at": (T - timedelta(minutes=minutes)).isoformat()}
+        rows = [q("a", [2.0, 3.4, 3.8], 30), q("a", [1.9, 3.5, 4.0], 10), q("b", [1.95, 3.3, 3.9], 20),
+                q("c", [2.5, 3.0, 3.0], 60 * 7), q("a", [1.8, 2.0], 5, "OU25_FT")]
+        best = model.best_prices(rows, f, T, stamp)
+        self.assertEqual(best[("home", "yes")]["odds"], 1.95)
+        self.assertEqual(best[("away", "yes")]["odds"], 4.0)
+        self.assertEqual(best[("goals_over_2.5", "no")]["odds"], 2.0)
+
+
+class Settle(unittest.TestCase):
+    def test_chosen_market_and_play_are_settled(self):
+        extra = {"selection": {"chosen": {"key": "home", "side": "no", "family": "1X2"}, "strong": True,
+                               "price": {"verdict": "no_price", "value_alternative":
+                                         {"key": "goals_over_2.5", "side": "yes", "odds": 2.1}}}}
+        out = ff_daily.selection_outcome(extra, (1, 1), [])
+        self.assertTrue(out["hit"])
+        self.assertAlmostEqual(out["alternative_return"], -1.0)
+        extra["selection"]["price"] = {"verdict": "play", "odds": 1.8}
+        self.assertAlmostEqual(ff_daily.selection_outcome(extra, (1, 1), [])["play_return"], .8)
+        corners = {"selection": {"chosen": {"key": "corners_over_9.5", "side": "yes", "family": "Angoli"}, "strong": False}}
+        self.assertIsNone(ff_daily.selection_outcome(corners, (1, 1), []))  # No settled corner count.
+        tactical = [{"metrics": {"corners": [6, 5]}}]
+        self.assertTrue(ff_daily.selection_outcome(corners, (1, 1), tactical)["hit"])
+        summary = ff_daily.selection_summary([{"selection": out} for out in
+                                              [ff_daily.selection_outcome(extra, (1, 1), [])]])
+        self.assertEqual((summary["settled"], summary["plays"]), (1, 1))
+
+
+class PageText(unittest.TestCase):
+    def test_side_labels(self):
+        self.assertEqual(page.side_label("home", "no"), "X2")
+        self.assertEqual(page.side_label("btts", "no"), "No goal")
+        self.assertEqual(page.side_label("shots_over_24.5", "no"), "Under 24.5 tiri")
+        self.assertEqual(page.side_label("home_sot_over_3.5", "yes"), "Casa over 3.5 tiri in porta")
+
+    def test_selection_lines_say_when_not_to_play(self):
+        sel = {"chosen": {"key": "home", "side": "yes", "probability": .9, "base_rate": .45, "family": "1X2"},
+               "strong": True, "alternatives": [], "patterns": ["clear_favourite"],
+               "price": {"verdict": "no_value", "odds": 1.12, "bookmaker": "b1", "min_odds": 1.30}}
+        text = "\n".join(page.selection_lines(sel))
+        self.assertIn("favorito netto", text)
+        self.assertIn("lettura forte", text)
+        self.assertIn("Solo pronostico, nessuna giocata", text)
+        sel["strong"] = False
+        sel["price"] = {"verdict": "no_price", "min_odds": 1.30}
+        text = "\n".join(page.selection_lines(sel))
+        self.assertIn("poco leggibile", text)
+        self.assertIn("non presente nei feed", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

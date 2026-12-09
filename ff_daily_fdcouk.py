@@ -237,7 +237,8 @@ def decode_results(raw, code, aliases, known, observed, url):
                       "timing": "scheduled_estimate"}
             metrics = {}
             for name, (h, a), limit in (("xg", ("HxG", "AxG"), 20), ("shots", ("HS", "AS"), 500),
-                                        ("shots_on_target", ("HST", "AST"), 500), ("corners", ("HC", "AC"), 500)):
+                                        ("shots_on_target", ("HST", "AST"), 500), ("corners", ("HC", "AC"), 500),
+                                        ("fouls", ("HF", "AF"), 500)):
                 try:
                     values = pair(line, h, a)
                 except (KeyError, TypeError, ValueError):
