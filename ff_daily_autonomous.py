@@ -17,6 +17,8 @@ import ff_daily
 import ff_daily_fd as fd
 import ff_daily_odds as odds
 import ff_daily_fdcouk as fdcouk
+import ff_daily_apifootball as apif
+import ff_daily_schedule as schedule
 
 LIMIT = 12 * 1024 * 1024
 KINDS = ("coverage", "fixture", "result", "tactical", "market", "news", "player")
@@ -65,6 +67,14 @@ def reviewed(config, folder, now):
         if type(csv_market.get("results", False)) is not bool or csv_market.get("results") and not {
                 "result", "tactical"} <= sources[fdcouk.PROVIDER][0]:
             raise ValueError("Season results need reviewed result and tactical use")
+    lineup_feed = config.get("api_football")
+    if lineup_feed is not None:
+        if (apif.PROVIDER not in raw_ok or "news" not in sources[apif.PROVIDER][0]
+                or sources[apif.PROVIDER][2]>now):
+            raise ValueError("No reviewed news and raw-archive permission")
+        apif.validate(lineup_feed)
+        if apif.validate(lineup_feed)[3] and "market" not in sources[apif.PROVIDER][0]:
+            raise ValueError("API-Football odds need reviewed market use")
     optional = config.get("optional_feed_roles", [])
     if type(optional) is not list or not set(optional) <= {"news", "player"}:
         raise ValueError("Only news and player may be declared optional")
@@ -76,6 +86,7 @@ def reviewed(config, folder, now):
         if (name in seen or url in seen_urls or name not in raw_ok or sources[name][2] > now
                 or native and name == fd.PROVIDER or market is not None and name == odds.PROVIDER
                 or csv_market is not None and name == fdcouk.PROVIDER
+                or lineup_feed is not None and name == apif.PROVIDER
                 or u.scheme != "https" or not u.hostname or u.username is not None
                 or u.query or u.fragment or any(x.isspace() or ord(x)<32 for x in url)
                 or (token_env is not None and (not isinstance(token_env, str)
@@ -94,6 +105,8 @@ def reviewed(config, folder, now):
         seen.add(odds.PROVIDER)
     if csv_market is not None:
         seen.add(fdcouk.PROVIDER)
+    if lineup_feed is not None:
+        seen.add(apif.PROVIDER)
     return validated, sources, seen
 
 
@@ -173,7 +186,10 @@ def check_store(folder):
         raise ValueError("Shadow store failed integrity check")
 
 
-def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_private_hosted=False):
+def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_private_hosted=False,
+        schedule_mode=None, apif_fetch=None, sleep=None):
+    """schedule_mode: None runs everything (legacy); "scheduled" follows ff_daily_schedule;
+    "manual" collects everything and issues today's forecasts without revising."""
     if os.environ.get("GITHUB_ACTIONS")=="true" and not verified_private_hosted:
         raise ValueError("Autonomous live cycle is disabled on hosted CI without verified private archive")
     folder = ff_daily.root_dir(folder)
@@ -191,6 +207,19 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                 or len({ff_daily.identifier(c) for c in configured_targets})!=len(configured_targets)):
             raise ValueError("Invalid competition coverage targets")
         check_store(folder)  # Before any request: a broken store would waste quota every cycle.
+        label, plan = None, None
+        if schedule_mode == "scheduled":
+            label, plan = schedule.phase(folder, start)
+            if label is None:
+                # Nothing due: no request and no file written, so nothing is committed.
+                return {"state":"idle","day":start.astimezone(schedule.ROME).date().isoformat(),
+                        "calendar_count":0,"predictions_added":0,"scored_history":None}
+        elif schedule_mode == "manual":
+            label, plan = schedule.manual(start)
+        elif schedule_mode is not None:
+            raise ValueError("Unknown schedule mode")
+        if plan is not None:
+            plan["label"] = label
         raw_dir = folder/"raw-normalized"
         raw_dir.mkdir(mode=0o700, exist_ok=True)
         ff_daily.root_dir(raw_dir)
@@ -260,6 +289,18 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                         status[fdcouk.PROVIDER]["status"] = "partial"
                 except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):
                     status.setdefault(fdcouk.PROVIDER, {})["season_results"] = {"status": "not_ready_or_unavailable"}
+        if config.get("api_football") is not None and plan is not None and plan["issue"]:
+            token = os.environ.get(apif.TOKEN_ENV)
+            try:
+                found, status[apif.PROVIDER] = apif.collect(
+                    folder, config["api_football"], rows["fixture"], plan, clock, token,
+                    fetch=apif_fetch, **({"sleep":sleep} if sleep else {}))
+                rows["news"].extend(found["news"])
+                rows["market"].extend(found["market"])
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):
+                status[apif.PROVIDER]={"status":"not_ready_or_unavailable"}
+            # Wait for lineups only when the feed can deliver them; otherwise revise at once.
+            plan["await_lineups"] = status[apif.PROVIDER].get("status") in ("ok","partial")
         now = clock()
         if now < start:
             raise ValueError("Clock rollback during collection")
@@ -276,14 +317,18 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                                               and k not in config.get("optional_feed_roles", [])),
                   "optional_feed_roles":sorted(config.get("optional_feed_roles", []))}
         json_write(folder,"autonomous-health.json",health)
-        report = ff_daily.run(folder, now=clock(), competitions=configured_targets, verified_private_hosted=verified_private_hosted)
+        report = ff_daily.run(folder, now=clock(), competitions=configured_targets,
+                              verified_private_hosted=verified_private_hosted, plan=plan, phase=label)
+        if schedule_mode == "scheduled":
+            schedule.done(folder, plan)
         health.update(state="ok" if len(healthy_origins)>=2 and not health["missing_feed_roles"]
                       and not report["missing_or_partial_competitions"]
                       and all(x["status"]=="ok" for x in status.values()) else "degraded",
                       completed_at=clock().isoformat(),day=report["day"],
                       calendar_count=report["calendar_count"],scored_history=report["scored_history"],
                       predictions_added=report["predictions_added"],
-                      missing_or_partial_competitions=report["missing_or_partial_competitions"])
+                      missing_or_partial_competitions=report["missing_or_partial_competitions"],
+                      **({"phase":label} if label else {}))
         json_write(folder,"autonomous-health.json",health)
         return health
 

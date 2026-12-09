@@ -25,7 +25,9 @@ SKIP_LABEL = {"not_eligible": "già iniziate, finite o non programmate",
               "already_issued": "pronostico già emesso", "stale_fixture": "calendario non aggiornato",
               "reported_finished": "risultato già riportato", "fixture_conflict": "fonti in disaccordo",
               "market_only_forecast": "emesse solo dalla quota",
-              "revision_unavailable": "revisione non possibile (resta la prima stima)"}
+              "revision_unavailable": "revisione non possibile (resta la prima stima)",
+              "deferred_schedule": "in attesa del giro delle 8:00",
+              "awaiting_lineups": "in attesa delle formazioni ufficiali"}
 SHOWN_GOALS = ("goals_over_1.5", "goals_over_3.5", "multigol_1-3", "multigol_2-4",
                "home_over_0.5", "home_over_1.5", "away_over_0.5", "away_over_1.5")
 SHOWN_CORNERS = ("corners_over_8.5", "corners_over_9.5", "corners_over_10.5",
@@ -199,6 +201,7 @@ def forecast_section(p, names):
         lines += ["", f"_Rivisto il {local(p['issued']):%d/%m %H:%M} con dati più aggiornati. Prima stima "
                       f"({local(e['issued']):%d/%m %H:%M}): 1 {pct(a['home'])} · X {pct(a['draw'])} · "
                       f"2 {pct(a['away'])}, pick {OUTCOME_LABEL.get(e['pick'], '?')}._"]
+    lines += prematch_lines(p, names)
     m = p.get("markets") or {}
     notes = []
     for kind, word in (("corners", "angoli"), ("cards", "cartellini"), ("shots", "tiri"), ("sot", "tiri in porta")):
@@ -210,6 +213,37 @@ def forecast_section(p, names):
     if notes:
         lines += ["", "_" + "; ".join(notes) + "_"]
     return lines + [""]
+
+
+def prematch_lines(p, names):
+    """Pre-match check: official lineups, absences and the odds change since the morning."""
+    check = p.get("prematch")
+    if not check:
+        return []
+    out = ["", "**Controllo pre-partita**"]
+    shift = check.get("odds_shift")
+    if shift:
+        moves = [f"{OUTCOME_LABEL[k]} {d*100:+.1f} punti" for k, d in zip(("home", "draw", "away"), shift)]
+        drops = [OUTCOME_LABEL[k] for k in check.get("odds_drops", [])]
+        rises = [OUTCOME_LABEL[k] for k in check.get("odds_rises", [])]
+        flags = ([f"quota in calo su {', '.join(drops)}"] if drops else []) + (
+                 [f"quota in salita su {', '.join(rises)}"] if rises else [])
+        note = " — " + "; ".join(flags) if flags else " — nessun movimento rilevante"
+        out.append(f"- Quote dalla mattina (probabilità senza margine): {' · '.join(moves)}{note}.")
+    else:
+        out.append("- Quote: nessun confronto possibile con la mattina.")
+    news = p.get("news_context") or []
+    for n in news:
+        if n.get("kind") == "lineup":
+            out.append(f"- Formazione {names.get(n['team'], n['team'])}: {n['summary']}")
+    absent = [n for n in news if n.get("kind") in ("injury", "suspension")]
+    if absent:
+        out.append("- Assenti: " + "; ".join(f"{names.get(n['team'], n['team'])}: {n['summary']}"
+                                            for n in absent[:12]))
+    if not check.get("lineups"):
+        out.append("- Formazioni ufficiali non disponibili al momento del controllo.")
+    out.append("- Il pick " + ("è cambiato." if check.get("pick_changed") else "non è cambiato."))
+    return out
 
 
 def render(report, forecasts, names, now):
