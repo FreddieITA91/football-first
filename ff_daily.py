@@ -22,6 +22,10 @@ REPO = Path(__file__).resolve().parent
 # at the first cycle within this window before the scheduled kickoff.
 PREMATCH_WINDOW = timedelta(hours=36)  # Today and tomorrow (Rome); see docs.
 REVISION_WINDOW = timedelta(hours=12)  # An earlier forecast is revised once inside this window.
+# Scheduled mode (ff_daily_schedule): issue at 08:00 Rome, revise once shortly before kickoff.
+PREMATCH_LEAD = timedelta(minutes=55)  # Window in which a forecast is revised before kickoff.
+LINEUP_FALLBACK = timedelta(minutes=25)  # Without lineups by then, revise anyway on odds and absences.
+ODDS_SHIFT = 0.03  # De-margined probability change reported as an odds drop or rise.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS forecasts(id TEXT PRIMARY KEY, kickoff TEXT NOT NULL, issued TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS evidence(kind TEXT NOT NULL, id TEXT NOT NULL, provider TEXT NOT NULL,
@@ -429,6 +433,22 @@ def evaluate(db, results, conflicts, active, since, now, zone):
     return settled, dict(pending), checks, chosen
 
 
+def prematch_check(early, revised, fixture):
+    """What changed between the morning forecast and the pre-match revision."""
+    before = (early.get("market") or {}).get("fair_1x2")
+    after = (revised.get("market") or {}).get("fair_1x2")
+    shift = [round(a-b,4) for a,b in zip(after,before)] if before and after else None
+    news = revised.get("news_context", [])
+    return {"odds_shift": shift,
+            # A higher market probability is a shorter (dropping) price, and the reverse.
+            "odds_drops": [k for k,d in zip(OUTCOMES, shift or []) if d>=ODDS_SHIFT],
+            "odds_rises": [k for k,d in zip(OUTCOMES, shift or []) if d<=-ODDS_SHIFT],
+            "providers": [(early.get("market") or {}).get("provider"), (revised.get("market") or {}).get("provider")],
+            "lineups": sorted({n["team"] for n in news if n["kind"]=="lineup"}),
+            "absences": sum(n["kind"] in ("injury","suspension") for n in news),
+            "pick_changed": early.get("pick") != revised.get("pick")}
+
+
 def write_report(folder, report):
     fd, temp = tempfile.mkstemp(prefix=".daily-",dir=folder)
     try:
@@ -441,7 +461,7 @@ def write_report(folder, report):
         Path(temp).unlink(missing_ok=True)
 
 
-def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=None):
+def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=None, plan=None):
     zone = ZoneInfo("Europe/Rome")
     day = now.astimezone(zone).date().isoformat()
     last = db.execute("SELECT max(issued) FROM forecasts").fetchone()[0]
@@ -459,7 +479,8 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
     candidates, coverage = defaultdict(list), defaultdict(list)
     tomorrow = (now.astimezone(zone).date()+timedelta(days=1)).isoformat()
     for f in rows["fixture"]:
-        if stamp(f["kickoff"]).astimezone(zone).date().isoformat() in (day,tomorrow):
+        # Scheduled mode issues each Rome day's forecasts that morning, never the day before.
+        if stamp(f["kickoff"]).astimezone(zone).date().isoformat() in ((day,) if plan is not None else (day,tomorrow)):
             candidates[f["match_id"]].append(f)
     for c in rows["coverage"]:
         if c["day"]==day and now-stamp(c["observed_at"])<=timedelta(hours=12):
@@ -492,15 +513,36 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
             continue
         stored = db.execute("SELECT body FROM forecasts WHERE id=?",(key,)).fetchone()
         early = json.loads(stored[0]) if stored else None
-        if early is not None and ("early" in early or kickoff-stamp(early["issued"])<=REVISION_WINDOW
-                                  or kickoff-now>REVISION_WINDOW):
+        # This run's news plus what earlier runs stored (morning absences at the pre-match revision).
+        signals, seen_news = [], set()
+        for n in [n for n in rows["news"] if n["team"] in (f["home"],f["away"])] + (
+                list(evidence(db,sources,now,"news",key)) if plan is not None else []):
+            mark = (n["provider"],n["observed_at"],n["team"],n["kind"],n["summary"])
+            if mark not in seen_news:
+                seen_news.add(mark)
+                signals.append(n)
+        lineups = {n["team"] for n in signals if n["kind"]=="lineup" and n["match_id"]==key}
+        if plan is not None:
+            if early is None and not plan["issue"]:
+                decisions["deferred_schedule"]+=1
+                continue
+            if early is not None and ("early" in early or not plan["revise"] or kickoff-now>PREMATCH_LEAD
+                                      or kickoff-stamp(early["issued"])<=PREMATCH_LEAD):
+                decisions["already_issued"]+=1
+                continue
+            if (early is not None and plan.get("await_lineups") and kickoff-now>LINEUP_FALLBACK
+                    and len(lineups)<2):
+                decisions["awaiting_lineups"]+=1
+                continue
+        elif early is not None and ("early" in early or kickoff-stamp(early["issued"])<=REVISION_WINDOW
+                                    or kickoff-now>REVISION_WINDOW):
             decisions["already_issued"]+=1
             continue
-        if early is None and kickoff-now>PREMATCH_WINDOW:
+        if plan is None and early is None and kickoff-now>PREMATCH_WINDOW:
             decisions["deferred_prematch_window"]+=1
             continue
         quotes = [r for r in evidence(db,sources,now,"market",key) if stamp(r["kickoff"])==kickoff]
-        p = forecast(f,history,quotes,[n for n in rows["news"] if n["team"] in (f["home"],f["away"])],now,stamp)
+        p = forecast(f,history,quotes,signals,now,stamp)
         if p is None:
             decisions["revision_unavailable" if early else "insufficient_verified_history"]+=1
             continue
@@ -524,7 +566,9 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
                   "pick":max(OUTCOMES,key=p["profiles"][applied].get)})
         if early is not None:
             # One revision with fresher data; the first forecast is kept and scored on its own.
-            p["early"] = {k:early[k] for k in ("issued","applied","pick","profiles","markets") if k in early}
+            p["early"] = {k:early[k] for k in ("issued","applied","pick","profiles","markets","market") if k in early}
+            if plan is not None:
+                p["prematch"] = prematch_check(early, p, f)
             db.execute("UPDATE forecasts SET issued=?, body=? WHERE id=?",(now.isoformat(),j(p),key))
             decisions["revised"]+=1
             continue
@@ -579,7 +623,7 @@ def publish_page(folder, db, report, now):
         (folder/ff_daily_page.PAGE).unlink(missing_ok=True)
 
 
-def run(folder, now=None, *, competitions=COMPETITIONS, verified_private_hosted=False):
+def run(folder, now=None, *, competitions=COMPETITIONS, verified_private_hosted=False, plan=None, phase=None):
     if os.environ.get("GITHUB_ACTIONS")=="true" and not verified_private_hosted:
         raise ValueError("Private shadow cycle is disabled on hosted CI")
     now = now or datetime.now(timezone.utc)
@@ -609,7 +653,9 @@ def run(folder, now=None, *, competitions=COMPETITIONS, verified_private_hosted=
         try:
             db.executescript(SCHEMA)
             db.execute("BEGIN IMMEDIATE")
-            report = cycle(db,rows,rejected,sources,now,competitions,origins)
+            report = cycle(db,rows,rejected,sources,now,competitions,origins,plan)
+            if phase:
+                report["phase"] = phase
             intake = payload.get("intake",{})
             if isinstance(intake,dict) and intake.get("supplement") in ("absent","stale_or_future","invalid","included"):
                 report["supplement_status"] = intake["supplement"]

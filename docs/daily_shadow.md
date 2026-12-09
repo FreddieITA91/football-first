@@ -265,6 +265,68 @@ kickoff.
   The first estimate is scored on its own (`settled[].early.loss`). `daily.json → revisions` compares the
   two: Brier, picks changed and hits.
 
+## Hosted timetable: 08:00 forecasts, pre-match check, 23:55 results
+
+On GitHub the workflow starts every ten minutes. The cycle decides by Rome time
+(`ff_daily_schedule.py`, summer time included) what is due; a start with nothing
+due exits before any request and commits nothing. The 36-hour window and the
+12-hour revision above still apply to local and manual runs without a timetable.
+
+- **Morning (from 08:00, once a day):** calendar, odds, results, absences. Every
+  fixture of the Rome day gets its forecast now; tomorrow's wait for tomorrow
+  morning (`deferred_schedule`).
+- **Pre-match (55 minutes before kickoff):** for each forecast issued earlier,
+  the cycle reads the official lineups and fresh odds and revises the forecast
+  once. It waits for lineups until 25 minutes before kickoff
+  (`awaiting_lineups`), then revises on odds and absences alone. With ten-minute
+  starts the check usually lands 40–50 minutes before kickoff; GitHub can delay
+  a start, so it is not guaranteed to the minute. Without a working lineup feed
+  the first pre-match start revises at once.
+- **Night (from 23:55, once a day):** results and post-match statistics only;
+  nothing is issued. If that start is skipped, the first start after midnight
+  does it, and the morning run collects results anyway.
+- A manual `cycle` dispatch collects everything and issues today's missing
+  forecasts; it never revises.
+- The revision stores `prematch`: change of the de-margined market probability
+  since the morning (`odds_shift`; a rise of 3 points or more is a dropping
+  price, `odds_drops`, a fall is `odds_rises`), the teams with an official
+  lineup, the number of absences and whether the pick changed. The page shows
+  it under **Controllo pre-partita**. Lineups and absences are context: like all
+  news they do not change the model probabilities (no validated data for
+  that yet). The odds change does reach the market and combined profiles.
+- State: `schedule.json` (last morning and night days).
+
+## API-Football: lineups, absences and odds
+
+`ff_daily_apifootball.py`, enabled by `api_football` in `autonomous.json` and a
+`api-football` entry in `source-policy.json` with `uses: ["news", "market"]` and
+`archive_raw: true`. The key is the GitHub secret `FF_APIF_TOKEN`; without it the
+feed reports `credential_missing` and the timetable runs without lineups.
+
+```json
+"api_football": {"competitions": ["SA", "PL", "PD", "BL1", "FL1", "DED"], "daily_budget": 90, "odds": true}
+```
+
+- **Clubs** are mapped to Football-Data.org ids by kickoff: a season list per
+  league is matched against stored results at the same kickoff; a mapping needs
+  two unanimous votes and must be one-to-one. Names are never used. The map is
+  refreshed weekly or when an unmapped club appears.
+- **Morning calls**, only for leagues playing that day: the day's fixtures
+  (+ the season list when the map needs it), absences (`/injuries`, stored as
+  `injury` or `suspension` news) and odds (`/odds`, up to three pages).
+- **Pre-match calls**, per forecast: lineups (`/fixtures/lineups`, up to four
+  tries) and, once lineups exist or time runs out, the fixture's odds.
+- **Budget:** at most `daily_budget` calls per UTC day (the provider quota resets
+  at 00:00 UTC), spaced 6.5 s for the free plan's 10 per minute. A busy Saturday
+  with ~28 matches needs about 80 calls. When the budget or the provider quota
+  is spent, later matches are revised without lineups.
+- **Errors** (`errors` object in a 200 answer, such as `plan`, `token`,
+  `requests`) are reported by key in `autonomous-health.json`, never by message.
+  Whether the free plan covers the current season was not verified before the
+  key existed: a `plan` error means it does not.
+- Each run's answers are archived together in `raw-apif/<sha256>.gz`, the hash
+  being that of the compressed file; rows keep the hash of their own answer.
+
 ## Forecast page (PRONOSTICI.md)
 
 After each cycle the engine writes `checkpoint/PRONOSTICI.md` in the private state repository,
@@ -514,7 +576,8 @@ missed cycles. The state is kept in `fd-results.json`. Reports add
    diagnostic candidate (see its terms); one recent OpenFootball snapshot
    was stale and is not an adequate second real-time feed.
 2. **Tactical and players:** [API-Football](https://www.api-football.com/documentation_v3)
-   is a candidate for stats, lineups, events and players. Validate current
+   now supplies pre-match lineups, absences and odds (see above); it remains a
+   candidate for stats, events and players. Validate current
    season and field availability, rights and actual quota first. The
    [documented free quota](https://www.api-football.com/news/post/how-to-optimize-api-sports-calls-and-quota-usage)
    is 100 requests/day and fixtures can be batched. Licensed event data,

@@ -20,9 +20,10 @@ PUBLIC_REPO = "FreddieITA91/football-first"
 BRANCH = "main"
 SETTINGS = {"source-policy.json", "autonomous.json"}
 REQUIRED = {"shadow.sqlite3", "daily.json", "autonomous-health.json"}
-RUNTIME = REQUIRED | {"feed-backoff.json", "fd-backoff.json", "fd-results.json", "odds-budget.json", "fdcouk-state.json", "fdcouk-results.json", "PRONOSTICI.md"}
-RAW = {"raw-fd", "raw-normalized", "raw-odds", "raw-fdcouk"}
-RAW_EXT = {"raw-fdcouk": "csv"}
+RUNTIME = REQUIRED | {"feed-backoff.json", "fd-backoff.json", "fd-results.json", "odds-budget.json", "fdcouk-state.json", "fdcouk-results.json", "PRONOSTICI.md",
+                      "schedule.json", "apif-state.json"}
+RAW = {"raw-fd", "raw-normalized", "raw-odds", "raw-fdcouk", "raw-apif"}
+RAW_EXT = {"raw-fdcouk": "csv", "raw-apif": "gz"}
 MAX_FILE = 24 * 1024**2
 MAX_STATE = 96 * 1024**2
 MAX_FILES = 4000
@@ -202,7 +203,11 @@ def hosted(mode):
         work=base/"state"
         work.mkdir(mode=0o700)
         git(base,"clone","--quiet","--depth","1","--single-branch","--branch",BRANCH,"--",url,str(repo),token=token)
-        status=checkpoint(repo,work,lambda p:auto.run(p,verified_private_hosted=True),verify,mode=mode)
+        # Scheduled starts follow the Rome timetable (most find nothing to do);
+        # a manual cycle collects everything and issues today's forecasts.
+        timetable="scheduled" if os.environ.get("GITHUB_EVENT_NAME")=="schedule" else "manual"
+        status=checkpoint(repo,work,lambda p:auto.run(p,verified_private_hosted=True,schedule_mode=timetable),
+                          verify,mode=mode)
         if status=="ready":
             verify()
             # A competing writer causes a non-fast-forward failure, never an overwrite.
@@ -221,7 +226,9 @@ def main(argv=None):
         # Public log: do not print tracebacks, responses, repo identifiers, or provider data.
         print("Private FootballFirst check failed. Verify archive access, configuration and persistent state.")
         return 1
-    print("Private FootballFirst preflight passed." if status=="preflight" else "Private FootballFirst cycle persisted.")
+    print("Private FootballFirst preflight passed." if status=="preflight"
+          else "Private FootballFirst: nothing due or changed." if status=="unchanged"
+          else "Private FootballFirst cycle persisted.")
     return 0
 
 

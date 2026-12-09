@@ -410,7 +410,7 @@ def forecast(fixture, history, odds, signals, now, stamp):
                                 "home_for":values[0],"home_against":values[3],
                                 "away_for":values[2],"away_against":values[1]}
     info = [r for r in sorted(signals, key=lambda x:x["observed_at"]) if r["match_id"] == fixture["match_id"]
-            and now - timedelta(days=7) <= stamp(r["observed_at"]) <= now][-12:]
+            and now - timedelta(days=7) <= stamp(r["observed_at"]) <= now][-30:]
     return {"profiles": profiles, "venue_counts": counts,
             "team_profile": {"home_goals_for": goals[0], "home_goals_against": goals[3],
                              "away_goals_for": goals[2], "away_goals_against": goals[1]},
