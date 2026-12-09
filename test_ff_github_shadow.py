@@ -127,6 +127,14 @@ class HostedShadow(unittest.TestCase):
         self.assertNotIn("secret fixture detail",log.getvalue())
 
 
+class TimetableMode(unittest.TestCase):
+    def test_schedule_and_timetable_dispatch_follow_the_timetable(self):
+        self.assertEqual(host.schedule_mode({"GITHUB_EVENT_NAME": "schedule"}), "scheduled")
+        self.assertEqual(host.schedule_mode({"GITHUB_EVENT_NAME": "workflow_dispatch", "FF_PRIVATE_MODE": "timetable"}),
+                         "scheduled")
+        self.assertEqual(host.schedule_mode({"GITHUB_EVENT_NAME": "workflow_dispatch", "FF_PRIVATE_MODE": "cycle"}), "manual")
+
+
 class RawArchiveNames(unittest.TestCase):
     def test_csv_evidence_only_in_its_own_directory(self):
         with tempfile.TemporaryDirectory() as folder:
