@@ -14,6 +14,7 @@ docs/daily_shadow.md, "Market choice and price check". They are not refitted on 
 - Price check: a forecast is only marked as worth playing when a priced market (1X2 or
   over/under 2.5) offers odds above the minimum fair price plus a safety margin.
 """
+from collections import defaultdict
 import json
 import math
 from pathlib import Path
@@ -103,9 +104,37 @@ def calibrated(key, p):
     return p if v is None else min(max(v, 0.01), 0.99)
 
 
-def choose(competition, probs):
-    """Rank markets for one match. probs: market key -> raw probability. None if nothing to rank."""
-    rates = PARAMS["base_rates"].get(competition)
+DERIVED_PRIOR = 20  # Pseudo-matches of the six-league mean behind a derived base rate.
+DERIVED_MIN = 10
+
+
+def derived_rates(scores):
+    """Base rates for a competition the frozen parameters do not cover (Champions League...).
+
+    Goal and 1X2 markets only, the ones a final score settles: each market's frequency in the
+    competition's stored results, shrunk towards the mean of the six leagues' frozen rates with
+    DERIVED_PRIOR pseudo-matches. Calibration and family reliability stay the leagues' ones.
+    None with fewer than DERIVED_MIN results.
+    """
+    if len(scores) < DERIVED_MIN:
+        return None
+    leagues = list(PARAMS["base_rates"].values())
+    keys = set.intersection(*(set(r) for r in leagues))
+    seen = defaultdict(int)
+    for s, t in scores:
+        hit = markets.truth((s, t))
+        hit.update(home=int(s > t), draw=int(s == t), away=int(s < t))
+        for k, v in hit.items():
+            seen[k] += v
+    return {k: (seen[k] + DERIVED_PRIOR * sum(r[k] for r in leagues) / len(leagues)) / (len(scores) + DERIVED_PRIOR)
+            for k in keys if k in seen}
+
+
+def choose(competition, probs, rates=None):
+    """Rank markets for one match. probs: market key -> raw probability. None if nothing to rank.
+
+    rates: base rates to use when the frozen parameters have none for the competition."""
+    rates = PARAMS["base_rates"].get(competition) or rates
     if not rates:
         return None
     ranked = []

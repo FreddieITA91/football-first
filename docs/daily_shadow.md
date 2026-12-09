@@ -372,6 +372,22 @@ Match types (pre-match, thresholds from the two earlier seasons): in balanced ma
 shot dominance read best (about 0.11). "Nervous" and "foul-heavy" matches do not make cards
 readable (gain about 0.005): an earlier one-season result that suggested so did not hold.
 
+### Competitions without frozen base rates (Champions League)
+
+The frozen base rates cover the six leagues only, so before this the engine ranked no
+market for a Champions League match. Now `select.derived_rates` builds them from the
+competition's own stored results, before the forecast time: for each goal and 1X2 market,
+its frequency shrunk towards the mean of the six leagues' rates with 20 pseudo-matches,
+and only with at least 10 results. Calibration and family reliability stay the leagues'
+ones, so multigol (reliability 0) is never chosen. Corners, cards and shots stay out: no
+feed has their statistics for European matches. The selection then carries
+`base_rates: {"source": "competition_results", "results": n}`.
+
+Not validated: there is no Champions League odds history to replay. Example (9 December
+2026, 99 CL results, 3.8 goals per match): CL base rates are higher than the leagues' on
+goals (over 2.5 66% vs 54%, home win 51% vs 43%), so balanced matches priced near 2.8 goals
+tend to get "under" team-goal reads, all flagged as weak.
+
 ### Frozen parameters
 
 `ff_daily_selection.json` holds the parameters, learned on 2024-25 and 2025-26 and checked

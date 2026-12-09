@@ -302,14 +302,22 @@ def secondary(fixture, history, now, stamp, matrix, source, fair=None):
     return out
 
 
-def selection(fixture, extra, one_x_two, fair, prices):
-    """Chosen market, readability, match patterns and price check for one forecast."""
+def selection(fixture, extra, one_x_two, fair, prices, history=(), now=None, stamp=None):
+    """Chosen market, readability, match patterns and price check for one forecast.
+
+    A competition without frozen base rates (Champions League...) gets them from its own
+    stored results (select.derived_rates); then only goal and 1X2 markets can be chosen."""
     probs = dict(extra["goals"])
     probs.update({k: one_x_two[k] for k in OUTCOMES})
     for kind in select.FIELDS:
         if extra.get(kind):
             probs.update(extra[kind]["probabilities"])
-    ranked = select.choose(fixture["competition"], probs)
+    derived = None
+    if fixture["competition"] not in select.PARAMS["base_rates"] and now is not None:
+        scores = [tuple(h["score"]) for h in history if h["competition"] == fixture["competition"]
+                  and stamp(h["final_at"]) <= now]
+        derived = select.derived_rates(scores)
+    ranked = select.choose(fixture["competition"], probs, derived)
     expected = {k: extra[k]["expected"] for k in select.FIELDS if extra.get(k)}
     if "expected_fouls" in extra:
         expected["fouls"] = extra["expected_fouls"]
@@ -317,7 +325,10 @@ def selection(fixture, extra, one_x_two, fair, prices):
     if ranked is None:
         return {"chosen": None, "patterns": tags}
     price = select.price_check(ranked, prices)
-    return {**{k: v for k, v in ranked.items() if k != "probabilities"}, "patterns": tags, "price": price}
+    out = {**{k: v for k, v in ranked.items() if k != "probabilities"}, "patterns": tags, "price": price}
+    if derived is not None:
+        out["base_rates"] = {"source": "competition_results", "results": len(scores)}
+    return out
 
 
 def market_only(fixture, history, prices, odds, now, stamp):
@@ -333,7 +344,8 @@ def market_only(fixture, history, prices, odds, now, stamp):
     implied = markets.score_matrix(*markets.implied_rates(normalized[0], normalized[2], priced), STRENGTH["rho"])
     extra = secondary(fixture, history, now, stamp, implied, "market_implied", normalized)
     one_x_two = {k: normalized[i] for i, k in enumerate(OUTCOMES)}
-    extra["selection"] = selection(fixture, extra, one_x_two, normalized, best_prices(odds, fixture, now, stamp))
+    extra["selection"] = selection(fixture, extra, one_x_two, normalized, best_prices(odds, fixture, now, stamp),
+                                   history, now, stamp)
     return {"profiles": {"market_only": {**{k: normalized[i] for i, k in enumerate(OUTCOMES)},
                                          "total_ge_3": over, "both_score": both}},
             "markets": extra,
@@ -400,7 +412,8 @@ def forecast(fixture, history, odds, signals, now, stamp):
     fair = normalized if prices else None
     extra = secondary(fixture, history, now, stamp, matrix, source, fair)
     one_x_two = profiles["market"] if prices else model
-    extra["selection"] = selection(fixture, extra, one_x_two, fair, best_prices(odds, fixture, now, stamp))
+    extra["selection"] = selection(fixture, extra, one_x_two, fair, best_prices(odds, fixture, now, stamp),
+                                   history, now, stamp)
     tactical = {}
     for metric in ("shots", "shots_on_target", "corners", "possession_pct", "pressures"):
         sample = fit(history, fixture, now, metric, stamp)
