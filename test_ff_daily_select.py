@@ -48,6 +48,33 @@ class CountModels(unittest.TestCase):
         self.assertEqual((hit["sot_over_6.5"], hit["sot_over_7.5"], hit["away_sot_over_2.5"]), (1, 0, 0))
 
 
+class CardsV3(unittest.TestCase):
+    def test_balance_and_card_prone_clubs_raise_expected_cards(self):
+        main, cross = venue((1.9, 2.1)), venue((11.4, 11.8))
+        calm = ((1.5, 1.5), (2.0, 2.0))
+        lopsided = select.expected_cards_v3(main, cross, [.70, .18, .12], calm, .5)
+        balanced = select.expected_cards_v3(main, cross, [.36, .30, .34], calm, .5)
+        self.assertGreater(sum(balanced), sum(lopsided))
+        prone = select.expected_cards_v3(main, cross, [.36, .30, .34], ((3.0, 2.0), (2.0, 2.0)), .5)
+        self.assertGreater(prone[0], balanced[0])
+        self.assertTrue(all(2 < sum(x) < 7 for x in (lopsided, balanced, prone)))
+
+    def test_team_cards_counts_all_venues_and_needs_five_games(self):
+        f = {"match_id": "x", "competition": "SA", "season": "2026", "home": "a", "away": "b"}
+
+        def game(i, home, away, cards):
+            at = (T - timedelta(days=10 - i)).isoformat()
+            return {"match_id": f"m{i}", "competition": "SA", "season": "2026", "home": home, "away": away,
+                    "final_at": at, "observed_at": at, "tactical": [{"metrics": {"cards": cards}, "observed_at": at}]}
+        rows = [game(i, "a", "c", [2, 1]) if i % 2 else game(i, "c", "a", [3, 1]) for i in range(4)]
+        self.assertIsNone(model.team_cards(rows, f, T, stamp, "a"))
+        rows.append(game(5, "a", "d", [2, 1]))
+        own, provoked = model.team_cards(rows, f, T, stamp, "a")
+        self.assertAlmostEqual(own, (2 + 1 + 2 + 1 + 2) / 5)
+        self.assertAlmostEqual(provoked, (1 + 3 + 1 + 3 + 1) / 5)
+        self.assertEqual(model.season_games(rows, f, T, stamp, "a"), 5)
+
+
 class Choice(unittest.TestCase):
     def test_clear_favourite_is_a_strong_read_and_alternatives_follow(self):
         probs = {"home": .82, "draw": .12, "away": .06, "btts": .45, "goals_over_2.5": .55}

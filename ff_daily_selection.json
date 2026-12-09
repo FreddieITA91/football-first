@@ -1332,6 +1332,35 @@
    ],
    "size": 200.0
   },
+  "cards_v3": {
+   "beta": [
+    -0.202,
+    0.03472,
+    0.09432,
+    0.02605,
+    0.27405,
+    0.46004,
+    -0.05671,
+    0.08916,
+    0.1633,
+    0.38432,
+    -0.16844
+   ],
+   "checked_on": {
+    "brier_base": 0.2243,
+    "brier_v2": 0.2117,
+    "brier_v3": 0.2088,
+    "matches": 605,
+    "season": "2026-27 to date"
+   },
+   "extra_features": [
+    "team_cards_own_last10",
+    "opponent_provoked_cards_last10",
+    "balance",
+    "season_progress"
+   ],
+   "size": 200.0
+  },
   "corners": {
    "beta": [
     0.04784,
