@@ -55,6 +55,15 @@ class Phase(Folder):
         label, plan = schedule.phase(self.root, at("2026-12-05T00:10"))
         self.assertEqual((label, plan["night_day"]), ("night", "2026-12-04"))
 
+    def test_first_night_is_caught_up_after_midnight(self):
+        # Only a morning was ever recorded (the first night start was missed): the night still runs.
+        label, plan = schedule.phase(self.root, at("2026-12-09T07:10"))
+        schedule.done(self.root, plan)
+        label, plan = schedule.phase(self.root, at("2026-12-09T23:17"))
+        self.assertEqual((label, plan["night_day"]), ("night", "2026-12-09"))
+        schedule.done(self.root, plan)
+        self.assertEqual(schedule.phase(self.root, at("2026-12-09T23:27")), (None, None))
+
     def test_summer_time_morning_is_still_eight_in_rome(self):
         self.assertEqual(schedule.phase(self.root, at("2026-07-10T05:55")), (None, None))
         self.assertEqual(schedule.phase(self.root, at("2026-07-10T06:01"))[0], "morning")

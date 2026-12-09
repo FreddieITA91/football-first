@@ -63,9 +63,13 @@ def phase(folder, now):
     state = load(folder)
     if local.time() >= NIGHT and state.get("night") != today.isoformat():
         return "night", {"issue": False, "revise": False, "night_day": today.isoformat(), "prematch": []}
-    if local.time() < MORNING and state.get("night") not in (None, (today - timedelta(days=1)).isoformat()):
+    yesterday = (today - timedelta(days=1)).isoformat()
+    # A missed 23:55 start is caught up after midnight. The first night after the first
+    # morning counts too (no night recorded yet); only a store that never ran waits.
+    if (local.time() < MORNING and state.get("night") != yesterday
+            and (state.get("night") or state.get("morning")) is not None):
         return "night", {"issue": False, "revise": False,
-                         "night_day": (today - timedelta(days=1)).isoformat(), "prematch": []}
+                         "night_day": yesterday, "prematch": []}
     morning = local.time() >= MORNING and state.get("morning") != today.isoformat()
     prematch = due_prematch(folder, now)
     if morning and prematch:
