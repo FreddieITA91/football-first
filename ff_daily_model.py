@@ -5,6 +5,7 @@ import math
 from statistics import mean, median
 
 from ff_model import probabilities
+import ff_daily_cup as cup
 import ff_daily_markets as markets
 import ff_daily_select as select
 import ff_strength
@@ -323,7 +324,8 @@ def selection(fixture, extra, one_x_two, fair, prices, history=(), now=None, sta
         scores = [tuple(h["score"]) for h in history if h["competition"] == fixture["competition"]
                   and stamp(h["final_at"]) <= now]
         derived = select.derived_rates(scores)
-    ranked = select.choose(fixture["competition"], probs, derived)
+    tables = cup.CALIBRATION if derived is not None and extra.get("goals_source") == "cup_profile" else None
+    ranked = select.choose(fixture["competition"], probs, derived, tables)
     expected = {k: extra[k]["expected"] for k in select.FIELDS if extra.get(k)}
     if "expected_fouls" in extra:
         expected["fouls"] = extra["expected_fouls"]
@@ -352,19 +354,41 @@ def market_only(fixture, history, prices, odds, now, stamp):
     one_x_two = {k: normalized[i] for i, k in enumerate(OUTCOMES)}
     extra["selection"] = selection(fixture, extra, one_x_two, normalized, best_prices(odds, fixture, now, stamp),
                                    history, now, stamp)
-    return {"profiles": {"market_only": {**{k: normalized[i] for i, k in enumerate(OUTCOMES)},
-                                         "total_ge_3": over, "both_score": both}},
+    profiles = {"market_only": {**{k: normalized[i] for i, k in enumerate(OUTCOMES)},
+                                "total_ge_3": over, "both_score": both}}
+    diagnostics = {}
+    club = cup.profile(history, fixture, now, stamp)
+    if club:  # Challenger only: never tested against prices (ff_daily_cup.py).
+        profiles["cup_profile"] = {k: club[k] for k in KEYS}
+        diagnostics["cup_profile"] = {"leagues": club["leagues"], "league_games": club["league_games"],
+                                      "lambda_home": club["lambda_home"], "lambda_away": club["lambda_away"]}
+    return {"profiles": profiles,
             "markets": extra,
             "venue_counts": None, "team_profile": None, "xg": None,
             "market": {"provider": provider, "books": books, "fair_1x2": normalized, "movement": movement},
-            "diagnostics": {}, "tactical_context": {}, "news_context": [], "news_changes_probability": False}
+            "diagnostics": diagnostics, "tactical_context": {}, "news_context": [], "news_changes_probability": False}
+
+
+def cup_only(fixture, history, club, now, stamp):
+    """A cup match with no price and no venue history: the cup profile is the forecast."""
+    extra = secondary(fixture, history, now, stamp, club["matrix"], "cup_profile", None)
+    one_x_two = {k: club[k] for k in OUTCOMES}
+    extra["selection"] = selection(fixture, extra, one_x_two, None, {}, history, now, stamp)
+    return {"profiles": {"cup_profile": {k: club[k] for k in KEYS}},
+            "markets": extra, "venue_counts": None, "team_profile": None, "xg": None, "market": None,
+            "diagnostics": {"cup_profile": {"leagues": club["leagues"], "league_games": club["league_games"],
+                                            "lambda_home": club["lambda_home"], "lambda_away": club["lambda_away"]}},
+            "tactical_context": {}, "news_context": [], "news_changes_probability": False}
 
 
 def forecast(fixture, history, odds, signals, now, stamp):
     score_fit = fit(history, fixture, now, "score", stamp)
     if score_fit is None:
         prices = market(odds, fixture, now, stamp)
-        return market_only(fixture, history, prices, odds, now, stamp) if prices else None
+        if prices:
+            return market_only(fixture, history, prices, odds, now, stamp)
+        club = cup.profile(history, fixture, now, stamp)
+        return cup_only(fixture, history, club, now, stamp) if club else None
     goals, counts, _ = score_fit
     forms = {"base": probabilities(*goals)}
     xg = fit(history, fixture, now, "xg", stamp)

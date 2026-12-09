@@ -1,0 +1,97 @@
+"""Cup profile: a European cup match read from each club's domestic league form.
+
+A cup competition (Champions League, Europa League, Conference League) has too few
+same-competition results for the venue model, so the engine used only the price. This
+profile rates each club on its own league in the current season (from 1 July): goals
+scored and conceded per game relative to the league's mean, pulled towards it with K
+pseudo-games, and puts the leagues on one scale with a frozen league strength.
+
+Frozen parameters (ff_daily_cup.json): Poisson regression on CL and EL matches
+2017-18..2025-26 (openfootball results, 2,062 matches) with league form from
+football-data.co.uk. Leagues the engine does not store (Turkey, Belgium, Scotland,
+Greece...) were fitted as "other", like in use. Rolling test 2019-20..2025-26 (1,812
+matches, each season fitted on the earlier ones): 1X2 log loss 0.956 against 1.023 for
+ratings from cup results alone and 1.048 for constant rates. Tuning (window 240-540 days,
+current season, K 3-15, minimum games) moved log loss by less than 0.015; a 5-game
+minimum hurt early in the season, so a club counts from its first league game.
+Goal totals: no reliable gain over constant rates; BTTS is not separated at all.
+Not tested against bookmaker prices: no cup odds history was available. So where a price
+exists the market stays the forecast and this profile is only recorded as a challenger.
+
+CALIBRATION: decile tables for the market choice when the cup profile is the forecast.
+Market-choice replay on the same matches: hit 69.3% for a mean stated probability of
+71.7% (league tables: 69.7% for 75.6%), Brier gain over base rates 0.031 vs 0.028, better
+in 5 of 6 seasons; strong reads hit 75.1% for 79.3% stated.
+"""
+import json
+import math
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import ff_daily_markets as markets
+
+FROZEN = json.loads((Path(__file__).resolve().parent / "ff_daily_cup.json").read_text(encoding="utf-8"))
+CUPS = ("CL", "EL", "ECL")
+K = FROZEN["k"]
+MIN_GAMES = 1
+PARAMS = FROZEN["params"]
+CALIBRATION = FROZEN["calibration"]
+OTHER = 0.0
+ROME = ZoneInfo("Europe/Rome")
+
+
+def season_start(now):
+    local = now.astimezone(ROME)
+    return datetime(local.year if local.month >= 7 else local.year - 1, 7, 1, tzinfo=ROME)
+
+
+def domestic(history, team, now, stamp):
+    """(league, log attack ratio, log defence ratio, games) from the club's league this season."""
+    start = season_start(now)
+    recent = [r for r in history if r["competition"] in PARAMS["league"]
+              and start <= stamp(r["final_at"]) < now and stamp(r["observed_at"]) <= now]
+    games = {}
+    for r in recent:
+        for side in ("home", "away"):
+            if r[side] == team:
+                games.setdefault(r["competition"], []).append(r if side == "home" else
+                                                              {**r, "score": [r["score"][1], r["score"][0]]})
+    if not games:
+        return None, 0.0, 0.0, 0
+    league = max(sorted(games), key=lambda c: len(games[c]))
+    own = games[league]
+    pool = [r for r in recent if r["competition"] == league]
+    mean = sum(r["score"][0] + r["score"][1] for r in pool) / (2 * len(pool))
+    n = len(own)
+    scored = sum(r["score"][0] for r in own)
+    conceded = sum(r["score"][1] for r in own)
+    return (league, math.log((scored + K * mean) / (n + K) / mean),
+            math.log((conceded + K * mean) / (n + K) / mean), n)
+
+
+def profile(history, fixture, now, stamp):
+    """Cup profile for one fixture, or None outside cups or when neither club has a league form."""
+    if fixture["competition"] not in CUPS:
+        return None
+    home = domestic(history, fixture["home"], now, stamp)
+    away = domestic(history, fixture["away"], now, stamp)
+    if home[3] < MIN_GAMES and away[3] < MIN_GAMES:
+        return None
+    p = PARAMS
+    level = lambda d: p["league"].get(d[0], OTHER) if d[3] >= MIN_GAMES else OTHER
+    attack = lambda d: d[1] if d[3] >= MIN_GAMES else 0.0
+    defence = lambda d: d[2] if d[3] >= MIN_GAMES else 0.0
+    lh = math.exp(p["mu"] + p["home"] + p["attack"] * attack(home) + p["defence"] * defence(away)
+                  + level(home) - level(away))
+    la = math.exp(p["mu"] + p["attack"] * attack(away) + p["defence"] * defence(home) + level(away) - level(home))
+    matrix = markets.score_matrix(lh, la, 0.0)
+    out = {"home": 0.0, "draw": 0.0, "away": 0.0, "total_ge_3": 0.0, "both_score": 0.0}
+    for x, row in enumerate(matrix):
+        for y, q in enumerate(row):
+            out["home" if x > y else "draw" if x == y else "away"] += q
+            out["total_ge_3"] += q * (x + y >= 3)
+            out["both_score"] += q * (x > 0 and y > 0)
+    return {**out, "lambda_home": lh, "lambda_away": la, "matrix": matrix,
+            "leagues": [home[0] if home[3] >= MIN_GAMES else None, away[0] if away[3] >= MIN_GAMES else None],
+            "league_games": [home[3], away[3]]}

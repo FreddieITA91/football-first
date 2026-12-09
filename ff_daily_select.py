@@ -98,8 +98,8 @@ def probabilities(kind, mh, ma, model=None):
     return markets.count_markets(kind, mh, ma, PARAMS["count_models"][model or kind]["size"])
 
 
-def calibrated(key, p):
-    row = PARAMS["calibration"].get(key)
+def calibrated(key, p, tables=None):
+    row = (tables if tables is not None else PARAMS["calibration"]).get(key)
     v = row[min(int(p * 10), 9)] if row else None
     return p if v is None else min(max(v, 0.01), 0.99)
 
@@ -130,10 +130,11 @@ def derived_rates(scores):
             for k in keys if k in seen}
 
 
-def choose(competition, probs, rates=None):
+def choose(competition, probs, rates=None, calibration=None):
     """Rank markets for one match. probs: market key -> raw probability. None if nothing to rank.
 
-    rates: base rates to use when the frozen parameters have none for the competition."""
+    rates: base rates to use when the frozen parameters have none for the competition.
+    calibration: decile tables replacing the leagues' ones (cup profile forecasts)."""
     rates = PARAMS["base_rates"].get(competition) or rates
     if not rates:
         return None
@@ -141,7 +142,7 @@ def choose(competition, probs, rates=None):
     for key, p in probs.items():
         if key not in rates or not 0 < p < 1:
             continue
-        pc, base = calibrated(key, p), rates[key]
+        pc, base = calibrated(key, p, calibration), rates[key]
         fam = family(key)
         score = (pc - base) ** 2 * PARAMS["reliability"].get(fam, 0.0)
         yes = pc >= 0.5
@@ -156,7 +157,7 @@ def choose(competition, probs, rates=None):
     sides = {}
     for key, p in probs.items():
         if 0 < p < 1:
-            pc = calibrated(key, p)
+            pc = calibrated(key, p, calibration)
             sides[(key, "yes")], sides[(key, "no")] = pc, 1 - pc
     return {"chosen": best, "strong": best["score"] >= PARAMS["strong_score"],
             "alternatives": ranked[1:4], "threshold": PARAMS["strong_score"], "probabilities": sides}

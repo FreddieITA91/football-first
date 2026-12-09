@@ -436,6 +436,43 @@ Not validated: there is no Champions League odds history to replay. Example (9 D
 goals (over 2.5 66% vs 54%, home win 51% vs 43%), so balanced matches priced near 2.8 goals
 tend to get "under" team-goal reads, all flagged as weak.
 
+### Cup profile from domestic league form (ff_daily_cup.py)
+
+A cup match (CL, EL, ECL) has too little same-competition history for the venue model.
+`ff_daily_cup.profile` rates each club on its own league this season (from 1 July; goals
+for and against per game relative to the league mean, K = 6 pseudo-games) and puts the
+leagues on one scale with a frozen strength (`ff_daily_cup.json`: PL 0.48, BL1 0.35,
+PD 0.34, SA 0.31, FL1 0.26, PPL 0.12, DED 0.11, any other league 0).
+
+Rolling test on CL and EL 2019-20..2025-26 (1,812 matches; openfootball results and
+football-data.co.uk league results; each season fitted on the earlier ones):
+
+| Model | 1X2 log loss | RPS | Over 2.5 Brier | BTTS Brier |
+|---|---|---|---|---|
+| Constant rates | 1.048 | 0.235 | 0.245 | 0.254 |
+| Ratings from cup results only | 1.023 | 0.216 | 0.276 | 0.274 |
+| Cup profile, league form this season | 0.956 | 0.202 | 0.245 | 0.251 |
+| Cup profile, last 540 days (not used: the engine holds one season) | 0.950 | 0.200 | 0.242 | 0.251 |
+
+Tuning (window 240-540 days or current season, K 3-15, minimum games 1 or 5) moved log
+loss by less than 0.015; a 5-game minimum hurt early in the season. The 1X2 gain over
+cup-only ratings has a paired bootstrap 95% CI of 0.044-0.098 and holds in 6 of 7
+seasons. Goal totals gain nothing reliable and BTTS is not separated at all.
+
+Calibration: 1X2 is close (home wins slightly under-forecast, away favourites and draws
+slightly over); over 2.5 is too spread (73% forecasts came in at 66%). Market choice
+replay with derived base rates: with the leagues' calibration tables the chosen markets
+hit 69.7% for a stated 75.6%; with cup decile tables (`calibration` in
+`ff_daily_cup.json`, 60 pseudo-matches) 69.3% for 71.7%, Brier gain over base rates
+0.031 vs 0.028, better in 5 of 6 seasons; strong reads hit 75.1% for 79.3% stated. The
+cup tables apply only when the cup profile is the forecast.
+
+It was not tested against bookmaker prices (no cup odds history), so:
+
+- with a price, the market stays the forecast (`market_only`) and `cup_profile` is
+  recorded as a challenger profile, with its leagues and goal rates in diagnostics;
+- without a price, `cup_profile` is the forecast (decision `cup_profile_forecast`).
+
 ### Frozen parameters
 
 `ff_daily_selection.json` holds the parameters, learned on 2024-25 and 2025-26 and checked
