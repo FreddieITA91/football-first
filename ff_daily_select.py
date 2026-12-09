@@ -70,8 +70,31 @@ def expected_v2(kind, main, cross, fair_1x2=None):
     return means[0], means[1]
 
 
-def probabilities(kind, mh, ma):
-    return markets.count_markets(kind, mh, ma, PARAMS["count_models"][kind]["size"])
+def expected_cards_v3(main, cross, fair_1x2, recent, progress):
+    """Cards v3: v2 plus each club's cards over its last 10 games (own, and provoked in
+    opponents), match balance from the price and season progress. recent: ((own, provoked)
+    home, (own, provoked) away) means. Rolling re-test 2017-18..2026-27: better than v2 in all
+    ten seasons; standings (rank, direct clash, relegation fight) added nothing and are left out.
+    """
+    model = PARAMS["count_models"]["cards_v3"]
+    v, c = shrunk(*main), shrunk(*cross)
+    lg, clg = main[2], cross[2]
+    level = (lg[0] + lg[1]) / 2
+    strength = log_ratio(fair_1x2[0], fair_1x2[2])
+    balance = 1 - abs(fair_1x2[0] - fair_1x2[2])
+    means = []
+    for i, (own, opp) in enumerate(((0, 1), (2, 3))):
+        mine, theirs = recent[i], recent[1 - i]
+        x = [1.0, float(i == 0), log_ratio(v[own], lg[i]), log_ratio(v[opp], lg[i]),
+             log_ratio(c[own], clg[i]), log_ratio(c[opp], clg[i]), strength if i == 0 else -strength,
+             log_ratio(mine[0], level), log_ratio(theirs[1], level), balance, min(max(progress, 0.0), 1.0)]
+        eta = math.log(lg[i]) + sum(b * xi for b, xi in zip(model["beta"], x))
+        means.append(math.exp(min(eta, 5.0)))
+    return means[0], means[1]
+
+
+def probabilities(kind, mh, ma, model=None):
+    return markets.count_markets(kind, mh, ma, PARAMS["count_models"][model or kind]["size"])
 
 
 def calibrated(key, p):

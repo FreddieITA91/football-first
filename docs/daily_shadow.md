@@ -319,6 +319,33 @@ the cross-signal (shots, fouls or shots on target) from the season result files;
 corners and cards fall back to the earlier model and shots are not forecast.
 `ff_daily_fdcouk` now also stores fouls (HF, AF).
 
+### Cards v3: match balance and card-prone clubs
+
+Owner's hypothesis (2026-12-09): cards depend on more than the referee: the clubs' own card
+and foul record, foul-prone players, a balanced one-on-one match, formations and the
+standings. Tested on the same ten seasons (17,603 matches with every input), models fitted on
+the two seasons before each test season (`audit/market_selection/cards_eval.py`):
+
+| Cards model | Brier gain over base rate (95% CI) |
+|---|---|
+| v2 (venue cards and fouls, price strength) | 0.0038 (0.0034-0.0041) |
+| v3 (v2 + last-10 cards own and provoked, balance, standings) | 0.0073 (0.0069-0.0078) |
+
+v3 beat v2 in all ten seasons and in every subgroup (balanced, direct clash in the table,
+relegation fight, clear favourite). What carries the gain: match balance (1 - |p1 - p2| from
+the price; the strongest term), cards provoked in opponents over the last 10 games and the
+club's own cards over the last 10. Rank, points gap, direct clash and relegation fight added
+nothing (coefficients near zero, changing sign across seasons), so the engine leaves them out.
+The reduced model (`cards_freeze.py`) scores as well as the full one; frozen on 2024-25 and
+2025-26 and checked once on 2026-27 (605 matches): Brier 0.2088 against 0.2117 for v2 and
+0.2243 for the base rate. It needs the price and five games with cards for each club;
+otherwise cards fall back to v2. The market-choice reliability of cards (0.14) and its
+calibration were learned with v2 and are kept, which is conservative.
+
+Not tested: foul-prone players, lineups and formations. No feed in the system supplies them
+(the `player` evidence role exists but no provider is configured), and football-data.co.uk
+has only team totals.
+
 ### Price check: risk against reward
 
 Same ten seasons, prices as published in the files (average and best over books):

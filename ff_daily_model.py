@@ -229,6 +229,34 @@ def venue_stat(history, fixture, now, stamp, field):
     return {"values": values, "counts": counts, "league": league, "provider": provider, "league_n": league_n}
 
 
+def team_cards(history, fixture, now, stamp, team, last=10, minimum=5):
+    """(cards received, cards provoked in opponents) per game over the club's last games in this
+    competition and season, all venues; None with fewer than `minimum` games carrying cards."""
+    played = sorted((r for r in history if r["competition"] == fixture["competition"]
+                     and r["season"] == fixture["season"] and team in (r["home"], r["away"])
+                     and stamp(r["final_at"]) < now and stamp(r["observed_at"]) <= now
+                     and r["match_id"] != fixture["match_id"]), key=lambda r: stamp(r["final_at"]), reverse=True)
+    pairs = []
+    for r in played:
+        values = [m["metrics"]["cards"] for m in r.get("tactical", [])
+                  if "cards" in m["metrics"] and stamp(m["observed_at"]) <= now]
+        if not values:
+            continue
+        home, away = values[0]
+        pairs.append((home, away) if r["home"] == team else (away, home))
+        if len(pairs) == last:
+            break
+    if len(pairs) < minimum:
+        return None
+    return mean(p[0] for p in pairs), mean(p[1] for p in pairs)
+
+
+def season_games(history, fixture, now, stamp, team):
+    return sum(1 for r in history if r["competition"] == fixture["competition"] and r["season"] == fixture["season"]
+               and team in (r["home"], r["away"]) and stamp(r["final_at"]) < now
+               and stamp(r["observed_at"]) <= now and r["match_id"] != fixture["match_id"])
+
+
 def secondary(fixture, history, now, stamp, matrix, source, fair=None):
     """Goal lines, multigol, team goals, BTTS, corners, cards, shots and shots on target.
 
@@ -246,7 +274,16 @@ def secondary(fixture, history, now, stamp, matrix, source, fair=None):
         if main is None:
             out[kind] = None
             continue
-        if cross is not None:
+        recent = None
+        if kind == "cards" and cross is not None and fair:
+            recent = [team_cards(history, fixture, now, stamp, club) for club in (fixture["home"], fixture["away"])]
+            recent = None if None in recent else recent
+        if recent is not None:
+            progress = season_games(history, fixture, now, stamp, fixture["home"]) / 34
+            mh, ma = select.expected_cards_v3((main["values"], main["counts"], main["league"]),
+                                              (cross["values"], cross["counts"], cross["league"]), fair, recent, progress)
+            probs, model = select.probabilities(kind, mh, ma, "cards_v3"), "v3"
+        elif cross is not None:
             mh, ma = select.expected_v2(kind, (main["values"], main["counts"], main["league"]),
                                         (cross["values"], cross["counts"], cross["league"]), fair)
             probs, model = select.probabilities(kind, mh, ma), "v2"
