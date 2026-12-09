@@ -156,6 +156,11 @@ def selection_lines(sel):
     elif price:
         lines.append(f"**Quota:** non presente nei feed del sistema. Avrebbe senso solo da {price['min_odds']:.2f} in su; "
                      "senza una quota verificata resta solo pronostico.")
+    view = sel.get("market_view")
+    if view:
+        say = ("motore e mercato non concordano: pronostico da prendere con cautela" if view["disagree"]
+               else "motore e mercato concordano")
+        lines.append(f"**Mercato:** {pct(view['probability'])} per lo stesso esito ({view['bookmaker']}), {say}.")
     alt = price.get("value_alternative")
     if alt:
         lines.append(f"_Quota con valore su un altro esito: {side_label(alt['key'], alt['side'])} a {alt['odds']:.2f} "

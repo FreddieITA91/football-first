@@ -154,6 +154,43 @@ class Bsd(Folder):
         self.assertTrue(bsd.token_ok("abc_DEF-123" * 3))
 
 
+class MarketView(unittest.TestCase):
+    FIXTURE = {"match_id": "fd-100", "kickoff": dt(T + timedelta(hours=8))}
+
+    def test_odds_rows_read_every_quoted_goal_market_and_skip_nulls(self):
+        from datetime import datetime
+        payload = {"odds": {"home_win": 2.1, "draw": 3.3, "away_win": 3.6, "over_15_goals": 1.3, "under_15_goals": 3.4,
+                            "over_25_goals": 1.9, "under_25_goals": 1.95, "over_35_goals": None, "under_35_goals": 1.5,
+                            "btts_yes": 1.8, "btts_no": 2.0}}
+        rows = bsd.odds_rows(payload, "h", self.FIXTURE, 7, datetime.fromisoformat(dt(T)))
+        self.assertEqual([r["market"] for r in rows], ["1X2_FT", "OU15_FT", "OU25_FT", "BTTS_FT"])
+
+    def test_market_view_removes_the_margin_and_flags_a_disagreement(self):
+        from ff_daily import stamp
+        import ff_daily_model as model
+        base = {"provider": bsd.PROVIDER, "match_id": "fd-100", "observed_at": dt(T - timedelta(hours=1)),
+                "bookmaker": bsd.BOOK, "kickoff": self.FIXTURE["kickoff"]}
+        rows = [{**base, "market": "BTTS_FT", "decimal": [1.8, 2.0]},
+                {**base, "market": "OU35_FT", "decimal": [1.01, 1.01]},  # Margin far out of bounds: ignored.
+                {**base, "market": "BTTS_FT", "decimal": [1.7, 2.1], "observed_at": dt(T - timedelta(hours=7))}]
+        view = model.market_view(rows, self.FIXTURE, T, stamp)
+        self.assertEqual(set(view), {("btts", "yes"), ("btts", "no")})
+        p = (1 / 1.8) / (1 / 1.8 + 1 / 2.0)
+        self.assertAlmostEqual(view[("btts", "yes")]["probability"], p)
+        chosen = {"key": "btts", "side": "no", "probability": 0.62}
+        ranked = {"chosen": chosen, "strong": False, "alternatives": [], "probabilities": {("btts", "no"): 0.62}}
+        import ff_daily_select as select
+        original = select.choose
+        select.choose = lambda *a, **k: ranked
+        try:
+            sel = model.selection({"match_id": "fd-100", "competition": "SA"}, {"goals": {}}, {"home": .4, "draw": .3, "away": .3},
+                                  None, {}, view=view)
+        finally:
+            select.choose = original
+        self.assertAlmostEqual(sel["market_view"]["gap"], 0.62 - (1 - p))
+        self.assertTrue(sel["market_view"]["disagree"])
+
+
 class ConsensusPrice(unittest.TestCase):
     def rows(self, book):
         base = {"provider": bsd.PROVIDER, "match_id": "fd-100", "observed_at": dt(T - timedelta(hours=1)),

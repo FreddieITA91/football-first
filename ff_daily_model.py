@@ -198,6 +198,41 @@ def best_prices(rows, fixture, now, stamp):
     return best
 
 
+VIEW_MARKETS = {"1X2_FT": [("home", "yes"), ("draw", "yes"), ("away", "yes")],
+                "OU15_FT": [("goals_over_1.5", "yes"), ("goals_over_1.5", "no")],
+                "OU25_FT": [("goals_over_2.5", "yes"), ("goals_over_2.5", "no")],
+                "OU35_FT": [("goals_over_3.5", "yes"), ("goals_over_3.5", "no")],
+                "BTTS_FT": [("btts", "yes"), ("btts", "no")]}
+VIEW_GAP = 0.10  # Engine and market this far apart: the pick is flagged as a disagreement.
+
+
+def market_view(rows, fixture, now, stamp):
+    """Margin-free probability per outcome from the latest quotes of the last six hours.
+
+    Consensus books count here: this is what the market thinks, not a price to play.
+    (key, side) -> {"probability", "bookmaker", "provider"}; the first book by name wins a tie."""
+    latest = {}
+    for r in rows:
+        kind = r.get("market", "1X2_FT")
+        prices = r.get("decimal")
+        if (r.get("match_id") != fixture["match_id"] or kind not in VIEW_MARKETS or not isinstance(prices, list)
+                or len(prices) != len(VIEW_MARKETS[kind]) or not all(bounded_number(p, 1.01, 1000) for p in prices)
+                or not MARGIN[0] <= sum(1 / x for x in prices) - 1 <= MARGIN[1]):
+            continue
+        at = stamp(r["observed_at"])
+        if not now - timedelta(hours=6) <= at <= now:
+            continue
+        key = (kind, r["provider"], r["bookmaker"])
+        if key not in latest or latest[key][0] < at:
+            latest[key] = (at, prices)
+    view = {}
+    for (kind, provider, book), (_, prices) in sorted(latest.items()):
+        total = sum(1 / x for x in prices)
+        for name, price in zip(VIEW_MARKETS[kind], prices):
+            view.setdefault(name, {"probability": (1 / price) / total, "bookmaker": book, "provider": provider})
+    return view
+
+
 def league_rates(rows, fixture, now, stamp):
     """Season-to-date over-2.5 and both-score rates, add-one smoothed (0.5 with no history)."""
     seen = [r["score"] for r in rows if r["competition"] == fixture["competition"]
@@ -309,7 +344,7 @@ def secondary(fixture, history, now, stamp, matrix, source, fair=None):
     return out
 
 
-def selection(fixture, extra, one_x_two, fair, prices, history=(), now=None, stamp=None):
+def selection(fixture, extra, one_x_two, fair, prices, history=(), now=None, stamp=None, view=None):
     """Chosen market, readability, match patterns and price check for one forecast.
 
     A competition without frozen base rates (Champions League...) gets them from its own
@@ -334,6 +369,10 @@ def selection(fixture, extra, one_x_two, fair, prices, history=(), now=None, sta
         return {"chosen": None, "patterns": tags}
     price = select.price_check(ranked, prices)
     out = {**{k: v for k, v in ranked.items() if k != "probabilities"}, "patterns": tags, "price": price}
+    seen = (view or {}).get((ranked["chosen"]["key"], ranked["chosen"]["side"]))
+    if seen:  # What the market gives the same pick, beside the engine's own figure.
+        gap = ranked["chosen"]["probability"] - seen["probability"]
+        out["market_view"] = {**seen, "gap": gap, "disagree": abs(gap) >= VIEW_GAP}
     if derived is not None:
         out["base_rates"] = {"source": "competition_results", "results": len(scores)}
     return out
@@ -353,7 +392,7 @@ def market_only(fixture, history, prices, odds, now, stamp):
     extra = secondary(fixture, history, now, stamp, implied, "market_implied", normalized)
     one_x_two = {k: normalized[i] for i, k in enumerate(OUTCOMES)}
     extra["selection"] = selection(fixture, extra, one_x_two, normalized, best_prices(odds, fixture, now, stamp),
-                                   history, now, stamp)
+                                   history, now, stamp, market_view(odds, fixture, now, stamp))
     profiles = {"market_only": {**{k: normalized[i] for i, k in enumerate(OUTCOMES)},
                                 "total_ge_3": over, "both_score": both}}
     diagnostics = {}
@@ -443,7 +482,7 @@ def forecast(fixture, history, odds, signals, now, stamp):
     extra = secondary(fixture, history, now, stamp, matrix, source, fair)
     one_x_two = profiles["market"] if prices else model
     extra["selection"] = selection(fixture, extra, one_x_two, fair, best_prices(odds, fixture, now, stamp),
-                                   history, now, stamp)
+                                   history, now, stamp, market_view(odds, fixture, now, stamp))
     tactical = {}
     for metric in ("shots", "shots_on_target", "corners", "possession_pct", "pressures"):
         sample = fit(history, fixture, now, metric, stamp)

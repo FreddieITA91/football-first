@@ -2,7 +2,8 @@
 
 Same contract as the API-Football adapter: lineups and absences are `news` rows
 (context only, they do not change the model probabilities); the free consensus
-1X2 and over/under 2.5 prices are `market` rows with bookmaker `bsd-consensus`.
+1X2, over/under 1.5, 2.5 and 3.5 and both-teams-to-score prices are `market` rows with bookmaker
+`bsd-consensus`; the model uses 1X2 and over/under 2.5, the others only as the market view of a pick.
 Clubs are matched to Football-Data.org ids by kickoff time on matches already in
 the store, never by name.
 
@@ -198,7 +199,10 @@ def odds_rows(payload, digest, fixture, api, observed):
         return []
     rows = []
     for market, keys in (("1X2_FT", ("home_win", "draw", "away_win")),
-                         ("OU25_FT", ("over_25_goals", "under_25_goals"))):
+                         ("OU15_FT", ("over_15_goals", "under_15_goals")),
+                         ("OU25_FT", ("over_25_goals", "under_25_goals")),
+                         ("OU35_FT", ("over_35_goals", "under_35_goals")),
+                         ("BTTS_FT", ("btts_yes", "btts_no"))):
         try:
             prices = [float(odds[k]) for k in keys]
         except (KeyError, TypeError, ValueError):
