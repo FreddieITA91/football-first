@@ -79,10 +79,21 @@ class Choice(unittest.TestCase):
     def test_clear_favourite_is_a_strong_read_and_alternatives_follow(self):
         probs = {"home": .82, "draw": .12, "away": .06, "btts": .45, "goals_over_2.5": .55}
         out = select.choose("SA", probs)
-        self.assertEqual((out["chosen"]["key"], out["chosen"]["side"]), ("home", "yes"))
+        # An 82% favourite is above the pick cap: the match is a strong read, the pick is another market.
         self.assertTrue(out["strong"])
+        self.assertLessEqual(out["chosen"]["probability"], select.MAX_PICK)
+        self.assertIn(("home", "yes"), [(a["key"], a["side"]) for a in out["alternatives"]])
         self.assertEqual(len(out["alternatives"]), 3)
         self.assertIsNone(select.choose("XX", probs))
+
+    def test_pick_skips_reads_above_the_cap_and_keeps_them_as_alternatives(self):
+        probs = {"home": .90, "draw": .07, "away": .03, "btts": .45, "goals_over_2.5": .55}
+        out = select.choose("SA", probs)
+        self.assertLessEqual(out["chosen"]["probability"], select.MAX_PICK)
+        self.assertIn("home", [a["key"] for a in out["alternatives"]])
+        # Nothing under the cap: the best read stays the pick.
+        only = select.choose("SA", {"home": .95, "draw": .04, "away": .01})
+        self.assertEqual((only["chosen"]["key"], only["chosen"]["side"]), ("home", "yes"))
 
     def test_balanced_match_without_signal_is_weak(self):
         out = select.choose("SA", {"home": .36, "draw": .29, "away": .35, "btts": .52})
