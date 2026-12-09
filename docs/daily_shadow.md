@@ -420,6 +420,26 @@ Match types (pre-match, thresholds from the two earlier seasons): in balanced ma
 shot dominance read best (about 0.11). "Nervous" and "foul-heavy" matches do not make cards
 readable (gain about 0.005): an earlier one-season result that suggested so did not hold.
 
+### Pick cap: no pick above 75%
+
+The chosen market is the best-scoring read whose side is at most 75% likely
+(`select.MAX_PICK`); the reads above the cap stay in `alternatives`, and `strong` still
+describes the best read overall (how readable the match is). Owner request 2026-12-09: an
+86% "team under 2.5" is too obvious to play. Same ten-season league replay as above
+(19,579 matches, models learned on the two seasons before each):
+
+| Pick rule | Hit | Stated | Mean fair odds | Brier gain | Seasons > 0 |
+|---|---|---|---|---|---|
+| No cap (before) | 68.8% | 72.6% | 1.41 | 0.054 | 10/10 |
+| At most 80% | 64.9% | 67.9% | 1.49 | 0.051 | 10/10 |
+| At most 75% (used) | 61.9% | 64.0% | 1.58 | 0.048 | 10/10 |
+| At most 70% | 60.0% | 61.4% | 1.64 | 0.045 | 10/10 |
+
+Cups (CL and EL 2020-21..2025-26, cup profile and cup tables): hit 63.1% for 63.4%
+stated, Brier gain 0.031 as without the cap, positive in 6 of 6 seasons. Multigol and
+BTTS are still rarely picked: their family reliability out of sample is 0 and 0.36.
+Fair odds are not prices: only 1X2 and over/under 2.5 get a price check.
+
 ### Competitions without frozen base rates (Champions League)
 
 The frozen base rates cover the six leagues only, so before this the engine ranked no

@@ -104,6 +104,7 @@ def calibrated(key, p, tables=None):
     return p if v is None else min(max(v, 0.01), 0.99)
 
 
+MAX_PICK = 0.75  # Highest probability a pick may have; see choose().
 DERIVED_PRIOR = 20  # Pseudo-matches of the six-league mean behind a derived base rate.
 DERIVED_MIN = 10
 
@@ -152,14 +153,21 @@ def choose(competition, probs, rates=None, calibration=None):
     if not ranked:
         return None
     ranked.sort(key=lambda r: (-r["score"], r["key"]))
-    best = ranked[0]
+    # The pick is the best read whose side is at most MAX_PICK likely: an 86% "under 2.5" is too
+    # obvious to play. Ten-season league replay: hit 61.9% at mean fair odds 1.58 (no cap: 68.8%
+    # at 1.41), Brier gain over base rates still positive in 10 of 10 seasons.
+    # "strong" still says how readable the match is: the best read, capped or not.
+    readable = ranked[0]["score"] >= PARAMS["strong_score"]
+    best = next((r for r in ranked if r["probability"] <= MAX_PICK), ranked[0])
+    ranked.remove(best)
+    ranked.insert(0, best)
     # Calibrated probability of each side, for the price check of priced outcomes.
     sides = {}
     for key, p in probs.items():
         if 0 < p < 1:
             pc = calibrated(key, p, calibration)
             sides[(key, "yes")], sides[(key, "no")] = pc, 1 - pc
-    return {"chosen": best, "strong": best["score"] >= PARAMS["strong_score"],
+    return {"chosen": best, "strong": readable,
             "alternatives": ranked[1:4], "threshold": PARAMS["strong_score"], "probabilities": sides}
 
 
