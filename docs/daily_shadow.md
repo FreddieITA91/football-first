@@ -431,6 +431,34 @@ Not validated: there is no Champions League odds history to replay. Example (9 D
 goals (over 2.5 66% vs 54%, home win 51% vs 43%), so balanced matches priced near 2.8 goals
 tend to get "under" team-goal reads, all flagged as weak.
 
+### Cup profile from domestic league form (ff_daily_cup.py)
+
+A cup match (CL, EL, ECL) has too little same-competition history for the venue model.
+`ff_daily_cup.profile` rates each club on its own league over the last 365 days (goals
+for and against per game relative to the league mean, K = 6 pseudo-games) and puts the
+leagues on one scale with a frozen strength (PL 0.42, BL1 0.29, PD 0.28, SA 0.25, FL1
+0.18, DED 0.03, PPL 0.01, any other league 0).
+
+Rolling test on CL and EL 2019-20..2025-26 (1,812 matches; openfootball results and
+football-data.co.uk league results; each season fitted on the earlier ones):
+
+| Model | 1X2 log loss | RPS | Over 2.5 Brier | BTTS Brier |
+|---|---|---|---|---|
+| Constant rates | 1.048 | 0.235 | 0.245 | 0.254 |
+| Ratings from cup results only | 1.023 | 0.216 | 0.276 | 0.274 |
+| Cup profile (league form) | 0.952 | 0.201 | 0.243 | 0.251 |
+
+The 1X2 gain over cup-only ratings is 0.071 (paired bootstrap 95% CI 0.044-0.098),
+better in 6 of 7 seasons; goal totals gain nothing reliable. It was not tested against
+bookmaker prices (no cup odds history), so:
+
+- with a price, the market stays the forecast (`market_only`) and `cup_profile` is
+  recorded as a challenger profile, with its leagues and goal rates in diagnostics;
+- without a price, `cup_profile` is the forecast (decision `cup_profile_forecast`).
+
+In use the engine holds only the current season's league results, so early in a
+season the form rests on fewer games than in the test (where it had up to 38).
+
 ### Frozen parameters
 
 `ff_daily_selection.json` holds the parameters, learned on 2024-25 and 2025-26 and checked

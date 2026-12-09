@@ -25,6 +25,7 @@ SKIP_LABEL = {"not_eligible": "già iniziate, finite o non programmate",
               "already_issued": "pronostico già emesso", "stale_fixture": "calendario non aggiornato",
               "reported_finished": "risultato già riportato", "fixture_conflict": "fonti in disaccordo",
               "market_only_forecast": "emesse solo dalla quota",
+              "cup_profile_forecast": "di coppa, emesse dal profilo di campionato (senza quota)",
               "revision_unavailable": "revisione non possibile (resta la prima stima)",
               "deferred_schedule": "in attesa del giro delle 8:00",
               "awaiting_lineups": "in attesa delle formazioni ufficiali"}
