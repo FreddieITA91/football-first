@@ -147,7 +147,7 @@ def normalize(row, kind, sources, now):
     if kind == "market":
         identifier(row["bookmaker"])
         prices = row["decimal"]
-        size = {"1X2_FT": 3, "OU25_FT": 2}.get(row["market"])
+        size = {"1X2_FT": 3, "OU15_FT": 2, "OU25_FT": 2, "OU35_FT": 2, "BTTS_FT": 2}.get(row["market"])
         if (size is None or not at < stamp(row["kickoff"]) or type(prices) is not list
                 or len(prices) != size or not all(bounded_number(p, 1.01, 1000) for p in prices)):
             raise ValueError("Malformed or late odds")

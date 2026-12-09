@@ -553,6 +553,17 @@ prices) and `learn_params.py CODE_DIR DATA_ROOT PARAMS.json CHECK.json` (frozen 
 DATA_ROOT holds one folder per season code (1516 ... 2627) with the six season CSVs from
 football-data.co.uk/mmz4281/. The data files are not stored in the repository.
 
+### Market view of the pick
+
+BSD's consensus odds also quote over/under 1.5 and 3.5 and both teams to score (`OU15_FT`,
+`OU35_FT`, `BTTS_FT` market rows). They are averages over books, not a price anyone can take,
+so they never mark a play. With the 1X2 and over/under 2.5 rows they give
+`selection.market_view`: the market's margin-free probability for the chosen pick (latest quote
+of the last six hours per book), the gap to the engine's figure and `disagree` when the two are
+at least 10 points apart. The page prints it under the pick. It changes no pick: no stored
+season has those markets' odds to test a rule on, so the live log has to show first whether
+disagreements are worth acting on.
+
 ## Second result origin, tactical data and over 2.5 market
 
 ### Season result files
