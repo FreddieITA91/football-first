@@ -324,7 +324,8 @@ def selection(fixture, extra, one_x_two, fair, prices, history=(), now=None, sta
         scores = [tuple(h["score"]) for h in history if h["competition"] == fixture["competition"]
                   and stamp(h["final_at"]) <= now]
         derived = select.derived_rates(scores)
-    ranked = select.choose(fixture["competition"], probs, derived)
+    tables = cup.CALIBRATION if derived is not None and extra.get("goals_source") == "cup_profile" else None
+    ranked = select.choose(fixture["competition"], probs, derived, tables)
     expected = {k: extra[k]["expected"] for k in select.FIELDS if extra.get(k)}
     if "expected_fouls" in extra:
         expected["fouls"] = extra["expected_fouls"]

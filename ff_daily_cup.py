@@ -2,38 +2,53 @@
 
 A cup competition (Champions League, Europa League, Conference League) has too few
 same-competition results for the venue model, so the engine used only the price. This
-profile rates each club on its own league: goals scored and conceded per game over the
-last 365 days, relative to its league's mean and pulled towards it with K pseudo-games,
-and puts the leagues on one scale with a frozen league strength.
+profile rates each club on its own league in the current season (from 1 July): goals
+scored and conceded per game relative to the league's mean, pulled towards it with K
+pseudo-games, and puts the leagues on one scale with a frozen league strength.
 
-Frozen parameters: Poisson regression on CL and EL matches 2017-18..2025-26 (openfootball
-results, 2,062 matches) with domestic form from football-data.co.uk. Leagues the engine
-does not store (Turkey, Belgium, Scotland, Greece...) were fitted as "other", like in use.
-Rolling test 2019-20..2025-26 (1,812 matches, each season fitted on the earlier ones):
-1X2 log loss 0.952 against 1.023 for ratings from cup results alone (paired bootstrap
-95% CI of the gain 0.044-0.098) and 1.048 for constant rates; better in 6 of 7 seasons.
-Goal totals: no reliable gain over constant rates (over 2.5 Brier 0.2433 vs 0.2446).
+Frozen parameters (ff_daily_cup.json): Poisson regression on CL and EL matches
+2017-18..2025-26 (openfootball results, 2,062 matches) with league form from
+football-data.co.uk. Leagues the engine does not store (Turkey, Belgium, Scotland,
+Greece...) were fitted as "other", like in use. Rolling test 2019-20..2025-26 (1,812
+matches, each season fitted on the earlier ones): 1X2 log loss 0.956 against 1.023 for
+ratings from cup results alone and 1.048 for constant rates. Tuning (window 240-540 days,
+current season, K 3-15, minimum games) moved log loss by less than 0.015; a 5-game
+minimum hurt early in the season, so a club counts from its first league game.
+Goal totals: no reliable gain over constant rates; BTTS is not separated at all.
 Not tested against bookmaker prices: no cup odds history was available. So where a price
 exists the market stays the forecast and this profile is only recorded as a challenger.
+
+CALIBRATION: decile tables for the market choice when the cup profile is the forecast.
+Market-choice replay on the same matches: hit 69.3% for a mean stated probability of
+71.7% (league tables: 69.7% for 75.6%), Brier gain over base rates 0.031 vs 0.028, better
+in 5 of 6 seasons; strong reads hit 75.1% for 79.3% stated.
 """
+import json
 import math
-from datetime import timedelta
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import ff_daily_markets as markets
 
+FROZEN = json.loads((Path(__file__).resolve().parent / "ff_daily_cup.json").read_text(encoding="utf-8"))
 CUPS = ("CL", "EL", "ECL")
-WINDOW_DAYS = 365
-K = 6
-MIN_GAMES = 5
-PARAMS = {"mu": 0.1727, "home": 0.2392, "attack": 0.8394, "defence": 0.5899,
-          "league": {"PL": 0.4185, "BL1": 0.2869, "PD": 0.2761, "SA": 0.2455, "FL1": 0.182,
-                     "DED": 0.0262, "PPL": 0.0097}}
+K = FROZEN["k"]
+MIN_GAMES = 1
+PARAMS = FROZEN["params"]
+CALIBRATION = FROZEN["calibration"]
 OTHER = 0.0
+ROME = ZoneInfo("Europe/Rome")
+
+
+def season_start(now):
+    local = now.astimezone(ROME)
+    return datetime(local.year if local.month >= 7 else local.year - 1, 7, 1, tzinfo=ROME)
 
 
 def domestic(history, team, now, stamp):
-    """(league, log attack ratio, log defence ratio, games) from the club's league over the window."""
-    start = now - timedelta(days=WINDOW_DAYS)
+    """(league, log attack ratio, log defence ratio, games) from the club's league this season."""
+    start = season_start(now)
     recent = [r for r in history if r["competition"] in PARAMS["league"]
               and start <= stamp(r["final_at"]) < now and stamp(r["observed_at"]) <= now]
     games = {}

@@ -3,6 +3,7 @@ import unittest
 
 import ff_daily_cup as cup
 import ff_daily_model as model
+import ff_daily_select as select
 
 T = datetime(2026, 12, 9, 12, tzinfo=timezone.utc)
 
@@ -64,6 +65,14 @@ class CupProfile(unittest.TestCase):
         self.assertIn("market_only", priced["profiles"])
         self.assertIn("cup_profile", priced["profiles"])
         self.assertEqual(priced["diagnostics"]["cup_profile"]["leagues"], ["PL", "DED"])
+
+    def test_only_this_season_counts_and_cup_tables_calibrate_the_choice(self):
+        hist = league("PL", "fd-ars", "fd-mid")
+        old = [game("PL", "fd-ars", f"fd-o{i}", [0, 4], 200 + i) for i in range(10)]  # Before 1 July.
+        f = {"competition": "CL", "home": "fd-ars", "away": "fd-zzz", "match_id": "m", "season": "2026"}
+        self.assertEqual(cup.profile(hist + old, f, T, stamp)["league_games"], cup.profile(hist, f, T, stamp)["league_games"])
+        self.assertEqual(select.calibrated("home", .55, cup.CALIBRATION), cup.CALIBRATION["home"][5])
+        self.assertNotEqual(select.calibrated("home", .55, cup.CALIBRATION), select.calibrated("home", .55))
 
 
 if __name__ == "__main__":
