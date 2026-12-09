@@ -113,13 +113,13 @@ def ou_line(kickoff, b365=("1.8", "2.0"), bfe=("1.85", "2.1")):
                      "2.1", "3.6", "3.4", "2.0", "3.7", "3.5", *b365, *bfe]) + "\n"
 
 
-SEASON_HEAD = "Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,HxG,AxG,HS,AS,HST,AST,HC,AC,HY,AY,HR,AR\n"
+SEASON_HEAD = "Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,HxG,AxG,HS,AS,HST,AST,HF,AF,HC,AC,HY,AY,HR,AR\n"
 
 
 def season_line(kickoff, home="Home FC", away="Away FC", score=("2", "1"), xg=("1.4", "0.9")):
     local = kickoff.astimezone(LONDON)
     return ",".join(["D1", local.strftime("%d/%m/%Y"), local.strftime("%H:%M"), home, away, *score, *xg,
-                     "14", "9", "5", "3", "6", "4", "2", "3", "0", "1"]) + "\n"
+                     "14", "9", "5", "3", "11", "13", "6", "4", "2", "3", "0", "1"]) + "\n"
 
 
 class Totals(unittest.TestCase):
@@ -161,7 +161,7 @@ class SeasonResults(unittest.TestCase):
         results, tactical, _ = fdcouk.decode_results(raw, "BL1", CFG["team_aliases"], self.known, T, "https://x.example/D1.csv")
         self.assertEqual([(r["match_id"], r["score"], r["kickoff"]) for r in results], [("fd-9", [2, 1], dt(self.k))])
         self.assertEqual(tactical[0]["metrics"], {"xg": [1.4, .9], "shots": [14, 9], "shots_on_target": [5, 3],
-                                                  "corners": [6, 4], "cards": [2, 4]})
+                                                  "corners": [6, 4], "fouls": [11, 13], "cards": [2, 4]})
         old_format = (SEASON_HEAD.replace(",HY,AY,HR,AR", "") + season_line(self.k).rsplit(",", 4)[0] + "\n").encode()
         tactical = fdcouk.decode_results(old_format, "BL1", CFG["team_aliases"], self.known, T, "https://x")[1]
         self.assertNotIn("cards", tactical[0]["metrics"])

@@ -280,6 +280,69 @@ Club names come from the stored football-data.org payloads (`raw-fd`). The page 
 the cycle already stored: it never changes a forecast, and if it cannot be built it is removed rather than
 left stale. Probabilities are a private shadow record, not betting advice.
 
+## Market choice and price check (ff_daily_select.py)
+
+Every forecast now carries `markets.selection`: the market the engine reads best for that
+match, whether the read is strong, the match type and a price check. Nothing here changes
+the 1X2 forecast, the active profile or the challenger rule.
+
+### What was tested
+
+Rolling re-test on football-data.co.uk, six leagues (SA, PL, BL1, DED, PD, FL1), seasons
+2017-18 to 2026-27 (19,579 matches). For each test season the count models, calibration,
+market reliability and pattern thresholds were learned only on the two seasons before it.
+"Gain" is the Brier improvement of the chosen market over the league's base rate.
+
+| Choice | Gain (95% CI) | Hit rate |
+|---|---|---|
+| Chosen market, count models v2 | 0.054 (0.050-0.057) | 69% |
+| Chosen market, earlier count models | 0.041 (0.038-0.045) | 66% |
+| Always the most likely 1X2 outcome | 0.041 (0.038-0.043) | 62% |
+| Chosen market, strong reads only (20% of matches) | 0.149 (0.138-0.160) | 76% |
+
+v2 beat the earlier models and the 1X2 in each of the ten seasons. Count models v2 (Brier,
+all lines): corners 0.218 vs 0.225 earlier and 0.228 base rate; cards 0.211 vs 0.212 and
+0.215; shots 0.197 vs 0.213 and 0.221; shots on target 0.201 vs 0.211 and 0.218. Cards stay
+the weakest family (reliability 0.25 on average, 0 in some seasons).
+
+Match types (pre-match, thresholds from the two earlier seasons): in balanced matches the
+1X2 gains 0.009 while the chosen market gains 0.021, mostly from shots; clear favourites and
+shot dominance read best (about 0.11). "Nervous" and "foul-heavy" matches do not make cards
+readable (gain about 0.005): an earlier one-season result that suggested so did not hold.
+
+### Frozen parameters
+
+`ff_daily_selection.json` holds the parameters, learned on 2024-25 and 2025-26 and checked
+once on 2026-27 to date (790 matches): chosen market gain 0.067 against 0.045 for the 1X2;
+201 strong reads hit 77.6%. League base rates are fixed from train. Count models v2 need
+the cross-signal (shots, fouls or shots on target) from the season result files; without it
+corners and cards fall back to the earlier model and shots are not forecast.
+`ff_daily_fdcouk` now also stores fouls (HF, AF).
+
+### Price check: risk against reward
+
+Same ten seasons, prices as published in the files (average and best over books):
+
+- The favourite at the average price lost in every odds band. Under 1.30 it lost 3.3%
+  (95% CI -5.5% to -1.1%); 1.30-1.60 -0.6% (-2.7% to +1.5%); 1.60-3.00 about -4%.
+- Backing outcomes the model rated above the price lost more the larger the claimed edge:
+  team-strength model -11.5% to -13.4% at average prices, engine mix -15% to -25%. Where the
+  model disagrees with the market, the market was right more often.
+- Best price against the de-margined consensus: 1X2 -2.4% to -4.2%; over/under 2.5 with a
+  7% edge +30% on 72 bets (95% CI -11% to +71%): not reliable.
+
+So no price rule was reliably profitable. The check is a risk filter, not an edge: a play is
+marked only if the best price found in the last six hours is at least the fair odds
+(1 / calibrated probability) times 1.07 and at least 1.30. Only 1X2 and over/under 2.5 have
+prices in the feeds; other markets show the minimum odds and stay forecast-only. Settled
+forecasts record whether the chosen market landed and the return of each marked play
+(`report.selection`), so the filter is judged on live results.
+
+Reproduce with `audit/market_selection/big_eval.py CODE_DIR DATA_ROOT OUT.json` (re-test and
+prices) and `learn_params.py CODE_DIR DATA_ROOT PARAMS.json CHECK.json` (frozen parameters);
+DATA_ROOT holds one folder per season code (1516 ... 2627) with the six season CSVs from
+football-data.co.uk/mmz4281/. The data files are not stored in the repository.
+
 ## Second result origin, tactical data and over 2.5 market
 
 ### Season result files

@@ -285,19 +285,63 @@ def known_results(db, sources, now, history_min=2):
     return results, conflicts
 
 
+def settled_truth(score, tactical):
+    """0/1 outcome of every market; a post-match count is used only when every source agrees."""
+    counts = {}
+    for kind, field in (("corners", "corners"), ("cards", "cards"), ("shots", "shots"), ("sot", "shots_on_target")):
+        values = [m["metrics"][field] for m in tactical if field in m["metrics"]]
+        counts[kind] = values[0] if len({tuple(v) for v in values}) == 1 else None
+    hit = ff_daily_markets.truth(score, counts["corners"], counts["cards"], counts["shots"], counts["sot"])
+    s, t = score
+    hit.update(home=int(s > t), draw=int(s == t), away=int(t > s))
+    return hit
+
+
+def selection_outcome(extra, score, tactical):
+    """Did the chosen market land, and what did a 1-unit play at the found price return?"""
+    sel = (extra or {}).get("selection") or {}
+    chosen = sel.get("chosen")
+    if not chosen:
+        return None
+    hit = settled_truth(score, tactical)
+
+    def won(key, side):
+        return None if key not in hit else bool(hit[key]) == (side == "yes")
+    landed = won(chosen["key"], chosen["side"])
+    if landed is None:
+        return None
+    out = {"key": chosen["key"], "side": chosen["side"], "family": chosen["family"], "hit": landed,
+           "strong": sel.get("strong", False)}
+    price = sel.get("price") or {}
+    if price.get("verdict") == "play":
+        out["play_return"] = price["odds"] - 1 if landed else -1.0
+    alt = price.get("value_alternative")
+    if alt and won(alt["key"], alt["side"]) is not None:
+        out["alternative_return"] = alt["odds"] - 1 if won(alt["key"], alt["side"]) else -1.0
+    return out
+
+
+def selection_summary(graded):
+    """Chosen-market hit rate, overall and on strong reads, and the record of marked plays."""
+    rows = [r["selection"] for r in graded if r.get("selection")]
+    if not rows:
+        return {"settled": 0}
+    strong = [r for r in rows if r["strong"]]
+    plays = [r["play_return"] for r in rows if "play_return" in r]
+    plays += [r["alternative_return"] for r in rows if "alternative_return" in r]
+    return {"settled": len(rows), "hits": sum(r["hit"] for r in rows), "strong": len(strong),
+            "strong_hits": sum(r["hit"] for r in strong), "plays": len(plays), "play_return": sum(plays)}
+
+
 def market_losses(extra, score, tactical):
-    """Squared error per secondary market; corners and cards only once counted."""
+    """Squared error per secondary market; a count is used only when every source agrees."""
     if not extra:
         return {}
-    counts = {}
-    for field in ("corners", "cards"):
-        values = [m["metrics"][field] for m in tactical if field in m["metrics"]]
-        counts[field] = values[0] if len({tuple(v) for v in values}) == 1 else None
-    hit = ff_daily_markets.truth(score, counts["corners"], counts["cards"])
+    hit = settled_truth(score, tactical)
     probs = dict(extra["goals"])
-    for field in ("corners", "cards"):
-        if extra.get(field):
-            probs.update(extra[field]["probabilities"])
+    for kind in ("corners", "cards", "shots", "sot"):
+        if extra.get(kind):
+            probs.update(extra[kind]["probabilities"])
     return {k: (probs[k]-v)**2 for k, v in hit.items() if k in probs}
 
 
@@ -322,7 +366,8 @@ def market_summary(graded):
             acc[k].append(v)
     family = defaultdict(list)
     for k, v in acc.items():
-        family["corners" if "corners" in k else "cards" if "cards" in k else "goals"].extend(v)
+        family["corners" if "corners" in k else "cards" if "cards" in k else "shots_on_target" if "sot_" in k
+               else "shots" if "shots" in k else "goals"].extend(v)
     return {"by_market": {k: {"brier": sum(v)/len(v), "sample": len(v)} for k, v in sorted(acc.items())},
             "by_family": {k: {"brier": sum(v)/len(v), "sample": len(v)} for k, v in sorted(family.items())}}
 
@@ -352,7 +397,8 @@ def evaluate(db, results, conflicts, active, since, now, zone):
         losses = {name:score(prob) for name, prob in p["profiles"].items()}
         entry = {"match_id":key,"kickoff":p["kickoff"],"score":[s,t],"outcome":observed,
                  "applied":p["applied"],"pick":p["pick"],"losses":losses,
-                 "market_losses":market_losses(p.get("markets"),(s,t),actual.get("tactical",[]))}
+                 "market_losses":market_losses(p.get("markets"),(s,t),actual.get("tactical",[])),
+                 "selection":selection_outcome(p.get("markets"),(s,t),actual.get("tactical",[]))}
         if p.get("early"):
             e = p["early"]
             entry["early"] = {"issued":e["issued"],"applied":e["applied"],"pick":e["pick"],
@@ -513,7 +559,7 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
             "rejected_input_rows":rejected,"skips":dict(decisions),"settled_recent":settled[-100:],
             "settled_today":settled_today,"daily_metrics":metrics(settled_today),"recent_days":recent_days,
             "scored_history":len(settled),"secondary_markets":market_summary(settled),
-            "revisions":revision_summary(settled),"unsettled":pending,"quarantined_result_ids":sorted(conflicts),
+            "revisions":revision_summary(settled),"selection":selection_summary(settled),"unsettled":pending,"quarantined_result_ids":sorted(conflicts),
             "active_profile":chosen,"previous_profile":active,"rule_checks":rules,
             "result_min_origins":origins,"history_results":len(results),
             "single_origin_history":sum(1 for r in results.values() if r["independent_origins"]<2)}

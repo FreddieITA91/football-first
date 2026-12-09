@@ -31,6 +31,8 @@ SHOWN_GOALS = ("goals_over_1.5", "goals_over_3.5", "multigol_1-3", "multigol_2-4
 SHOWN_CORNERS = ("corners_over_8.5", "corners_over_9.5", "corners_over_10.5",
                  "home_corners_over_4.5", "away_corners_over_4.5")
 SHOWN_CARDS = ("cards_over_3.5", "cards_over_4.5", "home_cards_over_1.5", "away_cards_over_1.5")
+SHOWN_SHOTS = ("shots_over_22.5", "shots_over_24.5", "home_shots_over_11.5", "away_shots_over_11.5")
+SHOWN_SOT = ("sot_over_7.5", "sot_over_8.5", "home_sot_over_3.5", "away_sot_over_3.5")
 
 
 def team_names(folder):
@@ -71,21 +73,91 @@ def match_name(p, names):
     return f"{names.get(p.get('home'), p.get('home', '?'))} – {names.get(p.get('away'), p.get('away', '?'))}"
 
 
+COUNT_WORD = {"corners": "angoli", "cards": "cartellini", "shots": "tiri", "sot": "tiri in porta"}
+PATTERN_LABEL = {"balanced": "equilibrata", "clear_favourite": "favorito netto", "open": "da gol",
+                 "locked": "bloccata", "nervous": "nervosa (molti cartellini attesi)",
+                 "calm": "tranquilla (pochi cartellini attesi)", "foul_heavy": "fallosa",
+                 "shot_dominance": "una squadra domina nei tiri", "many_corners": "tanti angoli attesi"}
+
+
 def market_label(key):
     side = {"home": "Casa", "away": "Ospite"}
     parts = key.split("_")
+    if key in OUTCOME_LABEL:
+        return OUTCOME_LABEL[key]
+    if key == "btts":
+        return "Goal"
     if parts[0] == "goals":
         return f"Over {parts[-1]} gol"
     if parts[0] == "multigol":
         return f"Multigol {parts[1]}"
     if parts[0] in side and parts[1] == "over":
         return f"{side[parts[0]]} over {parts[2]} gol"
-    if parts[0] in ("corners", "cards"):
-        return f"Over {parts[-1]} {'angoli' if parts[0] == 'corners' else 'cartellini'}"
-    if parts[0] in side:
-        kind = "angoli" if parts[1] == "corners" else "cartellini"
-        return f"{side[parts[0]]} over {parts[-1]} {kind}"
+    if parts[0] in side and parts[1] == "multigol":
+        return f"{side[parts[0]]} multigol {parts[2]}"
+    if parts[0] in COUNT_WORD:
+        return f"Over {parts[-1]} {COUNT_WORD[parts[0]]}"
+    if parts[0] in side and parts[1] in COUNT_WORD:
+        return f"{side[parts[0]]} over {parts[-1]} {COUNT_WORD[parts[1]]}"
     return key
+
+
+def side_label(key, side):
+    """Label of one side of a binary market: 'no' of an outcome is the double chance."""
+    if side == "yes":
+        return market_label(key)
+    if key in OUTCOME_LABEL:
+        return {"home": "X2", "draw": "12", "away": "1X"}[key]
+    if key == "btts":
+        return "No goal"
+    label = market_label(key)
+    if " over " in label or label.startswith("Over"):
+        return label.replace("Over", "Under").replace(" over ", " under ")
+    return "Fuori da " + label[0].lower() + label[1:]
+
+
+def price_text(price):
+    if not price:
+        return "—"
+    if price["verdict"] == "play":
+        return f"sì, quota {price['odds']:.2f}"
+    if price["verdict"] == "no_value":
+        return f"no, quota {price['odds']:.2f} bassa"
+    return f"no quota (min. {price['min_odds']:.2f})"
+
+
+def selection_lines(sel):
+    """Chosen market, readability, match type and price check, in plain Italian."""
+    if not sel:
+        return []
+    lines = [""]
+    if sel.get("patterns"):
+        lines.append("**Tipo di partita:** " + ", ".join(PATTERN_LABEL.get(t, t) for t in sel["patterns"]) + ".")
+    c = sel.get("chosen")
+    if not c:
+        return lines
+    read = ("lettura forte" if sel["strong"] else
+            "partita poco leggibile: nessun mercato supera la soglia di segnale")
+    lines.append(f"**Mercato più leggibile:** {side_label(c['key'], c['side'])} · probabilità {pct(c['probability'])} "
+                 f"(media di lega {pct(c['base_rate'])}) · quota equa {fair(c['probability'])} · {read}.")
+    alts = [f"{side_label(a['key'], a['side'])} {pct(a['probability'])}" for a in sel.get("alternatives", [])]
+    if alts:
+        lines.append("_Poi: " + "; ".join(alts) + "._")
+    price = sel.get("price") or {}
+    if price.get("verdict") == "play":
+        lines.append(f"**Quota:** {price['odds']:.2f} ({price['bookmaker']}) contro una minima di {price['min_odds']:.2f}: "
+                     f"il premio copre il rischio (valore atteso {100 * price['edge']:+.0f}%). Giocabile secondo il criterio.")
+    elif price.get("verdict") == "no_value":
+        lines.append(f"**Quota:** {price['odds']:.2f} ({price['bookmaker']}), sotto la minima di {price['min_odds']:.2f}: "
+                     "il premio non ripaga il rischio. Solo pronostico, nessuna giocata.")
+    elif price:
+        lines.append(f"**Quota:** non presente nei feed del sistema. Avrebbe senso solo da {price['min_odds']:.2f} in su; "
+                     "senza una quota verificata resta solo pronostico.")
+    alt = price.get("value_alternative")
+    if alt:
+        lines.append(f"_Quota con valore su un altro esito: {side_label(alt['key'], alt['side'])} a {alt['odds']:.2f} "
+                     f"({alt['bookmaker']}), probabilità {pct(alt['probability'])}, minima {alt['min_odds']:.2f}._")
+    return lines
 
 
 def market_rows(markets):
@@ -94,7 +166,8 @@ def market_rows(markets):
     for key in SHOWN_GOALS:
         if key in goals:
             rows.append((market_label(key), goals[key]))
-    for kind, shown in (("corners", SHOWN_CORNERS), ("cards", SHOWN_CARDS)):
+    for kind, shown in (("corners", SHOWN_CORNERS), ("cards", SHOWN_CARDS), ("shots", SHOWN_SHOTS),
+                        ("sot", SHOWN_SOT)):
         block = (markets or {}).get(kind)
         if block:
             for key in shown:
@@ -119,6 +192,7 @@ def forecast_section(p, names):
     if extra:
         lines += ["", "| Mercato | Probabilità | Quota equa |", "|---|---|---|"]
         lines += [f"| {name} | {pct(v)} | {fair(v)} |" for name, v in extra]
+    lines += selection_lines((p.get("markets") or {}).get("selection"))
     e = p.get("early")
     if e:
         a = e["profiles"][e["applied"]]
@@ -127,7 +201,7 @@ def forecast_section(p, names):
                       f"2 {pct(a['away'])}, pick {OUTCOME_LABEL.get(e['pick'], '?')}._"]
     m = p.get("markets") or {}
     notes = []
-    for kind, word in (("corners", "angoli"), ("cards", "cartellini")):
+    for kind, word in (("corners", "angoli"), ("cards", "cartellini"), ("shots", "tiri"), ("sot", "tiri in porta")):
         if m.get(kind):
             mh, ma = m[kind]["expected"]
             notes.append(f"{word} attesi {mh:.1f}–{ma:.1f}")
@@ -148,16 +222,23 @@ def render(report, forecasts, names, now):
            f"Aggiornato il {stamp:%d/%m/%Y alle %H:%M} (ora italiana) · profilo attivo `{report.get('active_profile')}` · "
            f"partite valutate finora: {report.get('scored_history', 0)}", "",
            "> Probabilità del modello in modalità shadow privata. Non sono consigli di scommessa. "
-           "La quota equa è 1/probabilità, senza margine del bookmaker.", ""]
+           "La quota equa è 1/probabilità, senza margine del bookmaker. \"Giocata: sì\" vuol dire solo che "
+           "la migliore quota trovata supera la quota minima del criterio rischio/premio (quota equa più un "
+           "margine di sicurezza). Nel test su 2017-2026 (circa 20.000 partite) nessuna regola sulla quota ha dato "
+           "un guadagno affidabile: la giocata segnata è sperimentale e il sistema ne tiene il saldo qui sotto.", ""]
     out += ["## Prossime partite", ""]
     if upcoming:
-        out += ["| Ora | Competizione | Partita | 1 | X | 2 | Pick | Over 2.5 | Goal |",
-                "|---|---|---|---|---|---|---|---|---|"]
+        out += ["| Ora | Competizione | Partita | 1 | X | 2 | Pick | Over 2.5 | Goal | Mercato più leggibile | Giocata |",
+                "|---|---|---|---|---|---|---|---|---|---|---|"]
         for p in upcoming:
             a = p["profiles"][p["applied"]]
+            sel = (p.get("markets") or {}).get("selection") or {}
+            c = sel.get("chosen")
+            chosen = "—" if not c else f"{side_label(c['key'], c['side'])} {pct(c['probability'])}{'' if sel['strong'] else ' (debole)'}"
             out.append(f"| {local(p['kickoff']):%d/%m %H:%M} | {p['competition']} | {match_name(p, names)} | "
                        f"{pct(a['home'])} | {pct(a['draw'])} | {pct(a['away'])} | "
-                       f"**{OUTCOME_LABEL.get(p.get('pick'), '?')}**{' ↻' if p.get('early') else ''} | {pct(a.get('total_ge_3'))} | {pct(a.get('both_score'))} |")
+                       f"**{OUTCOME_LABEL.get(p.get('pick'), '?')}**{' ↻' if p.get('early') else ''} | {pct(a.get('total_ge_3'))} | "
+                       f"{pct(a.get('both_score'))} | {chosen} | {price_text(sel.get('price'))} |")
         out += ["", "## Dettaglio per partita", ""]
         for p in upcoming:
             out += forecast_section(p, names)
@@ -196,6 +277,13 @@ def render(report, forecasts, names, now):
         out.append(f"- Revisioni valutate: {rev['settled']}. Brier prima stima {rev['early_brier']:.3f}, "
                    f"dopo revisione {rev['revised_brier']:.3f}; pick cambiati {rev['pick_changed']}, "
                    f"corretti {rev['early_hits']} → {rev['revised_hits']}.")
+    sel = report.get("selection") or {}
+    if sel.get("settled"):
+        line = (f"- Mercato più leggibile: preso {sel['hits']}/{sel['settled']}; "
+                f"con lettura forte {sel['strong_hits']}/{sel['strong']}.")
+        if sel["plays"]:
+            line += f" Giocate segnate: {sel['plays']}, saldo {sel['play_return']:+.2f} unità."
+        out.append(line)
     families = (report.get("secondary_markets") or {}).get("by_family") or {}
     for name, row in sorted(families.items()):
         out.append(f"- Mercati {name}: Brier medio {row['brier']:.4f} su {row['sample']} previsioni.")
