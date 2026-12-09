@@ -2,6 +2,8 @@ name: FootballFirst private shadow on GitHub
 on:
   # Every ten minutes; the cycle itself decides by Rome time what is due
   # (08:00 forecasts, ~40 min pre-match check, 23:55 results) and otherwise exits.
+  # GitHub drops most of these starts (two a day on 2026-12-09), so an outside
+  # timer can also start "timetable" through workflow_dispatch: same Rome timetable.
   schedule:
     - cron: '3,13,23,33,43,53 * * * *'
   workflow_dispatch:
@@ -14,6 +16,7 @@ on:
           - source-check
           - preflight
           - cycle
+          - timetable
         default: synthetic
 permissions:
   contents: read
@@ -51,7 +54,8 @@ jobs:
       github.repository == 'FreddieITA91/football-first' && github.ref == 'refs/heads/main' &&
       ((github.event_name == 'workflow_dispatch' && inputs.mode == 'preflight') ||
        (vars.FF_PUBLIC_SHADOW_ENABLED == 'true' &&
-        (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'cycle'))))
+        (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' &&
+         (inputs.mode == 'cycle' || inputs.mode == 'timetable')))))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: footballfirst-shadow

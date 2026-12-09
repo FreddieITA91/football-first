@@ -287,6 +287,11 @@ due exits before any request and commits nothing. The 36-hour window and the
   does it, and the morning run collects results anyway.
 - A manual `cycle` dispatch collects everything and issues today's missing
   forecasts; it never revises.
+- GitHub drops most scheduled starts (on 2026-12-09 none ran between 07:08 and
+  22:12 UTC, with the old 30-minute cron about two a day). A `timetable` dispatch
+  follows the same Rome timetable as a scheduled start, so an outside timer (for
+  example cron-job.org calling the workflow dispatch API every ten minutes with a
+  fine-grained token limited to Actions on this repository) keeps the timetable.
 - The revision stores `prematch`: change of the de-margined market probability
   since the morning (`odds_shift`; a rise of 3 points or more is a dropping
   price, `odds_drops`, a fall is `odds_rises`), the teams with an official

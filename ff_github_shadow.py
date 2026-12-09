@@ -29,6 +29,14 @@ MAX_STATE = 96 * 1024**2
 MAX_FILES = 4000
 
 
+def schedule_mode(env):
+    """Scheduled starts, and dispatches of mode "timetable" from an outside timer, follow the
+    Rome timetable (most find nothing to do); a manual "cycle" issues today's forecasts."""
+    if env.get("GITHUB_EVENT_NAME") == "schedule" or env.get("FF_PRIVATE_MODE") == "timetable":
+        return "scheduled"
+    return "manual"
+
+
 def context(env):
     if (env.get("GITHUB_ACTIONS") != "true" or env.get("GITHUB_REPOSITORY") != PUBLIC_REPO
             or env.get("GITHUB_REPOSITORY_OWNER", "").lower() != PUBLIC_REPO.split("/")[0].lower()
@@ -205,7 +213,7 @@ def hosted(mode):
         git(base,"clone","--quiet","--depth","1","--single-branch","--branch",BRANCH,"--",url,str(repo),token=token)
         # Scheduled starts follow the Rome timetable (most find nothing to do);
         # a manual cycle collects everything and issues today's forecasts.
-        timetable="scheduled" if os.environ.get("GITHUB_EVENT_NAME")=="schedule" else "manual"
+        timetable=schedule_mode(os.environ)
         status=checkpoint(repo,work,lambda p:auto.run(p,verified_private_hosted=True,schedule_mode=timetable),
                           verify,mode=mode)
         if status=="ready":
