@@ -135,12 +135,12 @@ class Client:
         return payload, digest, observed
 
 
-def archive(folder, bundle):
+def archive(folder, bundle, raw=RAW):
     if not bundle:
         return None
     data = gzip.compress(json.dumps(bundle, sort_keys=True).encode(), mtime=0)
     digest = hashlib.sha256(data).hexdigest()
-    store = folder / RAW
+    store = folder / raw
     store.mkdir(mode=0o700, exist_ok=True)
     root_dir(store)
     target = store / (digest + ".gz")
@@ -307,8 +307,8 @@ def odds_rows(payload, digest, by_api, observed):
     return rows
 
 
-def load_state(folder):
-    path = folder / STATE
+def load_state(folder, name=STATE):
+    path = folder / name
     if not (path.exists() or path.is_symlink()):
         return {}
     try:

@@ -1,0 +1,307 @@
+"""Opt-in Bzzoiro Sports Data (BSD) adapter: lineups, unavailable players and consensus odds.
+
+Same contract as the API-Football adapter: lineups and absences are `news` rows
+(context only, they do not change the model probabilities); the free consensus
+1X2 and over/under 2.5 prices are `market` rows with bookmaker `bsd-consensus`.
+Clubs are matched to Football-Data.org ids by kickoff time on matches already in
+the store, never by name.
+
+Per fixture the morning run reads `/events/{id}/lineups/` (it carries the
+unavailable players) and `/events/{id}/odds/`; the pre-match run reads the
+lineups until the confirmed teamsheet appears, then the odds once. Calls are
+budgeted per UTC day (the provider quota resets at 00:00 UTC). Each run's
+answers are archived in one compressed bundle under raw-bsd/.
+"""
+from collections import defaultdict
+from datetime import timedelta
+import hashlib
+import json
+import re
+import time
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import build_opener, Request
+
+from ff_daily import LINEUP_FALLBACK, bounded_number, j, stamp
+from ff_daily_apifootball import ROME, archive, derive, known_matches, link, load_state
+from ff_daily_fd import NoRedirect, retry_deadline, write
+
+HOST = "https://sports.bzzoiro.com"
+BASE = "/api/v2"
+PROVIDER = "bzzoiro-sports-data"
+TOKEN_ENV = "FF_BSD_TOKEN"
+STATE = "bsd-state.json"
+RAW = "raw-bsd"
+LIMIT = 6_000_000
+BOOK = "bsd-consensus"
+# BSD league ids (sports.bzzoiro.com/leagues/) for the Football-Data.org codes.
+LEAGUES = {"PL": 1, "PPL": 2, "PD": 3, "SA": 4, "BL1": 5, "FL1": 6, "CL": 7, "DED": 10, "ELC": 12}
+TEAM_REFRESH = timedelta(days=7)
+MAPPING_DAYS = 60
+PAGE = 200
+MAX_PAGES = 3
+LINEUP_TRIES = 4
+SPACING = 0.5
+OPEN = {"notstarted", "upcoming", "scheduled"}
+
+
+class ApiError(Exception):
+    def __init__(self, keys):
+        super().__init__("BSD error")
+        self.keys = keys
+
+
+def get(url, token):
+    request = Request(url, headers={"Authorization": f"Token {token}", "Accept": "application/json",
+                                    "User-Agent": "FootballFirstResearch/1.0"})
+    with build_opener(NoRedirect()).open(request, timeout=20) as response:
+        data = response.read(LIMIT + 1)
+    if len(data) > LIMIT:
+        raise ValueError("BSD response limit")
+    return data
+
+
+def validate(config):
+    if not isinstance(config, dict) or set(config) - {"competitions", "daily_budget", "odds"}:
+        raise ValueError("Invalid BSD configuration")
+    comps = config.get("competitions")
+    if (type(comps) is not list or not 1 <= len(comps) <= len(LEAGUES) or len(set(comps)) != len(comps)
+            or not all(c in LEAGUES for c in comps)):
+        raise ValueError("BSD competitions must be known codes")
+    budget = config.get("daily_budget", 400)
+    if type(budget) is not int or not 10 <= budget <= 7000:
+        raise ValueError("BSD daily budget out of range")
+    if type(config.get("odds", True)) is not bool:
+        raise ValueError("BSD odds flag must be boolean")
+    return comps, budget, config.get("odds", True)
+
+
+def token_ok(token):
+    return isinstance(token, str) and re.fullmatch(r"[A-Za-z0-9_\-]{16,200}", token) is not None
+
+
+class Client:
+    """Budgeted, spaced calls; every raw answer goes into one archive bundle."""
+
+    def __init__(self, state, budget, token, clock, fetch, sleep):
+        self.state, self.budget, self.token = state, budget, token
+        self.clock, self.fetch, self.sleep = clock, fetch, sleep
+        self.bundle, self.calls = [], 0
+
+    def call(self, path, params=None):
+        now = self.clock()
+        day = now.date().isoformat()
+        if self.state.get("day") != day:
+            self.state.update(day=day, used=0)
+        if self.state["used"] >= self.budget:
+            raise ApiError(["budget"])
+        if self.calls:
+            self.sleep(SPACING)
+        self.state["used"] += 1  # Counted before the call: a failed call still spends quota.
+        self.calls += 1
+        url = f"{HOST}{BASE}{path}" + (f"?{urlencode(params)}" if params else "")
+        raw = self.fetch(url, self.token)
+        observed = self.clock()
+        digest = hashlib.sha256(raw).hexdigest()
+        self.bundle.append({"path": path, "params": params or {}, "observed_at": observed.isoformat(),
+                            "sha256": digest, "body": raw.decode("utf-8")})
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError("Malformed BSD response")
+        if payload.get("error") is True:
+            raise ApiError([str(payload.get("code") or payload.get("status") or "error")[:40]])
+        return payload, digest, observed
+
+
+def events(client, params):
+    """All pages of /events/ for the given filters, as parsed fixtures."""
+    out, rejected = [], 0
+    for page in range(MAX_PAGES):
+        payload, _, _ = client.call("/events/", {**params, "limit": PAGE, "offset": page * PAGE})
+        results = payload.get("results")
+        if type(results) is not list:
+            raise ValueError("Malformed BSD event list")
+        for item in results:
+            try:
+                out.append(bsd_event(item))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                rejected += 1
+        if not payload.get("next"):
+            break
+    return out, rejected
+
+
+def bsd_event(item):
+    values = (item["id"], item["league_id"], item["home_team_id"], item["away_team_id"])
+    if not all(type(v) is int and v > 0 for v in values) or values[2] == values[3]:
+        raise ValueError("Invalid BSD event")
+    return {"id": item["id"], "league": item["league_id"], "kickoff": stamp(item["event_date"]),
+            "home": str(values[2]), "away": str(values[3]), "status": str(item.get("status", ""))}
+
+
+def news_row(fixture, team, digest, observed, path, kind, summary):
+    return {"provider": PROVIDER, "observed_at": observed.isoformat(), "payload_hash": digest,
+            "source_ref": f"{HOST}{BASE}{path}", "match_id": fixture["match_id"], "kickoff": fixture["kickoff"],
+            "team": team, "kind": kind, "summary": summary[:500]}
+
+
+def lineup_rows(payload, digest, fixture, api, observed):
+    """Confirmed teamsheets only: predicted lineups are not evidence."""
+    if payload.get("lineup_status") != "confirmed" or not isinstance(payload.get("lineups"), dict):
+        return []
+    rows = []
+    for side, team in (("home", fixture["home"]), ("away", fixture["away"])):
+        block = payload["lineups"].get(side)
+        if not isinstance(block, dict):
+            continue
+        names = [p.get("name") for p in block.get("players") or [] if isinstance(p, dict) and p.get("name")]
+        if len(names) != 11:
+            continue
+        summary = f"Modulo {block.get('formation') or '?'}. Titolari: " + ", ".join(str(n) for n in names)
+        rows.append(news_row(fixture, team, digest, observed, f"/events/{api}/lineups/", "lineup", summary))
+    return rows
+
+
+def absence_rows(payload, digest, fixture, api, observed, seen):
+    """Unavailable players not already reported for this match (`seen` holds their keys)."""
+    block = payload.get("unavailable_players")
+    if not isinstance(block, dict):
+        return []
+    rows = []
+    for side, team in (("home", fixture["home"]), ("away", fixture["away"])):
+        for p in block.get(side) or []:
+            try:
+                status = str(p.get("status") or "").lower()
+                reason = str(p.get("reason") or "")[:120]
+                name = str(p["name"])[:80]
+                if not name:
+                    continue
+                key = f"{team}:{p.get('id') or name}:{status}"
+                if key in seen:
+                    continue
+                kind = "suspension" if status == "suspended" or re.search(r"suspen|card", reason, re.I) else "injury"
+                doubt = " (in dubbio)" if status == "doubtful" else ""
+                row = news_row(fixture, team, digest, observed, f"/events/{api}/lineups/", kind,
+                               f"{name}: {reason or 'assente'}{doubt}")
+                if type(p.get("id")) is int:
+                    row["player"] = f"bsd-{p['id']}"
+                rows.append(row)
+                seen.append(key)
+            except (KeyError, TypeError, AttributeError):
+                continue
+    return rows
+
+
+def odds_rows(payload, digest, fixture, api, observed):
+    odds = payload.get("odds")
+    if not isinstance(odds, dict) or not observed < stamp(fixture["kickoff"]):
+        return []
+    rows = []
+    for market, keys in (("1X2_FT", ("home_win", "draw", "away_win")),
+                         ("OU25_FT", ("over_25_goals", "under_25_goals"))):
+        try:
+            prices = [float(odds[k]) for k in keys]
+        except (KeyError, TypeError, ValueError):
+            continue
+        if all(bounded_number(p, 1.01, 1000) for p in prices):
+            rows.append({"provider": PROVIDER, "match_id": fixture["match_id"], "kickoff": fixture["kickoff"],
+                         "observed_at": observed.isoformat(), "payload_hash": digest,
+                         "source_ref": f"{HOST}{BASE}/events/{api}/odds/", "bookmaker": BOOK,
+                         "market": market, "decimal": prices})
+    return rows
+
+
+def collect(folder, config, calendar, plan, clock, token, fetch=None, sleep=time.sleep):
+    """Return ({"news": [...], "market": [...]}, status). Never raises for provider trouble."""
+    comps, budget, with_odds = validate(config)
+    rows = {"news": [], "market": []}
+    if not token_ok(token):
+        return rows, {"status": "credential_missing"}
+    now = clock()
+    state = load_state(folder, STATE)
+    if state.get("backoff_until") and stamp(state["backoff_until"]) > now:
+        return rows, {"status": "backoff"}
+    day = now.astimezone(ROME).date()
+    today = [f for f in calendar if f["competition"] in comps and f["status"] == "SCHEDULED"
+             and stamp(f["kickoff"]).astimezone(ROME).date() == day and now < stamp(f["kickoff"])]
+    by_mid = {f["match_id"]: f for f in today}
+    if state.get("fixtures_day") != day.isoformat():
+        state.update(fixtures_day=day.isoformat(), fixtures={}, lineup_tries={}, odds_done=[],
+                     leagues_done=[], absences={}, morning_done=[])
+    client = Client(state, budget, token, clock, fetch or get, sleep)
+    teams = state.setdefault("teams", {})
+    errors, counts = set(), defaultdict(int)
+    morning = plan.get("morning_day") is not None or plan.get("label") == "manual"
+    wanted = set(plan.get("prematch", [])) & set(by_mid)
+    leagues = sorted({by_mid[m]["competition"] for m in (by_mid if morning else wanted)})
+
+    try:
+        for code in leagues:
+            if code in state["leagues_done"]:
+                continue
+            league = LEAGUES[code]
+            # The Rome day starts on the previous UTC date.
+            listed, rejected = events(client, {"league_id": league,
+                                               "date_from": (day - timedelta(days=1)).isoformat(),
+                                               "date_to": day.isoformat()})
+            counts["rejected_fixtures"] += rejected
+            mapping = teams.get(code, {}).get("map", {})
+            fresh = teams.get(code, {}).get("at")
+            unmapped = any(f["home"] not in mapping or f["away"] not in mapping for f in listed)
+            if unmapped and (fresh is None or now - stamp(fresh) > timedelta(hours=20)) or (
+                    fresh is not None and now - stamp(fresh) > TEAM_REFRESH):
+                past, _ = events(client, {"league_id": league, "status": "finished",
+                                          "date_from": (day - timedelta(days=MAPPING_DAYS)).isoformat(),
+                                          "date_to": (day - timedelta(days=1)).isoformat()})
+                mapping = derive(code, past + listed, known_matches(folder, today))
+                teams[code] = {"map": mapping, "at": now.isoformat()}
+            state["fixtures"].update(link(listed, mapping, [f for f in today if f["competition"] == code]))
+            state["leagues_done"].append(code)
+        todo = []
+        if morning:
+            todo += [(m, "morning") for m in sorted(by_mid) if m not in state["morning_done"]]
+        todo += [(m, "prematch") for m in sorted(wanted, key=lambda m: (by_mid[m]["kickoff"], m))]
+        for mid, step in todo:
+            api, fixture = state["fixtures"].get(mid), by_mid[mid]
+            if api is None:
+                counts["unlinked"] += 1
+                continue
+            seen = state["absences"].setdefault(mid, [])
+            have = False
+            tries = state["lineup_tries"].get(mid, 0)
+            if step == "morning" or tries < LINEUP_TRIES:
+                payload, digest, observed = client.call(f"/events/{api}/lineups/")
+                if step == "prematch":
+                    state["lineup_tries"][mid] = tries + 1
+                found = lineup_rows(payload, digest, fixture, api, observed)
+                rows["news"].extend(found)
+                counts["lineups"] += len(found)
+                have = len(found) == 2
+                absent = absence_rows(payload, digest, fixture, api, observed, seen)
+                rows["news"].extend(absent)
+                counts["absences"] += len(absent)
+            late = stamp(fixture["kickoff"]) - clock() <= LINEUP_FALLBACK
+            ready = step == "morning" or have or late or tries + 1 >= LINEUP_TRIES
+            if with_odds and ready and (step == "morning" or mid not in state["odds_done"]):
+                payload, digest, observed = client.call(f"/events/{api}/odds/")
+                found = odds_rows(payload, digest, fixture, api, observed)
+                rows["market"].extend(found)
+                counts["quotes"] += len(found)
+                if step == "prematch":
+                    state["odds_done"].append(mid)
+            if step == "morning":
+                state["morning_done"].append(mid)
+    except ApiError as exc:
+        errors.update(exc.keys)
+    except HTTPError as exc:
+        errors.add(f"http_{exc.code}")
+        if exc.code in (401, 429) or 500 <= exc.code <= 599:
+            state["backoff_until"] = retry_deadline(exc, clock()).isoformat()
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        errors.add("invalid_or_unavailable")
+    digest = archive(folder, client.bundle, RAW)
+    write(folder, STATE, (j(state) + "\n").encode())
+    status = "ok" if not errors else "partial" if client.calls > 1 else "api_error"
+    return rows, {"status": status, "calls": client.calls, "used_today": state.get("used", 0),
+                  "budget": budget, "errors": sorted(errors), "linked_fixtures": len(state["fixtures"]),
+                  "archive_sha256": digest, **counts}

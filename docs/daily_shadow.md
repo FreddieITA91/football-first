@@ -322,10 +322,53 @@ feed reports `credential_missing` and the timetable runs without lineups.
   is spent, later matches are revised without lineups.
 - **Errors** (`errors` object in a 200 answer, such as `plan`, `token`,
   `requests`) are reported by key in `autonomous-health.json`, never by message.
-  Whether the free plan covers the current season was not verified before the
-  key existed: a `plan` error means it does not.
+  Checked on 2026-12-09: the free plan has no access to the current season
+  (`plan` error, "try from 2022 to 2024"), so the feed is off in the private
+  configuration; it stays available for a paid key.
 - Each run's answers are archived together in `raw-apif/<sha256>.gz`, the hash
   being that of the compressed file; rows keep the hash of their own answer.
+
+## Bzzoiro Sports Data (BSD): lineups, absences and consensus odds
+
+`ff_daily_bsd.py`, enabled by `bsd` in `autonomous.json` and a
+`bzzoiro-sports-data` entry in `source-policy.json` with
+`uses: ["news", "market"]` and `archive_raw: true`. The free key (registration at
+sports.bzzoiro.com) is the GitHub secret `FF_BSD_TOKEN`, sent as
+`Authorization: Token ...`; without it the feed reports `credential_missing`.
+
+```json
+"bsd": {"competitions": ["SA", "PL", "PD", "BL1", "FL1", "DED", "CL"], "daily_budget": 400, "odds": true}
+```
+
+- **Coverage:** the free plan covers the 2026-27 season of these leagues
+  including the Champions League (provider's coverage page, December 2026),
+  7,500 calls per day per account. League ids are fixed in `LEAGUES`
+  (sports.bzzoiro.com/leagues/).
+- **Clubs** are mapped like API-Football: finished BSD events of the last 60
+  days are matched to stored Football-Data.org results at the same kickoff;
+  names are never used.
+- **Morning calls**, per league playing that day: the day's events (+ finished
+  events when the map needs them); per linked fixture: `/events/{id}/lineups/`
+  (its `unavailable_players`, `injured`/`suspended`/`doubtful`, become `injury`
+  or `suspension` news) and `/events/{id}/odds/` (consensus 1X2 and over/under
+  2.5, bookmaker `bsd-consensus`). Predicted lineups are ignored.
+- **Pre-match calls**, per forecast: the lineups until `lineup_status` is
+  `confirmed` (up to four tries; absences new since the morning are added), then
+  the odds once.
+- **Consensus price:** the market model normally needs two bookmakers from one
+  feed; one `bsd-consensus` quote (an average over many books) stands for that
+  minimum (`CONSENSUS` in `ff_daily_model.py`). It is never used as a playable
+  price, so "Giocata" still needs a real bookmaker quote.
+- **Champions League:** clubs without enough verified history but with a
+  consensus price get a `market_only` forecast (the de-margined price), as for
+  other leagues.
+- **Budget:** at most `daily_budget` calls per UTC day; about 2 per fixture in
+  the morning and 2-5 per fixture before kickoff.
+- **Errors:** an `{"error": true, ...}` body is reported by its `code`; HTTP 401,
+  429 and 5xx set a back-off (`Retry-After`).
+- Each run's answers are archived together in `raw-bsd/<sha256>.gz`.
+- Field names come from the provider's OpenAPI schema (`/openapi.json`) and were
+  not yet checked against a live answer when this adapter was written.
 
 ## Forecast page (PRONOSTICI.md)
 

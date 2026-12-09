@@ -21,9 +21,9 @@ BRANCH = "main"
 SETTINGS = {"source-policy.json", "autonomous.json"}
 REQUIRED = {"shadow.sqlite3", "daily.json", "autonomous-health.json"}
 RUNTIME = REQUIRED | {"feed-backoff.json", "fd-backoff.json", "fd-results.json", "odds-budget.json", "fdcouk-state.json", "fdcouk-results.json", "PRONOSTICI.md",
-                      "schedule.json", "apif-state.json"}
-RAW = {"raw-fd", "raw-normalized", "raw-odds", "raw-fdcouk", "raw-apif"}
-RAW_EXT = {"raw-fdcouk": "csv", "raw-apif": "gz"}
+                      "schedule.json", "apif-state.json", "bsd-state.json"}
+RAW = {"raw-fd", "raw-normalized", "raw-odds", "raw-fdcouk", "raw-apif", "raw-bsd"}
+RAW_EXT = {"raw-fdcouk": "csv", "raw-apif": "gz", "raw-bsd": "gz"}
 MAX_FILE = 24 * 1024**2
 MAX_STATE = 96 * 1024**2
 MAX_FILES = 4000
