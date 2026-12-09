@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - run: python3 -m unittest -v test_ff_github_shadow test_ff_daily_autonomous test_ff_daily_schedule test_ff_source_check
+      - run: python3 -m unittest -v test_ff_github_shadow test_ff_daily_autonomous test_ff_daily_schedule test_ff_daily_bsd test_ff_source_check
 
   source-check:
     if: github.repository == 'FreddieITA91/football-first' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'source-check'
@@ -71,6 +71,7 @@ jobs:
           FF_FD_TOKEN: ${{ secrets.FF_FD_TOKEN }}
           FF_ODDS_API_TOKEN: ${{ secrets.FF_ODDS_API_TOKEN }}
           FF_APIF_TOKEN: ${{ secrets.FF_APIF_TOKEN }}
+          FF_BSD_TOKEN: ${{ secrets.FF_BSD_TOKEN }}
           FF_FEED_A: ${{ secrets.FF_FEED_A }}
           FF_FEED_B: ${{ secrets.FF_FEED_B }}
           FF_FEED_C: ${{ secrets.FF_FEED_C }}

@@ -17,6 +17,9 @@ PROFILES = ("base", "xg", "market", "combined", "strength", "blend")
 STRENGTH = {"decay": 0.01, "prior": 4.0, "rho": -0.05}
 KEYS = OUTCOMES + ("total_ge_3", "both_score")
 MARGIN = (-0.02, 0.25)
+# Feeds that publish one averaged price over many bookmakers: one such quote stands
+# for the two-book minimum, but it is not a price anyone can take.
+CONSENSUS = {"bsd-consensus"}
 GOAL_SOURCE = "market_implied"  # Score matrix for goal markets when a price exists; see docs.  # Accepted bookmaker overround; exchanges sit near zero.
 COMPETITIONS = ("PL", "PD", "SA", "BL1", "FL1", "CL", "EL", "ECL", "DED", "PPL", "ELC", "WC", "EC")
 
@@ -113,15 +116,16 @@ def market(rows, fixture, now, stamp):
             latest.append(times[end])
             if end - start >= timedelta(minutes=30):
                 moves.append((times[start], times[end]))
-        if len(latest) >= 2:
-            choices.append((len(latest), provider, latest, moves))
+        pooled = bool(latest) and set(books) <= CONSENSUS
+        if len(latest) >= 2 or pooled:
+            choices.append((len(latest), provider, latest, moves, pooled))
     if not choices:
         return None
-    count, provider, latest, moves = max(choices, key=lambda c: (c[0], c[1]))
+    count, provider, latest, moves, pooled = max(choices, key=lambda c: (c[0], c[1]))
     current = [median([q[i] for q in latest]) for i in range(3)]
     current = [v / sum(current) for v in current]
     movement = [0.0, 0.0, 0.0]
-    if len(moves) >= 2:
+    if len(moves) >= 2 or pooled and moves:
         end = [median([e[i] for _, e in moves]) for i in range(3)]
         before = [median([b[i] for b, _ in moves]) for i in range(3)]
         end, before = ([v / sum(x) for v in x] for x in (end, before))
@@ -150,12 +154,13 @@ def market_total(rows, fixture, now, stamp):
         over = implied[0] / sum(implied)
         times = books[(r["provider"], r["bookmaker"])]
         times[at] = None if at in times and times[at] != over else over
-    by_provider = defaultdict(list)
-    for (provider, _), times in books.items():
+    by_provider, names = defaultdict(list), defaultdict(set)
+    for (provider, book), times in books.items():
         latest = times[max(times)]
         if latest is not None:
             by_provider[provider].append(latest)
-    choices = [(len(v), p, v) for p, v in by_provider.items() if len(v) >= 2]
+            names[provider].add(book)
+    choices = [(len(v), p, v) for p, v in by_provider.items() if len(v) >= 2 or names[p] <= CONSENSUS]
     if not choices:
         return None
     return median(max(choices)[2])
@@ -173,6 +178,7 @@ def best_prices(rows, fixture, now, stamp):
         kind = r.get("market", "1X2_FT")
         prices = r["decimal"]
         if (r["match_id"] != fixture["match_id"] or kind not in ("1X2_FT", "OU25_FT")
+                or r["bookmaker"] in CONSENSUS
                 or not now - timedelta(hours=6) <= at <= now or not isinstance(prices, list)
                 or len(prices) != (3 if kind == "1X2_FT" else 2)
                 or not all(bounded_number(p, 1.01, 1000) for p in prices)

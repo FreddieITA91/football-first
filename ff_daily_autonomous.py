@@ -18,6 +18,7 @@ import ff_daily_fd as fd
 import ff_daily_odds as odds
 import ff_daily_fdcouk as fdcouk
 import ff_daily_apifootball as apif
+import ff_daily_bsd as bsd
 import ff_daily_schedule as schedule
 
 LIMIT = 12 * 1024 * 1024
@@ -67,14 +68,17 @@ def reviewed(config, folder, now):
         if type(csv_market.get("results", False)) is not bool or csv_market.get("results") and not {
                 "result", "tactical"} <= sources[fdcouk.PROVIDER][0]:
             raise ValueError("Season results need reviewed result and tactical use")
-    lineup_feed = config.get("api_football")
-    if lineup_feed is not None:
-        if (apif.PROVIDER not in raw_ok or "news" not in sources[apif.PROVIDER][0]
-                or sources[apif.PROVIDER][2]>now):
+    lineup_feeds = {}
+    for key, module in (("api_football", apif), ("bsd", bsd)):
+        feed = config.get(key)
+        if feed is None:
+            continue
+        if (module.PROVIDER not in raw_ok or "news" not in sources[module.PROVIDER][0]
+                or sources[module.PROVIDER][2]>now):
             raise ValueError("No reviewed news and raw-archive permission")
-        apif.validate(lineup_feed)
-        if apif.validate(lineup_feed)[3] and "market" not in sources[apif.PROVIDER][0]:
-            raise ValueError("API-Football odds need reviewed market use")
+        if module.validate(feed)[-1] and "market" not in sources[module.PROVIDER][0]:
+            raise ValueError("Lineup-feed odds need reviewed market use")
+        lineup_feeds[module.PROVIDER] = feed
     optional = config.get("optional_feed_roles", [])
     if type(optional) is not list or not set(optional) <= {"news", "player"}:
         raise ValueError("Only news and player may be declared optional")
@@ -86,7 +90,7 @@ def reviewed(config, folder, now):
         if (name in seen or url in seen_urls or name not in raw_ok or sources[name][2] > now
                 or native and name == fd.PROVIDER or market is not None and name == odds.PROVIDER
                 or csv_market is not None and name == fdcouk.PROVIDER
-                or lineup_feed is not None and name == apif.PROVIDER
+                or name in lineup_feeds
                 or u.scheme != "https" or not u.hostname or u.username is not None
                 or u.query or u.fragment or any(x.isspace() or ord(x)<32 for x in url)
                 or (token_env is not None and (not isinstance(token_env, str)
@@ -105,8 +109,7 @@ def reviewed(config, folder, now):
         seen.add(odds.PROVIDER)
     if csv_market is not None:
         seen.add(fdcouk.PROVIDER)
-    if lineup_feed is not None:
-        seen.add(apif.PROVIDER)
+    seen.update(lineup_feeds)
     return validated, sources, seen
 
 
@@ -187,7 +190,7 @@ def check_store(folder):
 
 
 def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_private_hosted=False,
-        schedule_mode=None, apif_fetch=None, sleep=None):
+        schedule_mode=None, apif_fetch=None, bsd_fetch=None, sleep=None):
     """schedule_mode: None runs everything (legacy); "scheduled" follows ff_daily_schedule;
     "manual" collects everything and issues today's forecasts without revising."""
     if os.environ.get("GITHUB_ACTIONS")=="true" and not verified_private_hosted:
@@ -289,18 +292,22 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                         status[fdcouk.PROVIDER]["status"] = "partial"
                 except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):
                     status.setdefault(fdcouk.PROVIDER, {})["season_results"] = {"status": "not_ready_or_unavailable"}
-        if config.get("api_football") is not None and plan is not None and plan["issue"]:
-            token = os.environ.get(apif.TOKEN_ENV)
+        lineup_ok = False
+        for key, module, hook in (("api_football", apif, apif_fetch), ("bsd", bsd, bsd_fetch)):
+            if config.get(key) is None or plan is None or not plan["issue"]:
+                continue
             try:
-                found, status[apif.PROVIDER] = apif.collect(
-                    folder, config["api_football"], rows["fixture"], plan, clock, token,
-                    fetch=apif_fetch, **({"sleep":sleep} if sleep else {}))
+                found, status[module.PROVIDER] = module.collect(
+                    folder, config[key], rows["fixture"], plan, clock, os.environ.get(module.TOKEN_ENV),
+                    fetch=hook, **({"sleep":sleep} if sleep else {}))
                 rows["news"].extend(found["news"])
                 rows["market"].extend(found["market"])
             except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):
-                status[apif.PROVIDER]={"status":"not_ready_or_unavailable"}
-            # Wait for lineups only when the feed can deliver them; otherwise revise at once.
-            plan["await_lineups"] = status[apif.PROVIDER].get("status") in ("ok","partial")
+                status[module.PROVIDER]={"status":"not_ready_or_unavailable"}
+            lineup_ok = lineup_ok or status[module.PROVIDER].get("status") in ("ok","partial")
+        if plan is not None:
+            # Wait for lineups only when a feed can deliver them; otherwise revise at once.
+            plan["await_lineups"] = lineup_ok
         now = clock()
         if now < start:
             raise ValueError("Clock rollback during collection")
