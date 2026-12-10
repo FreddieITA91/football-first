@@ -142,6 +142,26 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(dash.runs_history(fetch=lambda url: {"workflow_runs": [
             {"created_at": "x", "event": "schedule", "conclusion": None, "status": "in_progress"}]}), [])
 
+    def test_bankroll_flat_and_fractional_kelly(self):
+        row = lambda d, hit, o, p: {"date": d, "time": "20:00", "verdict": "play", "hit": hit, "odds": o, "pick_p": p}
+        rows = [row("2026-12-01", 1, 2.0, .6), row("2026-12-02", 0, 2.0, .6), row("2026-12-03", 1, 3.0, .3),
+                {"date": "2026-12-04", "time": "20:00", "verdict": "no_value", "hit": 1, "odds": 1.5, "pick_p": .7}]
+        b = dash.bankroll(rows)
+        self.assertEqual(b["n"], 3)
+        self.assertAlmostEqual(b["flat"]["units"], 2.0)  # +1, -1, +2 units.
+        f = min((.6 * 2 - 1) / 1 * .25, .05)  # 5%
+        bank = 1 * (1 + f) * (1 - f)  # Third pick: p*o < 1, no stake.
+        self.assertAlmostEqual(b["kelly"]["bank"], round(bank, 4))
+        self.assertEqual(dash.bankroll([])["n"], 0)
+
+    def test_revision_stats_on_changed_picks(self):
+        rows = [{"first_key": "away", "first_side": "no", "first_hit": 0, "first_p": .55, "pick_key": "home",
+                 "pick_side": "no", "hit": 1, "pick_p": .7},
+                {"first_key": "btts", "first_side": "yes", "first_hit": 1, "first_p": .6, "pick_key": "btts",
+                 "pick_side": "yes", "hit": 1, "pick_p": .6}]
+        r = dash.revision_stats(rows)
+        self.assertEqual((r["n"], r["changed"], r["first_hit"], r["revised_hit"]), (2, 1, 0, 1))
+
     def test_template_has_data_slot(self):
         self.assertIn("/*__DATA__*/null", Path(dash.TEMPLATE).read_text(encoding="utf-8"))
 

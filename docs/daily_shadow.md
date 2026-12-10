@@ -824,3 +824,12 @@ not 2-3 goals" is offered by no bookmaker). A multigol is now ranked, picked and
 alternative only on its range ("yes"); otherwise the engine says it with over/under or another
 multigol. Owner request 2026-12-10. Ten-season replay: 0.3% of picks were a "not multigol";
 hit 64.8% and pick gain 0.0543 -> 0.0542, unchanged.
+
+## Strategy, revision check and auto-reload (dashboard, from 2026-12-10)
+
+Tab "Strategia e salute" adds a bankroll simulation of the value picks ("play"): flat 1-unit
+stakes against fractional Kelly (a quarter of (p*o - 1)/(o - 1), at most 5% of the bank, p the
+pick probability shown, o the price found), with both curves and maximum drawdowns; and the hit
+rate of the morning pick against the pick after the pre-match revision, on settled forecasts
+where the revision changed it. The page checks `version.txt` every five minutes while visible
+and reloads itself when a new version is published.

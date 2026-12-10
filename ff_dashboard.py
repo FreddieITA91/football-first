@@ -140,6 +140,9 @@ def settle(row, results):
         return  # Count market: waits for post-match statistics.
     y = truth[row["pick_key"]]
     row["hit"] = y if row.get("pick_side", "yes") == "yes" else 1 - y
+    if row.get("first_key") in truth:  # Morning pick of a forecast revised before kickoff.
+        f = truth[row["first_key"]]
+        row["first_hit"] = f if row.get("first_side", "yes") == "yes" else 1 - f
     if row.get("odds"):
         row["pick_return"] = round(row["hit"] * row["odds"] - 1, 3)
         if row.get("verdict") == "play":
@@ -181,6 +184,52 @@ def clv(p, quotes):
         return None
     a, b = fair(before[-1][1], index, side), fair(after[-1][1], index, side)
     return {"clv": round(b / a - 1, 4), "move": round(b - a, 4), "family": select.family(key)}
+
+
+def revision_stats(rows):
+    """Morning pick against the pick after the pre-match revision, on settled forecasts."""
+    xs = [r for r in rows if r.get("first_hit") is not None and r.get("hit") is not None]
+    if not xs:
+        return {"n": 0}
+    changed = [r for r in xs if (r["first_key"], r["first_side"]) != (r["pick_key"], r["pick_side"])]
+    rate = lambda v: round(sum(v) / len(v), 4) if v else None
+    return {"n": len(xs), "changed": len(changed),
+            "first_hit": rate([r["first_hit"] for r in changed]), "revised_hit": rate([r["hit"] for r in changed]),
+            "first_p": rate([r["first_p"] for r in changed if r.get("first_p") is not None]),
+            "revised_p": rate([r["pick_p"] for r in changed if r.get("pick_p") is not None])}
+
+
+KELLY_FRACTION, KELLY_CAP = 0.25, 0.05
+
+
+def bankroll(rows):
+    """Flat stake against fractional Kelly on the value picks ('play'), in settlement order.
+
+    Kelly stake: a quarter of (p*o - 1)/(o - 1) of the current bank, at most 5%; p is the
+    probability shown for the pick (after the live recalibration), o the price that was found.
+    """
+    xs = sorted((r for r in rows if r.get("verdict") == "play" and r.get("hit") is not None and r.get("odds")),
+                key=lambda r: (r["date"], r["time"]))
+    if not xs:
+        return {"n": 0}
+    flat, bank, peak_f, peak_k, dd_f, dd_k, staked = 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0
+    curve = []
+    for r in xs:
+        o, p = r["odds"], r["pick_p"]
+        flat += r["hit"] * o - 1
+        f = min(max((p * o - 1) / (o - 1), 0.0) * KELLY_FRACTION, KELLY_CAP)
+        stake = bank * f
+        staked += stake
+        bank += stake * (r["hit"] * o - 1)
+        peak_f, peak_k = max(peak_f, flat), max(peak_k, bank)
+        dd_f, dd_k = max(dd_f, peak_f - flat), max(dd_k, (peak_k - bank) / peak_k)
+        curve.append([r["date"], round(flat, 3), round(bank, 4)])
+    return {"n": len(xs), "hit": round(sum(r["hit"] for r in xs) / len(xs), 4),
+            "mean_odds": round(sum(r["odds"] for r in xs) / len(xs), 3),
+            "flat": {"units": round(flat, 3), "roi": round(flat / len(xs), 4), "max_drawdown": round(dd_f, 3)},
+            "kelly": {"bank": round(bank, 4), "roi": round((bank - 1) / staked, 4) if staked else None,
+                      "max_drawdown": round(dd_k, 4), "fraction": KELLY_FRACTION, "cap": KELLY_CAP},
+            "curve": curve}
 
 
 def clv_summary(rows):
@@ -332,6 +381,11 @@ def rows_from_state(state, now):
             continue
         when = datetime.fromisoformat(p["issued"]).astimezone(ROME)
         row.update(origin="live", issued=p["issued"], first_pick=first_pick(p))
+        if p.get("early"):
+            e = p["early"]
+            fk, fs, fch = chosen(e.get("markets") or {}, e["profiles"][e["applied"]])
+            row.update(first_key=fk, first_side=fs,
+                       first_p=round(fch["probability"], 3) if fch else round(e["profiles"][e["applied"]][fk], 3))
         try:
             c = clv(p, quotes.get(mid, []))
         except (KeyError, TypeError, ValueError, ZeroDivisionError):
@@ -682,6 +736,7 @@ def build(state, out_dir, now, runs=None):
             "scanned": daily.get("fully_scanned", []), "partial": daily.get("missing_or_partial_competitions", []),
             "rows": rows, "recalibration": recalibration(rows, engine, results), "ai_review": ai,
             "coverage": coverage(state, daily, rows), "clv": clv_summary(rows),
+            "revisions": revision_stats(rows), "bankroll": bankroll(rows),
             "health": health(Path(state, "checkpoint"), runs, now)}
     body = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     template = TEMPLATE.read_text(encoding="utf-8")
@@ -692,7 +747,7 @@ def build(state, out_dir, now, runs=None):
                               + template).encode()).hexdigest()[:16]
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    html = template.replace("/*__DATA__*/null", body.replace("</", "<\\/"))
+    html = template.replace("/*__DATA__*/null", body.replace("</", "<\\/")).replace("__VERSION__", version)
     (out / "index.html").write_text(html, encoding="utf-8")
     (out / "data.json").write_text(body, encoding="utf-8")
     (out / "version.txt").write_text(version + "\n", encoding="utf-8")
