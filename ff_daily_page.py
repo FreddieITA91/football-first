@@ -116,7 +116,11 @@ def side_label(key, side):
     label = market_label(key)
     if " over " in label or label.startswith("Over"):
         return label.replace("Over", "Under").replace(" over ", " under ")
-    return "Fuori da " + label[0].lower() + label[1:]
+    # "Casa multigol 2-3" no -> "Casa NON multigol 2-3" (the team scores 0-1 or 4+).
+    for team in ("Casa ", "Ospite "):
+        if label.startswith(team):
+            return team + "NON " + label[len(team):]
+    return "NON " + label[0].lower() + label[1:]
 
 
 def price_text(price):

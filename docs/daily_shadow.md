@@ -785,3 +785,33 @@ Owner approval 2026-12-10, after this check:
   stated 56.1% -> 63.5%, mean fair odds 1.80 -> 1.60, Brier gain over base rate 0.0193 -> 0.0220
   (difference +0.0027, 95% bootstrap CI -0.0050..0.0106: not significant). Overall: hit 62.1% ->
   62.6%, Brier gain 0.0483 -> 0.0486, positive in 10 of 10 seasons either way.
+
+## Continuous calibration (from 2026-12-10)
+
+`select.calibrated` no longer returns one value per decile: each frozen decile table is made
+monotone (pool adjacent violators) and read as a curve, linear between decile centres and flat
+beyond the outer ones; a decile without a value keeps the raw probability, as before. The same
+applies to the cup tables (not separately replayed). Owner approval 2026-12-10.
+
+Ten-season league replay as in "Pick above base rate", raw market probabilities kept so that
+each calibration can be applied; the tables were learned on 2024-25 and 2025-26, so the other
+eight seasons (15,465 matches) are out of sample:
+
+| Calibration | Brier, every market | Log loss | Pick hit | Stated | Pick Brier gain | Distinct pick probabilities |
+|---|---|---|---|---|---|---|
+| Decile steps (before) | 0.20324 | 0.59126 | 62.9% | 64.3% | 0.0508 | 488 |
+| Continuous | 0.20259 | 0.58955 | 64.8% | 65.0% | 0.0543 | 2,447 |
+| Continuous, monotone (used) | 0.20261 | 0.58960 | 64.8% | 65.1% | 0.0543 | 2,445 |
+
+Pick gain difference against the steps: +0.0035 (95% paired bootstrap CI +0.0008..+0.0062);
+positive gain in 8 of 8 seasons either way. The live recalibration of the pick
+(`ff_daily_recalibration.json`) was fitted on step-calibrated picks: refit it when enough
+picks with continuous calibration are settled.
+
+## Engine health and CLV (dashboard, from 2026-12-10)
+
+Tab "Salute e CLV": last engine cycle, source status, failed runs (public Actions API) and a
+warning after two failures in a row. Closing line value of each first pick on a priced market
+(1X2 and double chance, over/under 1.5/2.5/3.5, BTTS): the consensus fair probability of the
+pick's side at issue against the last quote before kickoff (the pre-match odds read); > 0 when
+the market moved towards the pick.

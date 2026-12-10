@@ -95,10 +95,14 @@ jobs:
     needs: private-cycle
     if: >-
       always() && github.repository == 'FreddieITA91/football-first' && github.ref == 'refs/heads/main' &&
-      (needs.private-cycle.result == 'success' && !(github.event_name == 'workflow_dispatch' && inputs.mode == 'preflight') ||
+      ((needs.private-cycle.result == 'success' || needs.private-cycle.result == 'failure') &&
+       !(github.event_name == 'workflow_dispatch' && inputs.mode == 'preflight') ||
        github.event_name == 'workflow_dispatch' && inputs.mode == 'dashboard')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read  # Run history for the engine health tab.
     environment: footballfirst-shadow
     outputs:
       changed: ${{ steps.build.outputs.changed }}
@@ -116,6 +120,8 @@ jobs:
         id: build
         env:
           EVENT: ${{ github.event_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CYCLE_RESULT: ${{ needs.private-cycle.result }}
         run: |
           if ! python3 ff_dashboard.py .ff-state _site > /dev/null 2>&1; then
             rm -rf .ff-state _site
