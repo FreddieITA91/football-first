@@ -915,8 +915,10 @@ closing-line value now covers corner picks (`corners_over_<line>`, both sides) l
 `ff_live.py` runs in the dashboard job after the build: while a forecast match is in play
 (5 minutes before kickoff to 150 minutes after) it makes one call to Bzzoiro's
 `/events/live/` and writes `live.json` (score, minute, state per dashboard row). The engine
-comes first: no call when its count for the day plus the live calls would come within 250 of
-the daily budget, and never more than 60 live calls a day; the count is carried in the
+comes first: no call when its count for the day plus the live calls would come within what it
+may still need of the daily budget (6 calls per forecast match not yet kicked off, plus 60),
+and never more than 60 live calls a day; the list holds every live match in the world, 200 a
+page, so on busy days a run may read up to three pages; the count is carried in the
 published `live.json`. The page reads it every minute and shows the score next to the
 forecast, with whether the pick would win if the match ended now (goal and result markets
 only). The score lags 5-15 minutes (the workflow runs about every 10 minutes); settled
