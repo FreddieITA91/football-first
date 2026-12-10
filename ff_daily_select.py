@@ -229,7 +229,10 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None)
     best = next((r for r in ranked if r["probability"] <= MAX_PICK and r["probability"] >= r["base_rate"]),
                 next((r for r in ranked if r["probability"] <= MAX_PICK), ranked[0]))
     ranked.remove(best)
-    ranked.insert(0, best)
+    # Alternatives read the same way as the pick: sides stated above their base rate first
+    # ("12 67%" where 12 lands 79% is a read for the draw, not for 12).
+    ranked = [best] + [r for r in ranked if r["probability"] >= r["base_rate"]] + \
+        [r for r in ranked if r["probability"] < r["base_rate"]]
     # The cap and the ranking use the probability above; what is shown and priced is recalibrated.
     shown = [dict(r) for r in ranked[:4]]
     for r in shown:

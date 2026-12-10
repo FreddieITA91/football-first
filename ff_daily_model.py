@@ -467,7 +467,10 @@ def forecast(fixture, history, odds, signals, now, stamp):
 
 
 def _forecast(fixture, history, odds, signals, now, stamp):
-    score_fit = fit(history, fixture, now, "score", stamp)
+    # A cup is never fitted like a league: three to eight cup games of a club (qualifiers against
+    # far weaker or stronger sides) gave 1X2 reads such as Getafe 34% at home to an Andorran
+    # club. Cups take the price (market_only) or, without one, the club profile (2026-12-10).
+    score_fit = None if fixture["competition"] in cup.CUPS else fit(history, fixture, now, "score", stamp)
     if score_fit is None:
         prices = market(odds, fixture, now, stamp)
         if prices:

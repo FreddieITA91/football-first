@@ -863,3 +863,14 @@ the applied forecast's goal rates times exp(-0.3 x missing goal share) per side.
 not a fit: there is no absence history to learn from. The profile is scored like the others,
 never applied and not promotable; once a few hundred matches carry the index, the effect will
 be fitted on them.
+
+## Cups are never fitted like a league (fix, 2026-12-10)
+
+Once Bzzoiro's EL/ECL results were stored, clubs with three or more cup games this season met
+the league fit's minimum, and 11 of 36 cup forecasts of 2026-12-10 were issued from it: a
+league model on a handful of cup games, qualifiers included, with no validation (Getafe 34%
+to win at home to Inter Club d'Escaldes while the goal markets, priced from the market, gave
+2.4 to 0.6 expected goals). Cup fixtures now always take the path they were designed for:
+the de-margined price (`market_only`) or, without one, the club profile.
+
+Alternatives are listed like the pick: sides stated above their base rate first.
