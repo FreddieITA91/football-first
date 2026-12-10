@@ -93,6 +93,27 @@ class Live(unittest.TestCase):
         self.assertEqual(live.shape({"results": [{"id": 1, "home_score": 0}]}),
                          {"top": ["results"], "item": ["home_score", "id"], "items": 1})
 
+    def test_matches_over_without_a_score_are_read_from_finished_results(self):
+        rows = [row("ECL-1", "bsd-77", kickoff="2026-12-10T17:45:00+00:00"),
+                row("ECL-2", "bsd-78", kickoff="2026-12-10T17:45:00+00:00"),
+                row("ECL-3", "bsd-79", kickoff="2026-12-10T17:45:00+00:00", score_ft="1-0")]
+        (self.root / "site" / "data.json").write_text(json.dumps({"rows": rows}))
+        self.fetch = lambda url, token: (self.urls.append(url), json.dumps({"events": [
+            {"id": 77, "home_score": 0, "away_score": 2, "status": "finished"}]}).encode())[1]
+        status, out = self.run_()
+        self.assertEqual(status, "idle · recovered 1/2")
+        self.assertEqual(len(self.urls), 1)
+        self.assertIn("league_id=83", self.urls[0])
+        self.assertIn("status=finished", self.urls[0])
+        self.assertEqual((out["matches"]["ECL-1"]["score"], out["matches"]["ECL-1"]["state"]), ([0, 2], "ended"))
+        pub = self.root / "published.json"
+        pub.write_text(json.dumps(out))
+        status, out = self.run_(pub)  # ECL-2 still missing: not asked again within RETRY.
+        self.assertEqual((len(self.urls), out["calls"]), (1, 1))
+        later = NOW + live.RETRY
+        status, out = self.run_(pub, now=later)
+        self.assertEqual(len(self.urls), 2)
+
     def test_no_call_when_nothing_is_in_play(self):
         status, out = self.run_(now=datetime(2026, 12, 10, 12, tzinfo=timezone.utc))
         self.assertEqual((status, self.urls), ("idle", []))
