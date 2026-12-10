@@ -208,6 +208,10 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None)
         fam = family(key)
         score = (pc - base) ** 2 * PARAMS["reliability"].get(fam, 0.0)
         yes = pc >= 0.5
+        if not yes and "multigol" in key:
+            # "Not 2-3 goals" is no bet anyone offers: a multigol is played only on its range
+            # (owner 2026-12-10). Ten-season replay: 0.3% of picks, gain 0.0543 -> 0.0542.
+            continue
         ranked.append({"key": key, "family": fam, "side": "yes" if yes else "no",
                        "probability": pc if yes else 1 - pc, "base_rate": base if yes else 1 - base,
                        "score": score})

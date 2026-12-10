@@ -815,3 +815,12 @@ warning after two failures in a row. Closing line value of each first pick on a 
 (1X2 and double chance, over/under 1.5/2.5/3.5, BTTS): the consensus fair probability of the
 pick's side at issue against the last quote before kickoff (the pre-match odds read); > 0 when
 the market moved towards the pick.
+
+## Playable picks only: no "not multigol" (from 2026-12-10)
+
+Every market is ranked as a yes/no pair and its likelier side is the read. For 1X2 (double
+chance), over/under and BTTS the "no" side is a real bet; for a multigol it is not ("home team
+not 2-3 goals" is offered by no bookmaker). A multigol is now ranked, picked and shown as an
+alternative only on its range ("yes"); otherwise the engine says it with over/under or another
+multigol. Owner request 2026-12-10. Ten-season replay: 0.3% of picks were a "not multigol";
+hit 64.8% and pick gain 0.0543 -> 0.0542, unchanged.
