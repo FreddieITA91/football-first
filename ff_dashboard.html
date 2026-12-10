@@ -59,6 +59,7 @@ select,input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-ra
     <button data-s="confronto">Esito vs pronostico</button>
     <button data-s="ricalibrazione">Ricalibrazione</button>
     <button data-s="copertura">Copertura</button>
+    <button data-s="salute">Salute e CLV</button>
   </nav>
 </div></header>
 <main class="wrap">
@@ -67,6 +68,7 @@ select,input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-ra
   <section id="confronto"></section>
   <section id="ricalibrazione"></section>
   <section id="copertura"></section>
+  <section id="salute"></section>
   <p class="note">Registro di ricerca in modalità ombra: probabilità del modello, non consigli di gioco. La pagina si rigenera a ogni ciclo del motore su GitHub Actions.</p>
 </main>
 <script id="ffdata" type="application/json">/*__DATA__*/null</script>
@@ -157,7 +159,7 @@ function matchCard(r) {
     <div class="kpi"><b>${withPick.length}</b><span>con pronostico</span></div>
     <div class="kpi"><b>${today.filter(r => r.hit != null).length}</b><span>già verificate</span></div>
     <div class="kpi"><b>${today.filter(r => r.verdict === "play").length}</b><span>giocate (valore)</span></div></div>`;
-  if (!today.length) h += `<div class="card empty-state">Nessuna partita oggi nelle competizioni coperte dal motore (${esc((D.scanned || []).join(", ")) || "–"}).<br>Europa League e Conference League non sono coperte da nessuna fonte del motore (vedi <a href="#copertura">Copertura</a>).<br>Il giro delle 8:00 emette i pronostici delle partite del giorno (mai il giorno prima), il controllo ~40 minuti prima rivede le formazioni.</div>`;
+  if (!today.length) h += `<div class="card empty-state">Nessuna partita oggi nelle competizioni coperte dal motore (${esc((D.scanned || []).join(", ")) || "–"}).<br>Competizioni e fonti: vedi <a href="#copertura">Copertura</a>.<br>Il giro delle 8:00 emette i pronostici delle partite del giorno (mai il giorno prima); da 55 minuti prima del calcio d'inizio il motore li rivede una volta con formazioni e quote.</div>`;
   else h += `<div class="grid">${today.map(matchCard).join("")}</div>`;
   if (next.length) h += `<h2>Prossime partite</h2><div class="grid">${next.map(matchCard).join("")}</div>`;
   const yday = rows.filter(r => r.date < D.today && r.date >= LIVE_FROM() && r.origin !== "replay" && r.pick);
@@ -291,6 +293,45 @@ function reliability(bins, bins2) {
     <h3>Campionati</h3>${tbl(leagues)}<h3>Coppe</h3>${tbl(cups)}
     <h3>Fonti attive</h3><div class="card"><table><tr><th>fonte</th><th>competizioni</th></tr>${Object.entries(C.sources).map(([n, v]) => `<tr><td>${esc(n)}</td><td>${esc(v.map(x => ({PL:"Premier League",PD:"LaLiga",SA:"Serie A",BL1:"Bundesliga",FL1:"Ligue 1",DED:"Eredivisie",PPL:"Primeira Liga",ELC:"Championship",CL:"Champions League",WC:"Mondiali",EC:"Europei"})[x] || x).join(", "))}</td></tr>`).join("")}</table>
     ${C.inactive && C.inactive.length ? `<p class="small">Approvate ma spente: ${esc(C.inactive.join(", "))}.</p>` : ""}</div>`;
+})();
+
+// ---------------- Salute del motore e CLV
+(function () {
+  const el = $("#salute"), H = D.health || {}, V = D.clv || {n: 0};
+  const when = t => t ? new Date(t).toLocaleString("it-IT", {dateStyle: "short", timeStyle: "short"}) : "–";
+  const PH = {morning: "giro delle 8:00", prematch: "revisione pre-partita", "morning+prematch": "8:00 + revisione",
+              night: "risultati notturni", manual: "ciclo manuale"};
+  const C = H.cycle || {}, R = H.runs;
+  let h = `<h2>Salute del motore</h2>`;
+  if (R && R.streak >= 2) h += `<div class="card" style="border-color:var(--ko)"><b class="ko">Attenzione: gli ultimi ${R.streak} giri del motore sono falliti.</b> Controlla Actions su GitHub.</div>`;
+  h += `<div class="kpis">
+    <div class="kpi"><b class="${C.state === "ok" ? "ok" : "ko"}">${esc(C.state || "–")}</b><span>ultimo ciclo con dati (${esc(PH[C.phase] || C.phase || "–")})</span></div>
+    <div class="kpi"><b>${when(C.completed_at)}</b><span>concluso</span></div>
+    <div class="kpi"><b>${C.predictions_added ?? "–"}</b><span>pronostici emessi in quel ciclo</span></div>
+    ${R ? `<div class="kpi"><b class="${R.day_failed ? "ko" : "ok"}">${R.day_failed}/${R.day_total}</b><span>giri falliti nelle ultime 24 ore</span></div>` : ""}</div>
+    <p class="note">Il motore gira ogni 10 minuti; i giri senza fasi in programma non scaricano nulla e non cambiano questi dati.</p>
+    <h3>Fonti nell'ultimo ciclo</h3><div class="card"><table><tr><th>fonte</th><th>stato</th><th>chiamate</th><th>note</th></tr>
+    ${Object.entries(H.feeds || {}).map(([n, f]) => `<tr><td>${esc(n)}</td><td class="${f.status === "ok" ? "ok" : "ko"}">${esc(f.status || "–")}</td>
+      <td class="n">${f.used != null ? `${f.used}/${f.budget}` : "–"}</td>
+      <td class="small">${esc([...(f.errors || []), ...(f.cups ? [`coppe: ${f.cups.status}, ${f.cups.fixtures ?? 0} partite, ${f.cups.results ?? 0} risultati`] : []), ...(f.cups && f.cups.errors.length ? f.cups.errors : [])].join(" · "))}</td></tr>`).join("")}</table>
+    ${(C.missing_or_partial_competitions || []).length ? `<p class="small ko">Competizioni lette in parte: ${esc(C.missing_or_partial_competitions.join(", "))}</p>` : ""}</div>`;
+  if (R && R.failures.length) h += `<h3>Giri falliti recenti</h3><div class="card"><table><tr><th>quando</th><th>avvio</th><th>esito</th></tr>
+    ${R.failures.map(f => `<tr><td>${when(f.at)}</td><td>${esc(f.event === "schedule" ? "automatico" : f.event === "workflow_dispatch" ? "timer o manuale" : f.event)}</td><td class="ko">${esc(f.conclusion)}</td></tr>`).join("")}</table>
+    <p class="small">I log pubblici non riportano i dettagli per scelta (nessun dato delle fonti o dei repository).</p></div>`;
+  h += `<h2>Il mercato ci dà ragione? (CLV)</h2>
+    <p class="note">Per ogni prima stima su un mercato quotato (1X2, doppia chance, over/under, gol/gol) il motore confronta la probabilità del mercato quando ha emesso il pronostico con quella prima del calcio d'inizio (quote di consenso senza margine). CLV positivo = il mercato si è spostato verso il nostro pick: su qualche centinaio di partite è il segnale più rapido di un vantaggio reale, molto prima della percentuale di centrati.</p>`;
+  if (!V.n) h += `<div class="card empty-state">Ancora nessun pronostico con quota di chiusura: arrivano con le revisioni pre-partita.</div>`;
+  else {
+    h += `<div class="kpis"><div class="kpi"><b class="${V.mean > 0 ? "ok" : "ko"}">${V.mean > 0 ? "+" : ""}${num(V.mean * 100, 1)}%</b><span>CLV medio (${V.n} pick)</span></div>
+      <div class="kpi"><b>${pct(V.positive)}</b><span>pick con CLV positivo</span></div>
+      <div class="kpi"><b>${V.move > 0 ? "+" : ""}${num(V.move * 100, 1)}</b><span>punti di probabilità guadagnati in media</span></div>
+      ${V.played && V.played.n ? `<div class="kpi"><b>${V.played.mean > 0 ? "+" : ""}${num(V.played.mean * 100, 1)}%</b><span>CLV delle giocate di valore (${V.played.n})</span></div>` : ""}</div>
+      <div class="grid"><div class="card"><h3>Per famiglia</h3><table><tr><th>famiglia</th><th class="n">pick</th><th class="n">CLV medio</th></tr>
+      ${Object.entries(V.families).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v.n}</td><td class="n ${v.mean > 0 ? "ok" : "ko"}">${v.mean > 0 ? "+" : ""}${num(v.mean * 100, 1)}%</td></tr>`).join("")}</table></div>
+      <div class="card"><h3>Ultimi pick</h3><table><tr><th>data</th><th>partita</th><th>pick</th><th class="n">CLV</th></tr>
+      ${V.recent.slice().reverse().map(r => `<tr><td>${esc(r.date)}</td><td>${esc(r.match)}</td><td>${esc(r.pick)}</td><td class="n ${r.clv > 0 ? "ok" : "ko"}">${r.clv > 0 ? "+" : ""}${num(r.clv * 100, 1)}%</td></tr>`).join("")}</table></div></div>`;
+  }
+  el.innerHTML = h;
 })();
 
 // ---------------- Ricalibrazione (motore + AI)

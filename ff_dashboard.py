@@ -16,6 +16,7 @@ import json
 import math
 import os
 import sqlite3
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -145,6 +146,121 @@ def settle(row, results):
             row["play_return"] = row["pick_return"]
 
 
+# ---------------------------------------------------------------- closing line value
+
+# Priced markets and the position of each side in the stored consensus quote.
+PRICED = {"home": ("1X2_FT", 0), "draw": ("1X2_FT", 1), "away": ("1X2_FT", 2), "btts": ("BTTS_FT", 0),
+          "goals_over_1.5": ("OU15_FT", 0), "goals_over_2.5": ("OU25_FT", 0), "goals_over_3.5": ("OU35_FT", 0)}
+
+
+def fair(decimal, index, side):
+    """De-margined probability of one side of a quote (side "no" = every other outcome)."""
+    inv = [1 / d for d in decimal]
+    p = inv[index] / sum(inv)
+    return p if side == "yes" else 1 - p
+
+
+def clv(p, quotes):
+    """Closing line value of the first pick of a forecast, or None when the market is not priced.
+
+    Issue price: the latest consensus quote observed at or before the first forecast; closing
+    price: the latest one before kickoff and after it (the pre-match odds read). Value is the
+    closing fair probability over the issue one, minus 1: > 0 when the market moved to the pick.
+    """
+    early = p.get("early") or p
+    key, side, _ = chosen(early.get("markets") or {}, early["profiles"][early["applied"]])
+    if key not in PRICED:
+        return None
+    market, index = PRICED[key]
+    issued, kickoff = ff_daily.stamp(early["issued"]), ff_daily.stamp(p["kickoff"])
+    qs = sorted((ff_daily.stamp(q["observed_at"]), q["decimal"]) for q in quotes
+                if q.get("market") == market and len(q.get("decimal") or []) > index)
+    before = [q for q in qs if q[0] <= issued]
+    after = [q for q in qs if issued < q[0] < kickoff]
+    if not before or not after:
+        return None
+    a, b = fair(before[-1][1], index, side), fair(after[-1][1], index, side)
+    return {"clv": round(b / a - 1, 4), "move": round(b - a, 4), "family": select.family(key)}
+
+
+def clv_summary(rows):
+    xs = [r for r in rows if r.get("clv") is not None]
+    if not xs:
+        return {"n": 0}
+    mean = lambda v: round(sum(v) / len(v), 4)
+    fam = {}
+    for r in xs:
+        fam.setdefault(r["clv_family"], []).append(r["clv"])
+    return {"n": len(xs), "mean": mean([r["clv"] for r in xs]), "positive": mean([r["clv"] > 0 for r in xs]),
+            "move": mean([r["clv_move"] for r in xs]),
+            "played": {"n": sum(r.get("verdict") == "play" for r in xs),
+                       "mean": mean([r["clv"] for r in xs if r.get("verdict") == "play"]) if any(
+                           r.get("verdict") == "play" for r in xs) else None},
+            "families": {k: {"n": len(v), "mean": mean(v)} for k, v in sorted(fam.items())},
+            "recent": [{"date": r["date"], "match": f"{r['home']} – {r['away']}", "pick": r.get("first_pick") or r["pick"],
+                        "clv": r["clv"]} for r in sorted(xs, key=lambda r: (r["date"], r["time"]))[-15:]]}
+
+
+# ---------------------------------------------------------------- engine health
+
+def runs_history(fetch=None):
+    """Recent runs of the engine workflow (public repository), or None outside GitHub Actions."""
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    if not repo and fetch is None:
+        return None
+    url = f"https://api.github.com/repos/{repo}/actions/workflows/autonomous-shadow.yml/runs?per_page=60"
+    try:
+        if fetch is None:
+            req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
+                                                       **({"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"}
+                                                          if os.environ.get("GITHUB_TOKEN") else {})})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                body = json.loads(r.read(2_000_000))
+        else:
+            body = fetch(url)
+        runs = [{"at": x["created_at"], "event": x["event"], "conclusion": x["conclusion"]}
+                for x in body["workflow_runs"] if x.get("status") == "completed"]
+        if os.environ.get("CYCLE_RESULT") == "failure":  # This run: its engine job already failed.
+            runs.insert(0, {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                            "event": os.environ.get("EVENT", ""), "conclusion": "failure"})
+        return runs
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def health(ck, runs, now):
+    """Last engine cycle, source status and failed runs (only failures and their count reach the version)."""
+    try:
+        h = json.loads(Path(ck, "autonomous-health.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        h = {}
+    feeds = {}
+    for name, f in (h.get("feeds") or {}).items():
+        if not isinstance(f, dict):
+            continue
+        cups = f.get("cups") if isinstance(f.get("cups"), dict) else None
+        feeds[SOURCE_LABEL.get(name, name)] = {
+            "status": f.get("status"), "errors": f.get("errors") or [],
+            "used": f.get("used_today"), "budget": f.get("budget"),
+            "cups": {"status": cups.get("status"), "fixtures": cups.get("fixtures"), "results": cups.get("results"),
+                     "errors": cups.get("errors") or []} if cups else None}
+    out = {"cycle": {k: h.get(k) for k in ("state", "phase", "started_at", "completed_at", "calendar_count",
+                                            "predictions_added", "missing_or_partial_competitions")},
+           "feeds": feeds, "runs": None}
+    if runs is not None:
+        day = [r for r in runs if ff_daily.stamp(r["at"]) >= now - timedelta(hours=24)]
+        fails = [r for r in runs if r["conclusion"] not in ("success", "skipped", "cancelled")]
+        streak = 0
+        for r in runs:  # Newest first.
+            if r["conclusion"] in ("success", "skipped"):
+                break
+            if r["conclusion"] != "cancelled":
+                streak += 1
+        out["runs"] = {"day_total": len(day), "day_failed": sum(r in fails for r in day),
+                       "failures": fails[:10], "streak": streak}
+    return out
+
+
 def cup_calendar(ck):
     """Europa and Conference League fixtures and club names read from Bzzoiro (bsd-state.json)."""
     try:
@@ -167,6 +283,13 @@ def rows_from_state(state, now):
     db = sqlite3.connect(f"file:{ck / 'shadow.sqlite3'}?mode=ro", uri=True)
     try:
         results = ff_daily.known_results(db, ff_daily.policy(rules), now, 1)[0]
+        quotes = {}
+        for (body,) in db.execute("select body from evidence where kind='market'"):
+            try:
+                q = json.loads(body)
+                quotes.setdefault(q["match_id"], []).append(q)
+            except (ValueError, KeyError, TypeError):
+                continue
         engine = {}
         for mid, body in db.execute("select id, body from forecasts"):
             try:
@@ -186,6 +309,12 @@ def rows_from_state(state, now):
             continue
         when = datetime.fromisoformat(p["issued"]).astimezone(ROME)
         row.update(origin="live", issued=p["issued"], first_pick=first_pick(p))
+        try:
+            c = clv(p, quotes.get(mid, []))
+        except (KeyError, TypeError, ValueError, ZeroDivisionError):
+            c = None
+        if c:
+            row.update(clv=c["clv"], clv_move=c["move"], clv_family=c["family"])
         rev = f" · rivisto prima della partita (prima: {row['first_pick']})" if row["first_pick"] else ""
         row["source"] = f"Motore live (pronostico emesso {when:%d/%m %H:%M}{rev})"
         added[row["id"]] = row
@@ -520,18 +649,23 @@ def coverage(state, daily, rows):
 
 # ---------------------------------------------------------------- output
 
-def build(state, out_dir, now):
+def build(state, out_dir, now, runs=None):
     rows, daily, engine, results = rows_from_state(state, now)
+    runs = runs_history() if runs is None else runs
     ai_file = Path(state, "dashboard", "ai-review.json")
     ai = json.loads(ai_file.read_text(encoding="utf-8")) if ai_file.is_file() else None
     data = {"generated_at": now.isoformat(), "today": now.astimezone(ROME).strftime("%Y-%m-%d"),
             "engine_day": daily.get("day"), "engine_generated_at": daily.get("generated_at"),
             "scanned": daily.get("fully_scanned", []), "partial": daily.get("missing_or_partial_competitions", []),
             "rows": rows, "recalibration": recalibration(rows, engine, results), "ai_review": ai,
-            "coverage": coverage(state, daily, rows)}
+            "coverage": coverage(state, daily, rows), "clv": clv_summary(rows),
+            "health": health(Path(state, "checkpoint"), runs, now)}
     body = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     template = TEMPLATE.read_text(encoding="utf-8")
-    version = hashlib.sha256((json.dumps({**data, "generated_at": None}, ensure_ascii=False, sort_keys=True)
+    # Run counts change every ten minutes: only failures make a new version (and a new deploy).
+    stable = {**data, "generated_at": None, "health": {**data["health"], "runs": {
+        k: v for k, v in (data["health"]["runs"] or {}).items() if k in ("failures", "streak")}}}
+    version = hashlib.sha256((json.dumps(stable, ensure_ascii=False, sort_keys=True)
                               + template).encode()).hexdigest()[:16]
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)

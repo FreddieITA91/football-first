@@ -2,6 +2,7 @@ import json
 import random
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 import ff_dashboard as dash
@@ -103,6 +104,37 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual((by["EL"]["fixture"], by["EL"]["result"]), (["Bzzoiro"], ["Bzzoiro"]))
         self.assertTrue(by["ECL"]["covered"])
         self.assertEqual(by["SA"]["fixture"], ["football-data.org"])  # Bzzoiro gives no league calendar.
+
+    def test_clv_of_the_first_pick_from_issue_to_closing_quote(self):
+        early = {"issued": "2026-12-10T08:00:00+00:00", "applied": "market_only",
+                 "profiles": {"market_only": {"home": .3, "draw": .3, "away": .4}},
+                 "markets": {"selection": {"chosen": {"key": "away", "side": "yes", "family": "1X2"}}}}
+        p = {**early, "issued": "2026-12-10T19:10:00+00:00", "kickoff": "2026-12-10T20:00:00+00:00", "early": early}
+        q = lambda at, d: {"market": "1X2_FT", "observed_at": at, "decimal": d}
+        quotes = [q("2026-12-10T07:00:00+00:00", [3.0, 3.0, 3.0]), q("2026-12-10T19:05:00+00:00", [4.0, 3.5, 2.0]),
+                  q("2026-12-10T20:30:00+00:00", [9.0, 9.0, 1.1])]  # After kickoff: ignored.
+        c = dash.clv(p, quotes)
+        closing = (1 / 2.0) / (1 / 4.0 + 1 / 3.5 + 1 / 2.0)
+        self.assertAlmostEqual(c["clv"], round(closing / (1 / 3) - 1, 4))
+        self.assertGreater(c["clv"], 0)
+        no = {**p, "early": {**early, "markets": {"selection": {"chosen": {"key": "away", "side": "no"}}}}}
+        self.assertLess(dash.clv(no, quotes)["clv"], 0)  # 1X lost value as the away side shortened.
+        unpriced = {**p, "early": {**early, "markets": {"selection": {"chosen": {"key": "home_over_1.5", "side": "yes"}}}}}
+        self.assertIsNone(dash.clv(unpriced, quotes))
+        self.assertIsNone(dash.clv(p, quotes[:1]))  # No quote after the forecast.
+
+    def test_health_counts_failures_and_streak(self):
+        runs = [{"at": "2026-12-10T12:30:00Z", "event": "schedule", "conclusion": "failure"},
+                {"at": "2026-12-10T12:20:00Z", "event": "schedule", "conclusion": "cancelled"},
+                {"at": "2026-12-10T12:10:00Z", "event": "workflow_dispatch", "conclusion": "failure"},
+                {"at": "2026-12-10T12:00:00Z", "event": "schedule", "conclusion": "success"},
+                {"at": "2026-12-08T12:00:00Z", "event": "schedule", "conclusion": "failure"}]
+        with tempfile.TemporaryDirectory() as d:
+            h = dash.health(d, runs, datetime(2026, 12, 10, 13, tzinfo=timezone.utc))
+        self.assertEqual((h["runs"]["streak"], h["runs"]["day_failed"], h["runs"]["day_total"]), (2, 2, 4))
+        self.assertEqual(len(h["runs"]["failures"]), 3)
+        self.assertEqual(dash.runs_history(fetch=lambda url: {"workflow_runs": [
+            {"created_at": "x", "event": "schedule", "conclusion": None, "status": "in_progress"}]}), [])
 
     def test_template_has_data_slot(self):
         self.assertIn("/*__DATA__*/null", Path(dash.TEMPLATE).read_text(encoding="utf-8"))
