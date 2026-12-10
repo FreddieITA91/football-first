@@ -69,6 +69,11 @@ class Bsd(Folder):
             body = {"count": 1, "next": None, "previous": None, "results": [event(500, self.KICK, 10, 20)]}
         elif parts.path == "/api/v2/events/500/lineups/":
             body = self.lineups
+        elif parts.path in ("/api/v2/teams/10/player-stats/", "/api/v2/teams/20/player-stats/"):
+            self.assertEqual(query["season_id"], "9")
+            body = {"results": [{"player_id": 7, "minutes": 900, "goals": 6, "assists": 2},
+                                {"player": {"id": 8}, "minutes": 450, "goals": 0, "assists": 1},
+                                {"player_id": 50, "minutes": 1000, "goals": 4, "assists": 0}]}
         elif parts.path == "/api/v2/events/500/odds/":
             body = {"event_id": 500, "odds": {"home_win": 2.1, "draw": 3.3, "away_win": 3.6,
                                               "over_25_goals": 1.9, "under_25_goals": 1.95, "btts_yes": None},
@@ -101,6 +106,17 @@ class Bsd(Folder):
         bundle = next((self.root / bsd.RAW).glob("*.gz"))
         self.assertEqual(hashlib.sha256(bundle.read_bytes()).hexdigest(), bundle.stem)
         self.assertEqual(len(json.loads(gzip.decompress(bundle.read_bytes()))), 4)
+
+    def test_absences_are_weighed_with_season_totals_once(self):
+        self.collect({"morning_day": "2026-12-03", "prematch": [], "label": "morning"})
+        state = json.loads((self.root / bsd.STATE).read_text())
+        index = state["absence_index"]["fd-100"]
+        self.assertEqual(index["home"]["attack"], round(8 / 10, 3))  # Rossi: 6 + 2 of 10 club goals.
+        self.assertEqual(index["home"]["minutes"], round(900 / 1000, 3))
+        self.assertEqual(index["away"]["attack"], round(0.5 * 1 / 10, 3))  # Bianchi doubtful: half.
+        self.assertEqual(sorted(state["squads"]), ["10", "20"])
+        import ff_daily_cup as cup
+        self.assertIn("fd-100", cup.load_absences(self.root))
 
     def test_prematch_waits_for_the_confirmed_teamsheet_then_reads_odds_once(self):
         self.collect({"morning_day": "2026-12-03", "prematch": [], "label": "morning"})

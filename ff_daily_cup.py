@@ -151,3 +151,13 @@ def elo_profile(history, fixture, now, stamp):
             out["total_ge_3"] += q * (x + y >= 3)
             out["both_score"] += q * (x > 0 and y > 0)
     return {**out, "gap": round(gap, 1), "expected": round(expected, 4), "lambda_home": lh, "lambda_away": la}
+
+
+def load_absences(folder):
+    """Absence index per match from the BSD state (ff_daily_bsd.weigh_absences), {} when absent."""
+    try:
+        state = json.loads((folder / "bsd-state.json").read_text(encoding="utf-8"))
+        index = state.get("absence_index") or {}
+        return {k: v for k, v in index.items() if isinstance(v, dict) and isinstance(v.get("at"), str)}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}

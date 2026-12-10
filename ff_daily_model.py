@@ -431,7 +431,42 @@ def cup_only(fixture, history, club, now, stamp):
     return out
 
 
+# Absence index per match (ff_daily_bsd.weigh_absences), set by ff_daily.run from bsd-state.json.
+ABSENCES = {}
+# Goal-rate effect of a side's missing goal contributions: lambda * exp(-ABSENCE_ATTACK * share).
+# A prior, not a fit: there is no absence history to learn it from yet. Challenger only.
+ABSENCE_ATTACK = 0.3
+
+
+def absence_challenger(p, fixture, now, stamp):
+    """Diagnostic and challenger profile 'absences' from the match's absence index."""
+    index = ABSENCES.get(fixture["match_id"])
+    if not p or not index or stamp(index["at"]) > now:
+        return p
+    p.setdefault("diagnostics", {})["absences"] = {s: index[s] for s in ("home", "away") if s in index}
+    goals = (p.get("markets") or {}).get("goals") or {}
+    rate = lambda k: -math.log(1 - goals[k]) if 0 < goals.get(k, 0) < 1 else None
+    lh, la = rate("home_over_0.5"), rate("away_over_0.5")
+    if lh is None or la is None:
+        return p
+    lh *= math.exp(-ABSENCE_ATTACK * index.get("home", {}).get("attack", 0.0))
+    la *= math.exp(-ABSENCE_ATTACK * index.get("away", {}).get("attack", 0.0))
+    matrix = markets.score_matrix(lh, la, 0.0)
+    out = {"home": 0.0, "draw": 0.0, "away": 0.0, "total_ge_3": 0.0, "both_score": 0.0}
+    for x, row in enumerate(matrix):
+        for y, q in enumerate(row):
+            out["home" if x > y else "draw" if x == y else "away"] += q
+            out["total_ge_3"] += q * (x + y >= 3)
+            out["both_score"] += q * (x > 0 and y > 0)
+    p["profiles"]["absences"] = out
+    return p
+
+
 def forecast(fixture, history, odds, signals, now, stamp):
+    return absence_challenger(_forecast(fixture, history, odds, signals, now, stamp), fixture, now, stamp)
+
+
+def _forecast(fixture, history, odds, signals, now, stamp):
     score_fit = fit(history, fixture, now, "score", stamp)
     if score_fit is None:
         prices = market(odds, fixture, now, stamp)

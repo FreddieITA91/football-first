@@ -102,5 +102,31 @@ class GlobalElo(unittest.TestCase):
         self.assertIsNone(cup.elo_profile([], {"competition": "EL", "home": "a", "away": "x"}, self.NOW, stamp))
         self.assertIsNone(cup.elo_profile([], {"competition": "EL", "home": "a", "away": "late"}, self.NOW, stamp))
 
+
+class AbsenceChallenger(unittest.TestCase):
+    def tearDown(self):
+        model.ABSENCES = {}
+
+    def test_missing_goal_contributions_lower_that_side(self):
+        stamp = datetime.fromisoformat
+        now = datetime(2026, 12, 10, 12, tzinfo=timezone.utc)
+        p = {"profiles": {"base": {"home": .45, "draw": .27, "away": .28}},
+             "markets": {"goals": {"home_over_0.5": .75, "away_over_0.5": .65}}}
+        fixture = {"match_id": "m"}
+        self.assertNotIn("absences", model.absence_challenger(p, fixture, now, stamp)["profiles"])
+        model.ABSENCES = {"m": {"home": {"attack": .5, "minutes": 1.2}, "away": {"attack": 0.0, "minutes": 0.0},
+                                "at": "2026-12-10T11:00:00+00:00"}}
+        out = model.absence_challenger(p, fixture, now, stamp)
+        a = out["profiles"]["absences"]
+        model.ABSENCES["m"]["home"]["attack"] = 0.0
+        none = model.absence_challenger({**p, "profiles": {}}, fixture, now, stamp)["profiles"]["absences"]
+        self.assertLess(a["home"], none["home"] - .03)
+        self.assertGreater(a["away"], none["away"])
+        model.ABSENCES["m"]["home"]["attack"] = .5
+        self.assertEqual(out["diagnostics"]["absences"]["home"]["attack"], .5)
+        model.ABSENCES["m"]["at"] = "2026-12-10T13:00:00+00:00"  # Observed after now: ignored.
+        p2 = {"profiles": {"base": {}}, "markets": {"goals": {"home_over_0.5": .75, "away_over_0.5": .65}}}
+        self.assertNotIn("absences", model.absence_challenger(p2, fixture, now, stamp)["profiles"])
+
 if __name__ == "__main__":
     unittest.main()
