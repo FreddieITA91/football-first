@@ -1,0 +1,18 @@
+{
+ "version": "2026-12-10",
+ "fitted_on": "806 settled picks, 2026-08-07 to 2026-12-09 (799 season replay, 7 hand-odds readings)",
+ "method": "Platt on the chosen side's probability, ridge 4 towards identity, then a per-family logit shift fitted on the Platt residuals (shrinkage 30 picks)",
+ "holdout": {"fit_share": 0.7, "brier": [0.2051, 0.2021], "logloss": [0.5993, 0.5914]},
+ "a": 0.1018,
+ "b": 0.6966,
+ "family_shift": {
+  "1X2": -0.033,
+  "Angoli": 0.11,
+  "BTTS": -0.063,
+  "Cartellini": -0.1,
+  "Gol squadra": 0.022,
+  "Over/Under gol": -0.354,
+  "Tiri": 0.1,
+  "Tiri in porta": -0.304
+ }
+}

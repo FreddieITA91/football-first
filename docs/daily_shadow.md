@@ -736,3 +736,18 @@ missed cycles. The state is kept in `fd-results.json`. Reports add
 
 No live independent daily operation, real predictive performance or full
 competition coverage is established by synthetic tests.
+
+## Live recalibration of the pick (from 2026-12-10)
+
+On 806 settled picks (season replay 2026-27 plus the first hand-odds readings) the chosen pick was
+over-confident: 71.9% expected, 68.5% hit, worst above 75% (the selection picks the most extreme
+read, so its probability is biased upwards). `ff_daily_recalibration.json` holds a correction fitted
+by the public dashboard (`ff_dashboard.py`) and applied in `ff_daily_select.choose()`:
+
+- p' = sigmoid(a + b·logit p + family shift), a = +0.102, b = 0.697; family shifts fitted on the
+  residuals after Platt, shrunk with 30 pseudo-picks. Out of sample (last 30%): Brier 0.2051 → 0.2021.
+- Only the chosen pick and the alternatives shown are corrected. Market ranking, the 75% cap and the
+  frozen parameters of `ff_daily_selection.json` are unchanged; the price check uses the corrected
+  probability, so it asks for higher minimum odds on over-confident picks.
+- The raw value stays in `raw_probability`, and `selection.recalibration` names the version used.
+  The dashboard always refits on raw probabilities; a new version is applied only by editing the file.

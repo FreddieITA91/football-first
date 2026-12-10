@@ -95,7 +95,7 @@ const fromHash = () => { const b = document.querySelector(`nav button[data-s="${
 window.addEventListener("hashchange", fromHash); fromHash();
 
 function outcome(r) {
-  if (!r.pick && !r.score_ft) return r.date < D.today ? '<span class="small">nessun pronostico</span>' : '<span class="small">da giocare · nessun pronostico</span>';
+  if (!r.pick && !r.score_ft) return r.date < D.today ? '<span class="small">nessun pronostico</span>' : r.date > D.today ? `<span class="small">pronostico il ${esc(fmtDate(r.date))} alle 8:00</span>` : '<span class="small">da giocare · nessun pronostico</span>';
   if (r.hit == null) return r.score_ft ? `<span class="res">${esc(r.score_ft)}</span> <span class="wt">· in attesa statistiche</span>` : '<span class="small">da giocare</span>';
   return `<span class="res">${esc(r.score_ft)}</span> <span class="${r.hit ? "ok" : "ko"}">${r.hit ? "✓ preso" : "✗ mancato"}</span>` +
     (r.pick_return != null ? ` <span class="small">(${r.pick_return >= 0 ? "+" : ""}${num(r.pick_return)} u)</span>` : "");
@@ -154,7 +154,7 @@ function matchCard(r) {
     <div class="kpi"><b>${withPick.length}</b><span>con pronostico</span></div>
     <div class="kpi"><b>${today.filter(r => r.hit != null).length}</b><span>già verificate</span></div>
     <div class="kpi"><b>${today.filter(r => r.verdict === "play").length}</b><span>giocate (valore)</span></div></div>`;
-  if (!today.length) h += `<div class="card empty-state">Nessuna partita oggi nelle competizioni coperte dal motore (${esc((D.scanned || []).join(", ")) || "–"}).<br>Il giro delle 8:00 emette i pronostici, il controllo ~40 minuti prima rivede le formazioni.</div>`;
+  if (!today.length) h += `<div class="card empty-state">Nessuna partita oggi nelle competizioni coperte dal motore (${esc((D.scanned || []).join(", ")) || "–"}).<br>Europa League e Conference League non sono coperte da nessuna fonte del motore.<br>Il giro delle 8:00 emette i pronostici delle partite del giorno (mai il giorno prima), il controllo ~40 minuti prima rivede le formazioni.</div>`;
   else h += `<div class="grid">${today.map(matchCard).join("")}</div>`;
   if (next.length) h += `<h2>Prossime partite</h2><div class="grid">${next.map(matchCard).join("")}</div>`;
   const yday = rows.filter(r => r.date < D.today && r.date >= LIVE_FROM() && r.origin !== "replay" && r.pick);
@@ -271,11 +271,19 @@ function reliability(bins, bins2) {
 // ---------------- Ricalibrazione (motore + AI)
 (function () {
   const el = $("#ricalibrazione"), R = D.recalibration || {}, A = D.ai_review;
-  let h = `<h2>Ricalibrazione dei parametri</h2><p class="note">Il motore ricalcola a ogni ciclo, sui pronostici già verificati, la calibrazione che renderebbe le sue probabilità più vicine agli esiti. Sono <b>proposte</b>: i parametri congelati del motore cambiano solo dopo revisione del codice, mai in automatico.</p>`;
+  let h = `<h2>Ricalibrazione dei parametri</h2><p class="note">Il motore ricalcola a ogni ciclo, sui pronostici già verificati (probabilità grezze, prima di ogni correzione), la calibrazione che renderebbe le sue probabilità più vicine agli esiti. La correzione in uso cambia solo con una modifica del codice del motore, mai in automatico; i parametri congelati dei modelli non vengono toccati.</p>`;
+  if (R.current) {
+    const C = R.current, fs = Object.entries(C.family_shift || {}).map(([k, v]) => `${esc(k)} ${v >= 0 ? "+" : ""}${num(v)}`).join(" · ");
+    h += `<div class="card"><h3>Ricalibrazione in uso dal ${esc(C.version)}</h3>
+      <p>Probabilità del pick mostrata e usata per la quota minima: p' = σ(${num(C.a, 3)} + ${num(C.b, 3)}·logit p + correzione famiglia). Scelta e ordine dei mercati non cambiano.</p>
+      <p class="small">Correzioni per famiglia (logit): ${fs || "nessuna"}.<br>Stimata su ${esc(C.fitted_on)}. Fuori campione: Brier ${C.holdout ? C.holdout.brier.join(" → ") : "–"}, log loss ${C.holdout ? C.holdout.logloss.join(" → ") : "–"}.
+      ${R.current_scores ? `<br>Sui ${R.n} pick verificati di oggi: Brier ${R.platt ? R.platt.in_sample.before[0] : "–"} grezzo → ${R.current_scores[0]} con la correzione in uso.` : ""}</p>
+      <p class="small">Esempi: 55% → ${pct(1 / (1 + Math.exp(-(C.a + C.b * Math.log(.55 / .45)))))}, 65% → ${pct(1 / (1 + Math.exp(-(C.a + C.b * Math.log(.65 / .35)))))}, 75% → ${pct(1 / (1 + Math.exp(-(C.a + C.b * Math.log(.75 / .25)))))} (prima della correzione per famiglia).</p></div>`;
+  }
   if (!R.platt) h += `<div class="card empty-state">Servono almeno 20 pronostici verificati (ora ${R.n || 0}).</div>`;
   else {
     const P = R.platt;
-    h += `<h3>Parametri proposti dal motore</h3><div class="tbl"><table><tr><th>parametro</th><th>attuale</th><th>proposto</th><th>effetto stimato</th></tr>
+    h += `<h3>Ricalibrazione che il motore stimerebbe oggi</h3><div class="tbl"><table><tr><th>parametro</th><th>attuale</th><th>proposto</th><th>effetto stimato</th></tr>
       ${(R.proposals || []).map(p => `<tr><td>${esc(p.param)}</td><td>${esc(p.current)}</td><td><b>${esc(p.proposed)}</b></td><td class="small">${esc(p.effect)}</td></tr>`).join("")}</table></div>
       <div class="grid" style="margin-top:12px"><div class="card"><h3>Calibrazione del pick (${R.n} verificati)</h3>${reliability(R.bins, R.bins_after)}
         <p class="small"><span class="dot" style="background:var(--acc)"></span>attuale <span class="dot" style="background:var(--ok)"></span>dopo la ricalibrazione proposta</p>
@@ -283,9 +291,9 @@ function reliability(bins, bins2) {
         <tr><td>su tutto il campione</td><td class="n">${P.in_sample.before[0]}</td><td class="n">${P.in_sample.after[0]}</td><td class="n">${P.in_sample.before[1]}</td><td class="n">${P.in_sample.after[1]}</td></tr>
         <tr><td>fuori campione (ultimo 30%, ${P.holdout.n})</td><td class="n">${P.holdout.before[0]}</td><td class="n">${P.holdout.after[0]}</td><td class="n">${P.holdout.before[1]}</td><td class="n">${P.holdout.after[1]}</td></tr></table>
         <p class="small">p' = σ(a + b·logit p) con a = ${P.a}, b = ${P.b}. b &lt; 1 vuol dire probabilità troppo estreme, a &lt; 0 troppo ottimiste.</p></div>
-      <div class="card"><h3>Per famiglia di mercato</h3><table><tr><th>famiglia</th><th class="n">n</th><th class="n">attesi</th><th class="n">presi</th><th class="n">correzione</th></tr>
-        ${(R.families || []).map(f => `<tr><td>${esc(f.family)}</td><td class="n">${f.n}</td><td class="n">${pct(f.pred)}</td><td class="n">${pct(f.obs)}</td><td class="n ${f.logit_shift >= 0 ? "ok" : "ko"}">${f.logit_shift >= 0 ? "+" : ""}${num(f.logit_shift)}</td></tr>`).join("")}</table>
-        <p class="small">Correzione in logit, ridotta verso 0 quando i pick sono pochi.</p></div>
+      <div class="card"><h3>Per famiglia di mercato</h3><table><tr><th>famiglia</th><th class="n">n</th><th class="n">attesi</th><th class="n">dopo Platt</th><th class="n">presi</th><th class="n">correzione</th></tr>
+        ${(R.families || []).map(f => `<tr><td>${esc(f.family)}</td><td class="n">${f.n}</td><td class="n">${pct(f.pred)}</td><td class="n">${pct(f.pred_platt)}</td><td class="n">${pct(f.obs)}</td><td class="n ${f.logit_shift >= 0 ? "ok" : "ko"}">${f.logit_shift >= 0 ? "+" : ""}${num(f.logit_shift)}</td></tr>`).join("")}</table>
+        <p class="small">Correzione in logit dopo Platt, ridotta verso 0 quando i pick sono pochi.${R.combined ? ` Platt + famiglie: Brier fuori campione ${R.platt.holdout.before[0]} → ${R.combined.holdout[0]}.` : ""}</p></div>
       <div class="card"><h3>Soglia di probabilità del pick</h3><table><tr><th>prob. ≥</th><th class="n">pick</th><th class="n">attesi</th><th class="n">presi</th><th class="n">ROI (con quota)</th></tr>
         ${(R.ladder || []).map(l => `<tr><td>${pct(l.min_p)}</td><td class="n">${l.n}</td><td class="n">${pct(l.pred)}</td><td class="n">${pct(l.hit)}</td><td class="n">${l.roi == null ? "–" : num(l.roi * 100, 1) + "% (" + l.priced + ")"}</td></tr>`).join("")}</table>
         ${R.strong ? `<p class="small">Segnale forte: ${R.strong["1"] ? `${R.strong["1"].n} pick, presi ${pct(R.strong["1"].hit)} (attesi ${pct(R.strong["1"].pred)})` : "nessuno"} · normale: ${R.strong["0"] ? `${R.strong["0"].n} pick, presi ${pct(R.strong["0"].hit)} (attesi ${pct(R.strong["0"].pred)})` : "–"}</p>` : ""}
