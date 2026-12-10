@@ -1,0 +1,55 @@
+import random
+import unittest
+from pathlib import Path
+
+import ff_dashboard as dash
+
+
+def row(i, p, hit, family="Tiri", odds=None, origin="replay"):
+    return {"id": f"r{i}", "date": f"2026-10-{1 + i % 28:02d}", "time": "20:00", "origin": origin,
+            "pick_p": p, "hit": hit, "pick_family": family, "odds": odds,
+            "pick_return": round(hit * odds - 1, 3) if odds else None, "strong": int(p > .8),
+            "p1": .45, "px": .27, "p2": .28, "score_ft": ["1-0", "1-1", "0-1"][i % 3]}
+
+
+class DashboardTest(unittest.TestCase):
+    def test_platt_identity_when_calibrated(self):
+        rng = random.Random(7)
+        pairs = [(p, int(rng.random() < p)) for p in (rng.uniform(.5, .9) for _ in range(4000))]
+        a, b = dash.fit_platt(pairs)
+        self.assertAlmostEqual(a, 0, delta=.2)
+        self.assertAlmostEqual(b, 1, delta=.2)
+
+    def test_platt_detects_overconfidence(self):
+        rng = random.Random(3)
+        pairs = []
+        for _ in range(4000):
+            p = rng.uniform(.5, .95)
+            pairs.append((p, int(rng.random() < .5 + (p - .5) * .5)))  # Truth is half as extreme.
+        a, b = dash.fit_platt(pairs)
+        self.assertLess(b, .8)
+        self.assertLess(dash.scores(pairs, lambda p: dash.sigmoid(a + b * dash.logit(p)))[0], dash.scores(pairs)[0])
+
+    def test_recalibration_needs_twenty_settled(self):
+        self.assertNotIn("platt", dash.recalibration([row(i, .7, 1) for i in range(10)], {}, {}))
+
+    def test_recalibration_report(self):
+        rng = random.Random(1)
+        rows = [row(i, p, int(rng.random() < p - .05), "1X2" if i % 2 else "Tiri", 1.6 if i % 5 == 0 else None)
+                for i, p in enumerate(rng.uniform(.55, .85) for _ in range(300))]
+        out = dash.recalibration(rows, {}, {})
+        self.assertEqual(out["n"], 300)
+        self.assertEqual(out["platt"]["holdout"]["n"], 90)
+        self.assertEqual({f["family"] for f in out["families"]}, {"1X2", "Tiri"})
+        self.assertTrue(all(f["logit_shift"] < 0 for f in out["families"]))
+        self.assertEqual(out["ladder"][0]["priced"], 60)
+        self.assertEqual(len(out["bins_after"]), len(out["bins"]))
+        self.assertTrue(out["proposals"])
+        self.assertIsNotNone(out["temperature_1x2"])
+
+    def test_template_has_data_slot(self):
+        self.assertIn("/*__DATA__*/null", Path(dash.TEMPLATE).read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

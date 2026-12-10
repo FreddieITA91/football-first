@@ -1,0 +1,439 @@
+"""Public FootballFirst dashboard (GitHub Pages) built from the private state checkout.
+
+It only presents what the engine already stored and settled: every forecast (season replay kept in
+dashboard/history.json of the state repository, plus every live forecast of checkpoint/shadow.sqlite3),
+the matches of the current Rome day, and the comparison of outcomes with forecasts. It also fits a
+statistical recalibration of the engine's probabilities on the settled forecasts and shows the AI
+review stored in dashboard/ai-review.json. Both are proposals: nothing here changes a forecast or a
+frozen parameter of the engine.
+
+usage: python3 ff_dashboard.py STATE_DIR OUT_DIR [--now ISO]
+Writes OUT_DIR/index.html (self-contained), OUT_DIR/data.json and OUT_DIR/version.txt.
+"""
+import argparse
+import hashlib
+import json
+import math
+import os
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import ff_daily
+import ff_daily_page as page
+
+ROME = ZoneInfo("Europe/Rome")
+COMP = {"CL": "Champions League", "EL": "Europa League", "ECL": "Conference League", "ELC": "Championship",
+        "PD": "LaLiga", "SA": "Serie A", "PL": "Premier League", "BL1": "Bundesliga", "FL1": "Ligue 1",
+        "DED": "Eredivisie", "PPL": "Primeira Liga", "WC": "Mondiali", "EC": "Europei"}
+SIDE = {"home": "1", "draw": "X", "away": "2"}
+OUTCOMES = ("home", "draw", "away")
+LIVE_FROM = "2026-12-09"  # First day of the live log; earlier history rows are the season replay.
+TEMPLATE = Path(__file__).with_name("ff_dashboard.html")
+
+
+# ---------------------------------------------------------------- engine rows
+
+def calendar(ck):
+    """Fixtures and club names from the archived football-data.org answers (latest answer wins)."""
+    names, latest = {}, {}
+    for p in sorted(Path(ck, "raw-fd").glob("*.json"), key=os.path.getmtime):
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for m in doc.get("matches", []) if isinstance(doc, dict) else []:
+            try:
+                for s in ("homeTeam", "awayTeam"):
+                    names[f"fd-{m[s]['id']}"] = m[s].get("shortName") or m[s]["name"]
+                latest[f"fd-{m['id']}"] = m
+            except (KeyError, TypeError):
+                continue
+    return names, latest
+
+
+def blank(f, names):
+    ko = ff_daily.stamp(f["kickoff"]).astimezone(ROME)
+    home, away = names.get(f["home"], f["home"]), names.get(f["away"], f["away"])
+    return {"id": f"{f['competition']}-{ko:%Y%m%d}-{home}-{away}", "match_id": f["match_id"], "origin": "none",
+            "date": f"{ko:%Y-%m-%d}", "time": f"{ko:%H:%M}", "kickoff": f["kickoff"],
+            "competition": COMP.get(f["competition"], f["competition"]), "home": home, "away": away,
+            "p1": None, "px": None, "p2": None, "xg_home": None, "xg_away": None, "exp_corners": None,
+            "exp_cards": None, "exp_shots": None, "exp_sot": None, "pick": None, "pick_key": None,
+            "pick_side": None, "pick_family": None, "pick_p": None, "pick_base": None, "strong": None,
+            "score": None, "verdict": "no_price", "odds": None, "min_odds": None, "patterns": "",
+            "alternatives": "", "applied": None, "issued": None, "first_pick": None, "market_p": None,
+            "market_disagree": None, "score_ft": None, "corners": None, "cards": None, "shots": None,
+            "sot": None, "hit": None, "pick_return": None, "play_return": None, "source": "", "analysis": None}
+
+
+def chosen(markets, prof):
+    ch = (markets.get("selection") or {}).get("chosen")
+    if ch:
+        return ch["key"], ch["side"], ch
+    return max(OUTCOMES, key=prof.get), "yes", None
+
+
+def fill(row, p):
+    profiles, applied, markets = p["profiles"], p["applied"], p["markets"]
+    prof = profiles[applied]
+    sel = markets.get("selection") or {}
+    goals = markets.get("goals") if isinstance(markets.get("goals"), dict) else {}
+    lam = lambda k: round(-math.log(1 - goals[k]), 2) if 0 < goals.get(k, 0) < 1 else None
+    tot = lambda k: round(sum(markets[k]["expected"]), 1) if isinstance(markets.get(k), dict) and markets[k].get("expected") else None
+    row.update(p1=round(prof["home"], 3), px=round(prof["draw"], 3), p2=round(prof["away"], 3),
+               xg_home=lam("home_over_0.5"), xg_away=lam("away_over_0.5"), exp_corners=tot("corners"),
+               exp_cards=tot("cards"), exp_shots=tot("shots"), exp_sot=tot("sot"), applied=applied,
+               patterns=", ".join(page.PATTERN_LABEL.get(t, t) for t in sel.get("patterns", [])))
+    key, side, ch = chosen(markets, prof)
+    row.update(pick_key=key, pick_side=side)
+    if ch:
+        pr = sel.get("price") or {}
+        row.update(pick=page.side_label(key, side), pick_family=ch["family"], pick_p=round(ch["probability"], 3),
+                   pick_base=round(ch["base_rate"], 3), strong=int(bool(sel.get("strong"))),
+                   score=round(ch["score"], 4), verdict=pr.get("verdict", "no_price"), odds=pr.get("odds"),
+                   min_odds=round(pr["min_odds"], 2) if pr.get("min_odds") else None,
+                   alternatives=" · ".join(f"{page.side_label(a['key'], a['side'])} {a['probability']:.0%}"
+                                           for a in sel.get("alternatives", [])[:3]))
+        mv = sel.get("market_view")
+        if mv:
+            row.update(market_p=round(mv["probability"], 3), market_disagree=int(bool(mv["disagree"])))
+    else:
+        row.update(pick=SIDE[key], pick_family="1X2", pick_p=round(prof[key], 3),
+                   min_odds=round(max(1 / prof[key] * 1.07, 1.30), 2))
+    row["analysis"] = {
+        "profiles": {n: {k: round(v, 3) for k, v in pr.items() if isinstance(v, (int, float))}
+                     for n, pr in profiles.items()},
+        "agreement": round((p.get("diagnostics") or {}).get("model_agreement", 0), 3) or None,
+        "lineups": len([x for x in p.get("news_context", []) if x.get("kind") == "lineup"]),
+        "news": [x.get("summary") or x.get("kind") for x in p.get("news_context", [])][:6],
+        "players": len(p.get("player_context") or []),
+        "news_changes": bool(p.get("news_changes_probability") or p.get("player_changes_probability")),
+        "threshold": round(sel["threshold"], 4) if isinstance(sel.get("threshold"), (int, float)) else None,
+    }
+
+
+def first_pick(p):
+    early = p.get("early")
+    if not early:
+        return None
+    key, side, ch = chosen(early.get("markets") or {}, early["profiles"][early["applied"]])
+    return page.side_label(key, side) if ch else SIDE[key]
+
+
+def settle(row, results):
+    r = results.get(row.get("match_id"))
+    if not r:
+        return
+    s, t = r["score"]
+    row["score_ft"] = f"{s}-{t}"
+    truth = ff_daily.settled_truth(r["score"], r.get("tactical", []))
+    for kind, field in (("corners", "corners"), ("cards", "cards"), ("shots", "shots"), ("sot", "shots_on_target")):
+        vals = [m["metrics"][field] for m in r.get("tactical", []) if field in m["metrics"]]
+        if vals and len({tuple(v) for v in vals}) == 1:
+            row[kind] = sum(vals[0])
+    if not row.get("pick_key") or row["pick_key"] not in truth:
+        return  # Count market: waits for post-match statistics.
+    y = truth[row["pick_key"]]
+    row["hit"] = y if row.get("pick_side", "yes") == "yes" else 1 - y
+    if row.get("odds"):
+        row["pick_return"] = round(row["hit"] * row["odds"] - 1, 3)
+        if row.get("verdict") == "play":
+            row["play_return"] = row["pick_return"]
+
+
+def rows_from_state(state, now):
+    ck = Path(state, "checkpoint")
+    names, latest = calendar(ck)
+    hist_file = Path(state, "dashboard", "history.json")
+    rows = json.loads(hist_file.read_text(encoding="utf-8")) if hist_file.is_file() else []
+    for r in rows:
+        r.setdefault("origin", "none" if r["date"] >= LIVE_FROM and r.get("pick") is None else "replay")
+    rules = json.loads(Path(state, "config", "source-policy.json").read_text(encoding="utf-8"))
+    db = sqlite3.connect(f"file:{ck / 'shadow.sqlite3'}?mode=ro", uri=True)
+    try:
+        results = ff_daily.known_results(db, ff_daily.policy(rules), now, 1)[0]
+        engine = {}
+        for mid, body in db.execute("select id, body from forecasts"):
+            try:
+                engine[mid] = json.loads(body)
+            except ValueError:
+                continue
+    finally:
+        db.close()
+
+    added = {}
+    for mid, p in engine.items():
+        f = {k: p[k] for k in ("match_id", "competition", "season", "home", "away", "kickoff")}
+        row = blank(f, names)
+        try:
+            fill(row, p)
+        except (KeyError, TypeError, ValueError):
+            continue
+        when = datetime.fromisoformat(p["issued"]).astimezone(ROME)
+        row.update(origin="live", issued=p["issued"], first_pick=first_pick(p))
+        rev = f" · rivisto prima della partita (prima: {row['first_pick']})" if row["first_pick"] else ""
+        row["source"] = f"Motore live (pronostico emesso {when:%d/%m %H:%M}{rev})"
+        added[row["id"]] = row
+
+    # Matches of the current Rome day (and the next 36 hours) without an engine forecast.
+    skips = {}
+    try:
+        daily = json.loads(Path(ck, "daily.json").read_text(encoding="utf-8"))
+        for reason, ids in (daily.get("skips") or {}).items():
+            for i in ids if isinstance(ids, list) else []:
+                skips[i] = page.SKIP_LABEL.get(reason, reason)
+    except (OSError, ValueError):
+        daily = {}
+    have = {r.get("match_id") for r in rows} | set(engine)
+    for mid, m in latest.items():
+        try:
+            ko = ff_daily.stamp(m["utcDate"])
+        except (KeyError, ValueError):
+            continue
+        if not (now - timedelta(hours=12) <= ko <= now + timedelta(hours=36)) or mid in have:
+            continue
+        if m.get("status") in ("POSTPONED", "CANCELLED", "SUSPENDED"):
+            continue
+        f = {"match_id": mid, "competition": m["competition"]["code"], "home": f"fd-{m['homeTeam']['id']}",
+             "away": f"fd-{m['awayTeam']['id']}", "kickoff": m["utcDate"]}
+        row = blank(f, names)
+        row["source"] = "Nessun pronostico del motore" + (f": {skips[mid]}" if mid in skips else
+                                                           " (in attesa del giro delle 8:00 o storico insufficiente)") + "."
+        added[row["id"]] = row
+
+    rows[:] = [r for r in rows if r["id"] not in added] + list(added.values())
+    for r in rows:
+        if r["origin"] in ("live", "manual", "none"):
+            r.setdefault("pick_key", None)
+            settle(r, results)
+        if r.get("hit") is not None and r.get("odds") and r.get("pick_return") is None:
+            r["pick_return"] = round(r["hit"] * r["odds"] - 1, 3)  # Replay rows stored only play_return.
+    rows.sort(key=lambda r: (r["date"], r["time"], r["competition"], r["home"]))
+    return rows, daily, engine, results
+
+
+# ---------------------------------------------------------------- recalibration
+
+def logit(p):
+    p = min(1 - 1e-6, max(1e-6, p))
+    return math.log(p / (1 - p))
+
+
+def sigmoid(x):
+    return 1 / (1 + math.exp(-max(-700, min(700, x))))
+
+
+def fit_platt(pairs, penalty=4.0):
+    """Ridge logistic recalibration y ~ sigmoid(a + b*logit(p)), shrunk toward identity (a=0, b=1)."""
+    x = [logit(p) for p, _ in pairs]
+    y = [h for _, h in pairs]
+    a, b = 0.0, 1.0
+    for _ in range(200):
+        q = [sigmoid(a + b * t) for t in x]
+        w = [v * (1 - v) for v in q]
+        g0 = sum(v - z for v, z in zip(q, y)) + penalty * a
+        g1 = sum((v - z) * t for v, z, t in zip(q, y, x)) + penalty * (b - 1)
+        h0 = sum(w) + penalty
+        h1 = sum(v * t for v, t in zip(w, x))
+        h2 = sum(v * t * t for v, t in zip(w, x)) + penalty
+        det = h0 * h2 - h1 * h1
+        if det <= 0:
+            break
+        da, db = (h2 * g0 - h1 * g1) / det, (h0 * g1 - h1 * g0) / det
+        a, b = a - da, b - db
+        if max(abs(da), abs(db)) < 1e-10:
+            break
+    return a, b
+
+
+def scores(pairs, f=lambda p: p):
+    n = len(pairs) or 1
+    brier = sum((f(p) - h) ** 2 for p, h in pairs) / n
+    ll = -sum(math.log(min(1 - 1e-9, max(1e-9, f(p) if h else 1 - f(p)))) for p, h in pairs) / n
+    return round(brier, 4), round(ll, 4)
+
+
+def bins(pairs, edges=(0, .5, .55, .6, .65, .7, .75, .8, .85, .9, 1.01)):
+    out = []
+    for lo, hi in zip(edges, edges[1:]):
+        sub = [(p, h) for p, h in pairs if lo <= p < hi]
+        if sub:
+            out.append({"lo": lo, "hi": min(hi, 1), "n": len(sub), "pred": round(sum(p for p, _ in sub) / len(sub), 3),
+                        "obs": round(sum(h for _, h in sub) / len(sub), 3)})
+    return out
+
+
+def temperature(rows):
+    """Single temperature T for the 1X2 probabilities: p_i ∝ p_i^(1/T), by log loss (grid)."""
+    data = []
+    for r in rows:
+        if r.get("p1") and r.get("score_ft"):
+            try:
+                s, t = map(int, r["score_ft"].split("-"))
+            except ValueError:
+                continue
+            data.append(((r["p1"], r["px"], r["p2"]), 0 if s > t else 1 if s == t else 2))
+    if len(data) < 30:
+        return None
+
+    def loss(T):
+        tot = 0.0
+        for ps, k in data:
+            w = [max(1e-9, p) ** (1 / T) for p in ps]
+            tot -= math.log(w[k] / sum(w))
+        return tot / len(data)
+
+    grid = [round(0.6 + 0.02 * i, 2) for i in range(61)]
+    best = min(grid, key=loss)
+    brier = lambda T: sum(sum(((max(1e-9, p) ** (1 / T)) / sum(max(1e-9, q) ** (1 / T) for q in ps) - (j == k)) ** 2
+                              for j, p in enumerate(ps)) for ps, k in data) / len(data)
+    return {"n": len(data), "T": best, "logloss_before": round(loss(1.0), 4), "logloss_after": round(loss(best), 4),
+            "brier_before": round(brier(1.0), 4), "brier_after": round(brier(best), 4),
+            "draw_pred": round(sum(ps[1] for ps, _ in data) / len(data), 3),
+            "draw_obs": round(sum(k == 1 for _, k in data) / len(data), 3),
+            "home_pred": round(sum(ps[0] for ps, _ in data) / len(data), 3),
+            "home_obs": round(sum(k == 0 for _, k in data) / len(data), 3)}
+
+
+def recalibration(rows, engine, results):
+    settled = [r for r in rows if r.get("hit") is not None and r.get("pick_p")]
+    settled.sort(key=lambda r: (r["date"], r["time"]))
+    pairs = [(r["pick_p"], r["hit"]) for r in settled]
+    out = {"n": len(pairs)}
+    if len(pairs) < 20:
+        return out
+    a, b = fit_platt(pairs)
+    cut = int(len(pairs) * 0.7)
+    a_tr, b_tr = fit_platt(pairs[:cut])
+    test = pairs[cut:]
+    out["platt"] = {"a": round(a, 4), "b": round(b, 4),
+                    "in_sample": {"before": scores(pairs), "after": scores(pairs, lambda p: sigmoid(a + b * logit(p)))},
+                    "holdout": {"n": len(test), "fit_on": cut, "a": round(a_tr, 4), "b": round(b_tr, 4),
+                                "before": scores(test),
+                                "after": scores(test, lambda p: sigmoid(a_tr + b_tr * logit(p)))}}
+    out["bins"] = bins(pairs)
+    # Same groups of picks, moved to their recalibrated probability.
+    out["bins_after"] = [{**g, "pred": round(sum(sigmoid(a + b * logit(p)) for p, _ in sub) / len(sub), 3)}
+                         for g in out["bins"]
+                         for sub in [[(p, h) for p, h in pairs if g["lo"] <= p < (g["hi"] if g["hi"] < 1 else 1.01)]]]
+    fam = {}
+    for r in settled:
+        fam.setdefault(r.get("pick_family") or "?", []).append((r["pick_p"], r["hit"]))
+    families = []
+    for name, ps in sorted(fam.items(), key=lambda x: -len(x[1])):
+        n = len(ps)
+        pred, obs = sum(p for p, _ in ps) / n, sum(h for _, h in ps) / n
+        k = 30  # Shrinkage: a family needs ~30 settled picks to move half of its raw gap.
+        shift = (logit(min(.99, max(.01, obs))) - logit(pred)) * n / (n + k)
+        families.append({"family": name, "n": n, "pred": round(pred, 3), "obs": round(obs, 3),
+                         "logit_shift": round(shift, 3), "brier": scores(ps)[0]})
+    out["families"] = families
+    # Pick threshold: the lowest probability bucket from which picks beat their own prediction and,
+    # where prices exist, return >= 0 at the price the engine saw.
+    priced = [r for r in settled if r.get("pick_return") is not None]
+    ladder = []
+    for th in (0.5, 0.55, 0.6, 0.65, 0.7):
+        sub = [r for r in settled if r["pick_p"] >= th]
+        pr = [r for r in priced if r["pick_p"] >= th]
+        if sub:
+            ladder.append({"min_p": th, "n": len(sub), "hit": round(sum(r["hit"] for r in sub) / len(sub), 3),
+                           "pred": round(sum(r["pick_p"] for r in sub) / len(sub), 3), "priced": len(pr),
+                           "roi": round(sum(r["pick_return"] for r in pr) / len(pr), 3) if pr else None})
+    out["ladder"] = ladder
+    strong = {}
+    for v in (0, 1):
+        sub = [r for r in settled if (r.get("strong") or 0) == v]
+        if sub:
+            strong[str(v)] = {"n": len(sub), "hit": round(sum(r["hit"] for r in sub) / len(sub), 3),
+                              "pred": round(sum(r["pick_p"] for r in sub) / len(sub), 3)}
+    out["strong"] = strong
+    out["temperature_1x2"] = temperature([r for r in rows if r["origin"] in ("replay", "live")])
+    # Engine profiles (live forecasts only): 1X2 Brier of every profile on settled matches.
+    prof = {}
+    for mid, p in engine.items():
+        res = results.get(mid)
+        if not res:
+            continue
+        s, t = res["score"]
+        k = "home" if s > t else "draw" if s == t else "away"
+        for name, pr in p.get("profiles", {}).items():
+            if all(o in pr for o in OUTCOMES):
+                prof.setdefault(name, []).append(sum((pr[o] - (o == k)) ** 2 for o in OUTCOMES))
+    out["profiles"] = {n: {"n": len(v), "brier": round(sum(v) / len(v), 4)} for n, v in prof.items()}
+    # Drift: last 60 settled picks against the whole record.
+    last = pairs[-60:]
+    out["recent"] = {"n": len(last), "hit": round(sum(h for _, h in last) / len(last), 3),
+                     "pred": round(sum(p for p, _ in last) / len(last), 3)}
+    # Proposed parameters (engine): applied only after review, never automatically.
+    best_prof = min(out["profiles"].items(), key=lambda x: x[1]["brier"])[0] if out["profiles"] else None
+    good = [x for x in ladder if x["hit"] >= x["pred"] - 0.01]
+    proposals = [
+        {"param": "Calibrazione probabilità del pick (Platt)", "current": "a = 0, b = 1 (identità)",
+         "proposed": f"a = {a:+.3f}, b = {b:.3f}",
+         "effect": f"Brier fuori campione {out['platt']['holdout']['before'][0]} → {out['platt']['holdout']['after'][0]}"},
+        {"param": "Soglia minima di probabilità del pick", "current": "nessuna (tetto 75%)",
+         "proposed": f"≥ {good[0]['min_p']:.0%}" if good else "nessuna soglia migliora",
+         "effect": (f"{good[0]['n']} pick, centrati {good[0]['hit']:.0%} vs attesi {good[0]['pred']:.0%}" if good else "")},
+    ]
+    t = out["temperature_1x2"]
+    if t and t["logloss_before"] - t["logloss_after"] < 0.001:
+        proposals.append({"param": "Temperatura 1X2", "current": "T = 1.00", "proposed": "invariata",
+                          "effect": f"probabilità 1X2 già calibrate (T ottimale {t['T']:.2f} su {t['n']} partite)"})
+    elif t:
+        proposals.append({"param": "Temperatura 1X2", "current": "T = 1.00", "proposed": f"T = {t['T']:.2f}",
+                          "effect": f"log loss {t['logloss_before']} → {t['logloss_after']} su {t['n']} partite"})
+    for f in families[:6]:
+        if abs(f["logit_shift"]) >= 0.05:
+            proposals.append({"param": f"Correzione famiglia «{f['family']}»", "current": "0",
+                              "proposed": f"{f['logit_shift']:+.2f} logit",
+                              "effect": f"{f['n']} pick: attesi {f['pred']:.0%}, centrati {f['obs']:.0%}"})
+    if best_prof:
+        n_prof = out["profiles"][best_prof]["n"]
+        proposals.append({"param": "Profilo 1X2 applicato (partite live)", "current": "base",
+                          "proposed": best_prof if n_prof >= 20 else "invariato",
+                          "effect": f"«{best_prof}» ha il Brier migliore ({out['profiles'][best_prof]['brier']}) su {n_prof} "
+                                    + ("partite" if n_prof >= 20 else "partite: servono almeno 20 partite live per decidere")})
+    out["proposals"] = proposals
+    return out
+
+
+# ---------------------------------------------------------------- output
+
+def build(state, out_dir, now):
+    rows, daily, engine, results = rows_from_state(state, now)
+    ai_file = Path(state, "dashboard", "ai-review.json")
+    ai = json.loads(ai_file.read_text(encoding="utf-8")) if ai_file.is_file() else None
+    data = {"generated_at": now.isoformat(), "today": now.astimezone(ROME).strftime("%Y-%m-%d"),
+            "engine_day": daily.get("day"), "engine_generated_at": daily.get("generated_at"),
+            "scanned": daily.get("fully_scanned", []), "partial": daily.get("missing_or_partial_competitions", []),
+            "rows": rows, "recalibration": recalibration(rows, engine, results), "ai_review": ai}
+    body = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    template = TEMPLATE.read_text(encoding="utf-8")
+    version = hashlib.sha256((json.dumps({**data, "generated_at": None}, ensure_ascii=False, sort_keys=True)
+                              + template).encode()).hexdigest()[:16]
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    html = template.replace("/*__DATA__*/null", body.replace("</", "<\\/"))
+    (out / "index.html").write_text(html, encoding="utf-8")
+    (out / "data.json").write_text(body, encoding="utf-8")
+    (out / "version.txt").write_text(version + "\n", encoding="utf-8")
+    (out / ".nojekyll").write_text("", encoding="utf-8")
+    return {"rows": len(rows), "live": sum(r["origin"] == "live" for r in rows),
+            "settled": sum(r.get("hit") is not None for r in rows), "version": version}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("state")
+    ap.add_argument("out")
+    ap.add_argument("--now")
+    a = ap.parse_args(argv)
+    now = datetime.fromisoformat(a.now) if a.now else datetime.now(timezone.utc)
+    print(json.dumps(build(a.state, a.out, now)))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
