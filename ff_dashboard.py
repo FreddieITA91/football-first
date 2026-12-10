@@ -209,23 +209,42 @@ def runs_history(fetch=None):
     if not repo and fetch is None:
         return None
     url = f"https://api.github.com/repos/{repo}/actions/workflows/autonomous-shadow.yml/runs?per_page=60"
+
+    def get(u):
+        if fetch is not None:
+            return fetch(u)
+        req = urllib.request.Request(u, headers={"Accept": "application/vnd.github+json",
+                                                 **({"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"}
+                                                    if os.environ.get("GITHUB_TOKEN") else {})})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.loads(r.read(2_000_000))
     try:
-        if fetch is None:
-            req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
-                                                       **({"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"}
-                                                          if os.environ.get("GITHUB_TOKEN") else {})})
-            with urllib.request.urlopen(req, timeout=20) as r:
-                body = json.loads(r.read(2_000_000))
-        else:
-            body = fetch(url)
-        runs = [{"at": x["created_at"], "event": x["event"], "conclusion": x["conclusion"]}
-                for x in body["workflow_runs"] if x.get("status") == "completed"]
+        runs = []
+        for x in get(url)["workflow_runs"]:
+            if x.get("status") != "completed":
+                continue
+            run = {"at": x["created_at"], "event": x["event"], "conclusion": x["conclusion"]}
+            if x["conclusion"] not in ("success", "skipped", "cancelled") and sum(
+                    "jobs" in r for r in runs) < 10:  # Which part failed: engine or page publication.
+                try:
+                    jobs = get(f"https://api.github.com/repos/{repo}/actions/runs/{x['id']}/jobs")["jobs"]
+                    run["jobs"] = sorted({j["name"] for j in jobs if j.get("conclusion") == "failure"})
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass
+            runs.append(run)
         if os.environ.get("CYCLE_RESULT") == "failure":  # This run: its engine job already failed.
             runs.insert(0, {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                            "event": os.environ.get("EVENT", ""), "conclusion": "failure"})
+                            "event": os.environ.get("EVENT", ""), "conclusion": "failure", "jobs": ["private-cycle"]})
         return runs
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def engine_failed(run):
+    """A failed run counts against the engine unless only the page jobs failed."""
+    jobs = run.get("jobs")
+    return run["conclusion"] not in ("success", "skipped", "cancelled") and (
+        not jobs or any(not j.startswith("dashboard") for j in jobs))
 
 
 def health(ck, runs, now):
@@ -249,14 +268,18 @@ def health(ck, runs, now):
            "feeds": feeds, "runs": None}
     if runs is not None:
         day = [r for r in runs if ff_daily.stamp(r["at"]) >= now - timedelta(hours=24)]
-        fails = [r for r in runs if r["conclusion"] not in ("success", "skipped", "cancelled")]
+        fails = [{**r, "part": "motore" if engine_failed(r) else "pubblicazione della pagina" if r.get("jobs")
+                  else "non determinato"} for r in runs if r["conclusion"] not in ("success", "skipped", "cancelled")]
         streak = 0
-        for r in runs:  # Newest first.
+        for r in runs:  # Newest first: engine failures in a row.
+            if r["conclusion"] == "cancelled" or (r["conclusion"] not in ("success", "skipped") and not engine_failed(r)):
+                continue
             if r["conclusion"] in ("success", "skipped"):
                 break
-            if r["conclusion"] != "cancelled":
-                streak += 1
-        out["runs"] = {"day_total": len(day), "day_failed": sum(r in fails for r in day),
+            streak += 1
+        out["runs"] = {"day_total": len(day), "day_failed": sum(engine_failed(r) for r in day),
+                       "day_page_failed": sum(r["conclusion"] not in ("success", "skipped", "cancelled")
+                                              and not engine_failed(r) for r in day),
                        "failures": fails[:10], "streak": streak}
     return out
 

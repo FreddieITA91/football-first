@@ -308,15 +308,15 @@ function reliability(bins, bins2) {
     <div class="kpi"><b class="${C.state === "ok" ? "ok" : "ko"}">${esc(C.state || "–")}</b><span>ultimo ciclo con dati (${esc(PH[C.phase] || C.phase || "–")})</span></div>
     <div class="kpi"><b>${when(C.completed_at)}</b><span>concluso</span></div>
     <div class="kpi"><b>${C.predictions_added ?? "–"}</b><span>pronostici emessi in quel ciclo</span></div>
-    ${R ? `<div class="kpi"><b class="${R.day_failed ? "ko" : "ok"}">${R.day_failed}/${R.day_total}</b><span>giri falliti nelle ultime 24 ore</span></div>` : ""}</div>
+    ${R ? `<div class="kpi"><b class="${R.day_failed ? "ko" : "ok"}">${R.day_failed}/${R.day_total}</b><span>giri del motore falliti nelle ultime 24 ore${R.day_page_failed ? ` (+${R.day_page_failed} solo pubblicazione)` : ""}</span></div>` : ""}</div>
     <p class="note">Il motore gira ogni 10 minuti; i giri senza fasi in programma non scaricano nulla e non cambiano questi dati.</p>
     <h3>Fonti nell'ultimo ciclo</h3><div class="card"><table><tr><th>fonte</th><th>stato</th><th>chiamate</th><th>note</th></tr>
     ${Object.entries(H.feeds || {}).map(([n, f]) => `<tr><td>${esc(n)}</td><td class="${f.status === "ok" ? "ok" : "ko"}">${esc(f.status || "–")}</td>
       <td class="n">${f.used != null ? `${f.used}/${f.budget}` : "–"}</td>
       <td class="small">${esc([...(f.errors || []), ...(f.cups ? [`coppe: ${f.cups.status}, ${f.cups.fixtures ?? 0} partite, ${f.cups.results ?? 0} risultati`] : []), ...(f.cups && f.cups.errors.length ? f.cups.errors : [])].join(" · "))}</td></tr>`).join("")}</table>
     ${(C.missing_or_partial_competitions || []).length ? `<p class="small ko">Competizioni lette in parte: ${esc(C.missing_or_partial_competitions.join(", "))}</p>` : ""}</div>`;
-  if (R && R.failures.length) h += `<h3>Giri falliti recenti</h3><div class="card"><table><tr><th>quando</th><th>avvio</th><th>esito</th></tr>
-    ${R.failures.map(f => `<tr><td>${when(f.at)}</td><td>${esc(f.event === "schedule" ? "automatico" : f.event === "workflow_dispatch" ? "timer o manuale" : f.event)}</td><td class="ko">${esc(f.conclusion)}</td></tr>`).join("")}</table>
+  if (R && R.failures.length) h += `<h3>Giri falliti recenti</h3><div class="card"><table><tr><th>quando</th><th>avvio</th><th>parte fallita</th></tr>
+    ${R.failures.map(f => `<tr><td>${when(f.at)}</td><td>${esc(f.event === "schedule" ? "automatico" : f.event === "workflow_dispatch" ? "timer o manuale" : f.event)}</td><td class="${f.part === "motore" ? "ko" : ""}">${esc(f.part)}</td></tr>`).join("")}</table>
     <p class="small">I log pubblici non riportano i dettagli per scelta (nessun dato delle fonti o dei repository).</p></div>`;
   h += `<h2>Il mercato ci dà ragione? (CLV)</h2>
     <p class="note">Per ogni prima stima su un mercato quotato (1X2, doppia chance, over/under, gol/gol) il motore confronta la probabilità del mercato quando ha emesso il pronostico con quella prima del calcio d'inizio (quote di consenso senza margine). CLV positivo = il mercato si è spostato verso il nostro pick: su qualche centinaio di partite è il segnale più rapido di un vantaggio reale, molto prima della percentuale di centrati.</p>`;
