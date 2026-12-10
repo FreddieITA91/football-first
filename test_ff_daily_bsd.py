@@ -94,7 +94,9 @@ class Bsd(Folder):
         self.assertEqual(state["teams"]["SA"]["map"], {"10": "fd-1", "20": "fd-2", "30": "fd-3"})
         self.assertEqual(state["fixtures"], {"fd-100": 500})
         self.assertEqual([c[0] for c in self.calls], ["/api/v2/events/", "/api/v2/events/",
-                                                       "/api/v2/events/500/lineups/", "/api/v2/events/500/odds/"])
+                                                       "/api/v2/events/500/lineups/",
+                                                       "/api/v2/teams/10/player-stats/",
+                                                       "/api/v2/teams/20/player-stats/", "/api/v2/events/500/odds/"])
         self.assertEqual((self.calls[0][1]["league_id"], self.calls[0][1]["date_from"]), ("4", "2026-12-02"))
         # Predicted lineups are not evidence; the unavailable players are.
         kinds = sorted((n["team"], n["kind"], n.get("player")) for n in rows["news"])
@@ -105,7 +107,7 @@ class Bsd(Folder):
         self.assertEqual(rows["market"][0]["decimal"], [2.1, 3.3, 3.6])
         bundle = next((self.root / bsd.RAW).glob("*.gz"))
         self.assertEqual(hashlib.sha256(bundle.read_bytes()).hexdigest(), bundle.stem)
-        self.assertEqual(len(json.loads(gzip.decompress(bundle.read_bytes()))), 4)
+        self.assertEqual(len(json.loads(gzip.decompress(bundle.read_bytes()))), 6)  # With the two squad reads.
 
     def test_absences_are_weighed_with_season_totals_once(self):
         self.collect({"morning_day": "2026-12-03", "prematch": [], "label": "morning"})
