@@ -1,0 +1,60 @@
+import json
+import os
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest import mock
+
+import ff_notify as notify
+
+
+def row(rid, **kw):
+    base = {"id": rid, "origin": "live", "date": "2026-12-10", "time": "21:00", "home": "Milan", "away": "Sunderland",
+            "competition": "Europa League", "pick": None, "pick_p": None, "hit": None, "verdict": "no_price",
+            "odds": None, "min_odds": None, "score_ft": None}
+    return {**base, **kw}
+
+
+class Notify(unittest.TestCase):
+    TODAY = date(2026, 12, 10)
+
+    def test_new_changed_and_settled(self):
+        old = {"rows": [row("a"), row("b", pick="1X", pick_p=.54), row("c", pick="1", pick_p=.6),
+                        row("old", date="2026-12-01", pick="2", pick_p=.6)]}
+        new = {"rows": [row("a", pick="Casa over 1.5 gol", pick_p=.57, min_odds=1.85),
+                        row("b", pick="X2", pick_p=.71), row("c", pick="1", pick_p=.6, hit=1, score_ft="2-0"),
+                        row("old", date="2026-12-01", pick="2", pick_p=.6, hit=0),  # Too old: ignored.
+                        row("rep", origin="replay", pick="1", pick_p=.6)]}  # Not live: ignored.
+        texts = notify.messages(old, new, self.TODAY)
+        self.assertEqual(len(texts), 3)
+        self.assertIn("Casa over 1.5 gol 57%", texts[0])
+        self.assertIn("quota min. 1.85", texts[0])
+        self.assertIn("1X 54% → X2 71%", texts[1])
+        self.assertIn("✅ Milan 2-0 Sunderland: 1", texts[2])
+        self.assertEqual(notify.messages(new, new, self.TODAY), [])
+
+    def test_long_messages_are_split_on_lines(self):
+        text = "\n".join("x" * 100 for _ in range(100))
+        parts = list(notify.chunks(text))
+        self.assertTrue(all(len(p) <= notify.LIMIT for p in parts))
+        self.assertEqual("\n".join(parts), text)
+
+    def test_needs_secrets_and_a_previous_page(self):
+        sent = []
+        with tempfile.TemporaryDirectory() as d:
+            new = Path(d, "new.json")
+            new.write_text(json.dumps({"today": "2026-12-10", "rows": [row("a", pick="1", pick_p=.6)]}))
+            with mock.patch.dict(os.environ, {}, clear=True):
+                notify.main([str(Path(d, "missing.json")), str(new)], post=lambda u, b: sent.append(b))
+            with mock.patch.dict(os.environ, {"FF_TELEGRAM_TOKEN": "t", "FF_TELEGRAM_CHAT": "1"}):
+                notify.main([str(Path(d, "missing.json")), str(new)], post=lambda u, b: sent.append(b))
+                self.assertEqual(sent, [])
+                old = Path(d, "old.json")
+                old.write_text(json.dumps({"rows": [row("a")]}))
+                notify.main([str(old), str(new)], post=lambda u, b: sent.append(b))
+        self.assertEqual(len(sent), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
