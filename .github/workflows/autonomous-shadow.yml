@@ -138,16 +138,23 @@ jobs:
           EVENT: ${{ github.event_name }}
           GITHUB_TOKEN: ${{ github.token }}
           CYCLE_RESULT: ${{ needs.private-cycle.result }}
+          FF_BSD_TOKEN: ${{ secrets.FF_BSD_TOKEN }}
         run: |
           if ! python3 ff_dashboard.py .ff-state _site > /dev/null 2>&1; then
             rm -rf .ff-state _site
             echo "Dashboard build failed."
             exit 1
           fi
+          # Live scores of matches in play: one capped call, after the engine's own budget.
+          curl -fsS --max-time 10 -o published-live.json https://freddieita91.github.io/football-first/live.json 2>/dev/null || rm -f published-live.json
+          python3 ff_live.py .ff-state _site published-live.json 2>/dev/null | tail -1 || echo "Live scores skipped."
           rm -rf .ff-state
           curl -fsS --max-time 15 -o published.json https://freddieita91.github.io/football-first/data.json 2>/dev/null || rm -f published.json
           live=$(curl -fsS --max-time 10 https://freddieita91.github.io/football-first/version.txt 2>/dev/null || true)
-          if [ "$EVENT" != workflow_dispatch ] && [ "$live" = "$(cat _site/version.txt)" ]; then
+          same_live=yes
+          if [ -f _site/live.json ] && ! cmp -s _site/live.json published-live.json; then same_live=no; fi
+          rm -f published-live.json
+          if [ "$EVENT" != workflow_dispatch ] && [ "$live" = "$(cat _site/version.txt)" ] && [ "$same_live" = yes ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "Dashboard unchanged."
           else

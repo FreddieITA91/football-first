@@ -1,0 +1,118 @@
+"""Live score of the day's forecast matches for the dashboard (Bzzoiro /events/live/).
+
+Usage: python3 ff_live.py <state dir> <site dir> [published live.json]
+Writes <site dir>/live.json: {"day", "calls", "at", "matches": {row id: {...}}}.
+
+Budget: the engine's own Bzzoiro calls come first. One call per run, and only while a forecast
+match is in play; never more than LIVE_MAX a day, and never when the engine's count for the day
+plus the live calls would come within RESERVE of the daily budget. The live count is carried in
+the published live.json, so this step needs no state of its own. Prints counts only.
+"""
+import json
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import urlencode
+
+import ff_daily_bsd as bsd
+
+LIVE_MAX = 60
+RESERVE = 250  # Calls kept free for the engine (its busiest day so far used 170).
+BEFORE, AFTER = timedelta(minutes=5), timedelta(minutes=150)
+
+
+def load(path, default):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return default
+
+
+def in_play(rows, now):
+    """Live forecast rows whose match may be in play now, without a settled result."""
+    out = []
+    for r in rows:
+        try:
+            kick = datetime.fromisoformat(r["kickoff"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if r.get("origin") == "live" and r.get("hit") is None and kick - BEFORE <= now <= kick + AFTER:
+            out.append(r)
+    return out
+
+
+def event_ids(rows, state):
+    """{BSD event id: dashboard row id}: cup matches carry it, league ones were linked by the adapter."""
+    linked = state.get("fixtures") or {}
+    out = {}
+    for r in rows:
+        mid = str(r.get("match_id") or "")
+        api = int(mid[4:]) if mid.startswith("bsd-") and mid[4:].isdigit() else linked.get(mid)
+        if type(api) is int:
+            out[api] = r["id"]
+    return out
+
+
+def parse(payload, wanted, at):
+    found = {}
+    for item in payload.get("results") or []:
+        if not isinstance(item, dict):
+            continue
+        api = item.get("id") if type(item.get("id")) is int else item.get("event_id")
+        score = (item.get("home_score"), item.get("away_score"))
+        if api not in wanted or not all(type(v) is int and 0 <= v <= 40 for v in score):
+            continue
+        minute = item.get("current_minute")
+        found[wanted[api]] = {"score": list(score), "minute": minute if type(minute) is int else None,
+                              "period": str(item.get("period") or item.get("status") or "")[:20], "at": at,
+                              "state": "live"}
+    return found
+
+
+def run(state_dir, site_dir, published, now, token, fetch=bsd.get):
+    data = load(Path(site_dir) / "data.json", {})
+    old = load(published, {}) if published else {}
+    day = now.date().isoformat()
+    calls = old.get("calls", 0) if old.get("day") == day else 0
+    rows = in_play(data.get("rows") or [], now)
+    keep = {r["id"] for r in data.get("rows") or [] if r.get("origin") == "live" and r.get("hit") is None
+            and r.get("date", "") >= (now - timedelta(days=1)).date().isoformat()}
+    matches = {k: v for k, v in (old.get("matches") or {}).items() if k in keep}
+    out = {"day": day, "calls": calls, "at": old.get("at"), "matches": matches}
+    status = "idle"
+    if rows and bsd.token_ok(token):
+        state = load(Path(state_dir) / "checkpoint" / bsd.STATE, {})
+        engine = state.get("used", 0) if state.get("day") == day else 0
+        config = load(Path(state_dir) / "config" / "autonomous.json", {})
+        budget = (config.get("bsd") or {}).get("daily_budget", 400)
+        wanted = event_ids(rows, state)
+        if not wanted:
+            status = "unlinked"
+        elif calls >= LIVE_MAX or engine + calls + RESERVE >= budget:
+            status = "budget_reserved_for_engine"
+        else:
+            out["calls"] = calls + 1
+            try:
+                raw = fetch(f"{bsd.HOST}{bsd.BASE}/events/live/?" + urlencode({"limit": 200}), token)
+                payload = json.loads(raw)
+                at = now.isoformat()
+                found = parse(payload if isinstance(payload, dict) else {}, wanted, at)
+                for api, rid in wanted.items():  # Gone from the live list: over (or not started).
+                    if rid not in found and rid in matches and matches[rid]["state"] == "live":
+                        matches[rid] = {**matches[rid], "state": "ended"}
+                matches.update(found)
+                out["at"] = at
+                status = f"ok {len(found)}/{len(wanted)}"
+            except (OSError, ValueError, TypeError):
+                status = "unavailable"
+    elif rows:
+        status = "credential_missing"
+    Path(site_dir, "live.json").write_text(json.dumps(out, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    return status
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    print("Live scores:", run(args[0], args[1], args[2] if len(args) > 2 else None,
+                              datetime.now(timezone.utc), os.environ.get(bsd.TOKEN_ENV)))
