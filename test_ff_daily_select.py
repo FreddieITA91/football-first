@@ -95,6 +95,18 @@ class Choice(unittest.TestCase):
         only = select.choose("SA", {"home": .95, "draw": .04, "away": .01})
         self.assertEqual((only["chosen"]["key"], only["chosen"]["side"]), ("home", "yes"))
 
+    def test_pick_skips_a_side_stated_below_its_base_rate(self):
+        # The Kairat-Craiova case: away 44%, so "1X" (no away) is 56%, far below its usual rate.
+        probs = {"home": .27, "draw": .29, "away": .44, "btts": .52, "goals_over_2.5": .45}
+        out = select.choose("SA", probs, recalibration={"version": "id", "a": 0.0, "b": 1.0})
+        chosen = out["chosen"]
+        self.assertGreaterEqual(chosen["probability"], chosen["base_rate"])
+        ranked = [out["chosen"]] + out["alternatives"]
+        self.assertIn(("away", "no"), [(r["key"], r["side"]) for r in ranked])  # Kept as an alternative.
+        # Only reads below their base rate: the rule falls back to the best one under the cap.
+        only = select.choose("SA", {"away": .44})
+        self.assertEqual((only["chosen"]["key"], only["chosen"]["side"]), ("away", "no"))
+
     def test_balanced_match_without_signal_is_weak(self):
         out = select.choose("SA", {"home": .36, "draw": .29, "away": .35, "btts": .52})
         self.assertFalse(out["strong"])

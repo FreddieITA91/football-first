@@ -769,3 +769,19 @@ Bzzoiro Sports Data (league ids 8 and 83):
 - **Context**: cup fixtures are linked to BSD lineups, absences and consensus odds by event id.
 - **Policy**: BSD needs reviewed `fixture` and `result` use (owner approval 2026-12-10). Results
   are single-origin, like Football-Data.org's under the owner's relaxation.
+
+## Pick above base rate (from 2026-12-10)
+
+The pick skips any side stated below its own base rate: such a side is a read *against* it
+(Kairat-Craiova, Conference League: "1X" at 54% where it usually lands 72%). The ranking, the
+75% cap and the alternatives are unchanged; when no read qualifies the rule is as before.
+Owner approval 2026-12-10, after this check:
+
+- Live, 806 settled picks: the 31 below their base rate hit 45.2% for 54.9% stated; the 775
+  above hit 69.4% for 72.6%.
+- Ten-season league replay (football-data.co.uk, six leagues 2017-18..2026-27, 19,581 matches;
+  1X2 and goal markets from the de-margined average price, count models v2 on season venue
+  history, frozen parameters): the rule changes 10.8% of picks. On those, hit 58.7% -> 63.2%,
+  stated 56.1% -> 63.5%, mean fair odds 1.80 -> 1.60, Brier gain over base rate 0.0193 -> 0.0220
+  (difference +0.0027, 95% bootstrap CI -0.0050..0.0106: not significant). Overall: hit 62.1% ->
+  62.6%, Brier gain 0.0483 -> 0.0486, positive in 10 of 10 seasons either way.

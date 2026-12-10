@@ -175,7 +175,11 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None)
     # at 1.41), Brier gain over base rates still positive in 10 of 10 seasons.
     # "strong" still says how readable the match is: the best read, capped or not.
     readable = ranked[0]["score"] >= PARAMS["strong_score"]
-    best = next((r for r in ranked if r["probability"] <= MAX_PICK), ranked[0])
+    # A side stated below its own base rate is a read *against* it (1X at 54% where it usually
+    # lands 72%): the pick skips it (owner approval 2026-12-10, docs/daily_shadow.md "Pick above
+    # base rate"). Live: 31 such picks hit 45% for 55% stated. Without any, the rule is as before.
+    best = next((r for r in ranked if r["probability"] <= MAX_PICK and r["probability"] >= r["base_rate"]),
+                next((r for r in ranked if r["probability"] <= MAX_PICK), ranked[0]))
     ranked.remove(best)
     ranked.insert(0, best)
     # The cap and the ranking use the probability above; what is shown and priced is recalibrated.
