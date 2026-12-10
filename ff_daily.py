@@ -653,6 +653,8 @@ def run(folder, now=None, *, competitions=COMPETITIONS, verified_private_hosted=
         try:
             db.executescript(SCHEMA)
             db.execute("BEGIN IMMEDIATE")
+            import ff_daily_cup
+            ff_daily_cup.RATINGS = ff_daily_cup.load_ratings(folder)  # Elo challenger of cup matches.
             report = cycle(db,rows,rejected,sources,now,competitions,origins,plan)
             if phase:
                 report["phase"] = phase

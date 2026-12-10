@@ -47,6 +47,7 @@ LEAGUES = {"PL": 1, "PPL": 2, "PD": 3, "SA": 4, "BL1": 5, "FL1": 6, "CL": 7, "DE
 CUP_LEAGUES = {"EL": 8, "ECL": 83}
 ESTIMATED_DURATION = timedelta(minutes=115)  # As Football-Data.org: BSD lists no final whistle.
 RESULT_DAYS = 3
+RATING_PAGES = 6  # Global ratings, best first, 500 a page: the cups' clubs are in the top 3,000.
 TEAM_REFRESH = timedelta(days=7)
 MAPPING_DAYS = 60
 PAGE = 200
@@ -274,6 +275,26 @@ def odds_rows(payload, digest, fixture, api, observed):
     return rows
 
 
+def global_ratings(client, wanted, observed_day):
+    """{BSD team id: global Elo rating} for the wanted clubs (status ok only), best first pages."""
+    found = {}
+    for page in range(RATING_PAGES):
+        payload, _, observed = client.call("/ratings/", {"ordering": "global", "limit": 500, "offset": page * 500})
+        results = payload.get("results")
+        if type(results) is not list:
+            raise ValueError("Malformed BSD ratings")
+        for item in results:
+            team = (item.get("team") or {}).get("id") if isinstance(item, dict) else None
+            value = item.get("global_rating") if isinstance(item, dict) else None
+            if (type(team) is int and item.get("global_rating_status") == "ok"
+                    and isinstance(value, (int, float)) and 500 < value < 3000):
+                found[str(team)] = [round(float(value), 1), observed.isoformat(),
+                                    int(item.get("global_matches") or 0)]
+        if wanted <= set(found) or not payload.get("next"):
+            break
+    return found
+
+
 def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
     """Calendar (Rome yesterday to tomorrow) and results of the configured cups.
 
@@ -354,6 +375,12 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
                                      "competition": code, "day": day.isoformat(),
                                      "status": "PARTIAL" if rejected else "COMPLETE",
                                      "source_ref": f"{HOST}{BASE}/events/"})
+        # Cross-league Elo of the cups' clubs, once a day (challenger profile, ff_daily_cup.elo_profile).
+        wanted = {e for f in rows["fixture"] for e in (f["home"], f["away"])}
+        teams_wanted = {t for t, club in ids.items() if club in wanted}
+        if teams_wanted and (state.get("global") or {}).get("day") != day.isoformat():
+            state["global"] = {"day": day.isoformat(), "ratings": global_ratings(client, teams_wanted, day)}
+            counts["rated_clubs"] = len(teams_wanted & set(state["global"]["ratings"]))
     except ApiError as exc:
         errors.update(exc.keys)
     except HTTPError as exc:

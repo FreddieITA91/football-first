@@ -174,6 +174,12 @@ class BsdCups(Bsd):
             self.calls.append((parts.path, query))
             results = self.el_done if query.get("status") == "finished" else self.el_open
             return json.dumps({"count": len(results), "next": None, "results": results}).encode()
+        if parts.path == "/api/v2/ratings/":
+            self.calls.append((parts.path, query))
+            return json.dumps({"next": None, "results": [
+                {"team": {"id": 10}, "global_rating": 1800.0, "global_rating_status": "ok", "global_matches": 300},
+                {"team": {"id": 77}, "global_rating": 1550.5, "global_rating_status": "ok", "global_matches": 40},
+                {"team": {"id": 99}, "global_rating": None, "global_rating_status": "not_linked"}]}).encode()
         if parts.path.startswith("/api/v2/events/800/"):
             self.calls.append((parts.path, query))
             if parts.path.endswith("odds/"):
@@ -200,6 +206,13 @@ class BsdCups(Bsd):
         self.assertEqual((len(out["fixture"]), len(out["result"]), len(out["coverage"]), rejected), (1, 1, 1, {}))
         state = json.loads((self.root / bsd.STATE).read_text())
         self.assertEqual(state["cup_ids"]["77"], "bsd-77")
+        self.assertEqual({k: v[0] for k, v in state["global"]["ratings"].items()}, {"10": 1800.0, "77": 1550.5})
+        self.assertEqual(status["rated_clubs"], 2)
+        import ff_daily_cup as cup
+        ratings = cup.load_ratings(self.root)
+        self.assertEqual((ratings["fd-1"][0], ratings["bsd-77"][0]), (1800.0, 1550.5))
+        rows2, _ = self.cups()  # Same day: ratings are not read again.
+        self.assertEqual(sum(p == "/api/v2/ratings/" for p, _ in self.calls), 1)
         self.assertEqual(state["names"]["bsd-77"], "T77")
 
     def test_season_read_once_and_club_ids_frozen(self):

@@ -401,6 +401,7 @@ def market_only(fixture, history, prices, odds, now, stamp):
         profiles["cup_profile"] = {k: club[k] for k in KEYS}
         diagnostics["cup_profile"] = {"leagues": club["leagues"], "league_games": club["league_games"],
                                       "lambda_home": club["lambda_home"], "lambda_away": club["lambda_away"]}
+    elo_challenger(profiles, diagnostics, history, fixture, now, stamp)
     return {"profiles": profiles,
             "markets": extra,
             "venue_counts": None, "team_profile": None, "xg": None,
@@ -408,16 +409,26 @@ def market_only(fixture, history, prices, odds, now, stamp):
             "diagnostics": diagnostics, "tactical_context": {}, "news_context": [], "news_changes_probability": False}
 
 
+def elo_challenger(profiles, diagnostics, history, fixture, now, stamp):
+    """Cross-league Elo profile of a cup match, kept beside the forecast and scored, never applied."""
+    elo = cup.elo_profile(history, fixture, now, stamp)
+    if elo:
+        profiles["global_elo"] = {k: elo[k] for k in KEYS}
+        diagnostics["global_elo"] = {k: elo[k] for k in ("gap", "expected", "lambda_home", "lambda_away")}
+
+
 def cup_only(fixture, history, club, now, stamp):
     """A cup match with no price and no venue history: the cup profile is the forecast."""
     extra = secondary(fixture, history, now, stamp, club["matrix"], "cup_profile", None)
     one_x_two = {k: club[k] for k in OUTCOMES}
     extra["selection"] = selection(fixture, extra, one_x_two, None, {}, history, now, stamp)
-    return {"profiles": {"cup_profile": {k: club[k] for k in KEYS}},
-            "markets": extra, "venue_counts": None, "team_profile": None, "xg": None, "market": None,
-            "diagnostics": {"cup_profile": {"leagues": club["leagues"], "league_games": club["league_games"],
-                                            "lambda_home": club["lambda_home"], "lambda_away": club["lambda_away"]}},
-            "tactical_context": {}, "news_context": [], "news_changes_probability": False}
+    out = {"profiles": {"cup_profile": {k: club[k] for k in KEYS}},
+           "markets": extra, "venue_counts": None, "team_profile": None, "xg": None, "market": None,
+           "diagnostics": {"cup_profile": {"leagues": club["leagues"], "league_games": club["league_games"],
+                                           "lambda_home": club["lambda_home"], "lambda_away": club["lambda_away"]}},
+           "tactical_context": {}, "news_context": [], "news_changes_probability": False}
+    elo_challenger(out["profiles"], out["diagnostics"], history, fixture, now, stamp)
+    return out
 
 
 def forecast(fixture, history, odds, signals, now, stamp):
