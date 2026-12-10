@@ -88,6 +88,8 @@ class Live(unittest.TestCase):
                                     {77: "cup"}, "t")["cup"]["score"], [2, 1])
         self.assertEqual(live.parse({"events": [{"event_id": 77, "score": "0-3"}]}, {77: "cup"}, "t")["cup"]["score"],
                          [0, 3])
+        self.assertEqual(live.parse({"count": 1, "events": [{"id": 77, "home_score": 2, "away_score": 2, "period": "FT"}]},
+                                    {77: "cup"}, "t")["cup"]["state"], "ended")
         self.assertEqual(live.shape({"results": [{"id": 1, "home_score": 0}]}),
                          {"top": ["results"], "item": ["home_score", "id"], "items": 1})
 
