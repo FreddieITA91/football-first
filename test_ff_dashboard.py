@@ -133,6 +133,12 @@ class DashboardTest(unittest.TestCase):
             h = dash.health(d, runs, datetime(2026, 12, 10, 13, tzinfo=timezone.utc))
         self.assertEqual((h["runs"]["streak"], h["runs"]["day_failed"], h["runs"]["day_total"]), (2, 2, 4))
         self.assertEqual(len(h["runs"]["failures"]), 3)
+        page_only = [{"at": "2026-12-10T12:30:00Z", "event": "schedule", "conclusion": "failure",
+                      "jobs": ["dashboard-deploy"]}] + runs[2:]
+        with tempfile.TemporaryDirectory() as d:
+            h = dash.health(d, page_only, datetime(2026, 12, 10, 13, tzinfo=timezone.utc))
+        self.assertEqual((h["runs"]["streak"], h["runs"]["day_failed"], h["runs"]["day_page_failed"]), (1, 1, 1))
+        self.assertEqual(h["runs"]["failures"][0]["part"], "pubblicazione della pagina")
         self.assertEqual(dash.runs_history(fetch=lambda url: {"workflow_runs": [
             {"created_at": "x", "event": "schedule", "conclusion": None, "status": "in_progress"}]}), [])
 
