@@ -18,6 +18,7 @@ on:
           - cycle
           - timetable
           - dashboard
+          - notify-test
         default: synthetic
 permissions:
   contents: read
@@ -91,6 +92,21 @@ jobs:
   # Public dashboard (GitHub Pages): rebuilt from the private checkpoint after every cycle,
   # deployed only when its content changed. It shows forecasts and settled outcomes, never
   # raw provider payloads, tokens or repository identifiers.
+  notify-test:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'notify-test' && github.repository == 'FreddieITA91/football-first'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: footballfirst-shadow
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Send a test message
+        env:
+          FF_TELEGRAM_TOKEN: ${{ secrets.FF_TELEGRAM_TOKEN }}
+          FF_TELEGRAM_CHAT: ${{ secrets.FF_TELEGRAM_CHAT }}
+        run: python3 ff_notify.py --test
+
   dashboard-build:
     needs: private-cycle
     if: >-

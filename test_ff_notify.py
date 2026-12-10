@@ -54,6 +54,9 @@ class Notify(unittest.TestCase):
                 old.write_text(json.dumps({"rows": [row("a")]}))
                 notify.main([str(old), str(new)], post=lambda u, b: sent.append(b))
         self.assertEqual(len(sent), 1)
+        with mock.patch.dict(os.environ, {"FF_TELEGRAM_TOKEN": "t", "FF_TELEGRAM_CHAT": "1"}):
+            self.assertEqual(notify.main(["--test"], post=lambda u, b: sent.append(b)), 0)
+        self.assertIn("notifiche+attive", sent[-1].decode())
 
 
 if __name__ == "__main__":
