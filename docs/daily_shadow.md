@@ -833,3 +833,20 @@ pick probability shown, o the price found), with both curves and maximum drawdow
 rate of the morning pick against the pick after the pre-match revision, on settled forecasts
 where the revision changed it. The page checks `version.txt` every five minutes while visible
 and reloads itself when a new version is published.
+
+## Cross-league Elo challenger for the cups (from 2026-12-10)
+
+Bzzoiro publishes a global club rating: an Elo over about 420,000 club results, one scale for
+every linked league, home advantage 65 points. Once a day the cup step reads the clubs of the
+day's EL/ECL fixtures from `/ratings/?ordering=global` (at most six pages of 500) into
+`bsd-state.json`. For every cup forecast the profile `global_elo` is computed beside the
+applied one: the Elo expected score (win 1, draw ½) is turned into two Poisson goal rates whose
+sum is the competition's goals per match (its stored results, shrunk to 2.75 with 20 pseudo
+matches). It is stored and scored like every profile, but it is never applied and it is not
+in the promotion rule's list.
+
+Why live only: the rating history is a paid add-on, and a cross-league Elo rebuilt here from
+football-data.co.uk (11 leagues) and openfootball (CL/EL 2017-26) did worse than the current
+cup profile on 1,812 cup matches (Brier 1X2 0.631 against 0.571 on 2024-26), because clubs of
+leagues outside those files get a rating only from their few cup matches. That test says
+nothing about Bzzoiro's rating, which covers those leagues; the live scores will.

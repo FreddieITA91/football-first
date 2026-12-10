@@ -95,3 +95,59 @@ def profile(history, fixture, now, stamp):
     return {**out, "lambda_home": lh, "lambda_away": la, "matrix": matrix,
             "leagues": [home[0] if home[3] >= MIN_GAMES else None, away[0] if away[3] >= MIN_GAMES else None],
             "league_games": [home[3], away[3]]}
+
+
+# ------------------------------------------------------------------ cross-league Elo challenger
+# Bzzoiro's global club rating (an Elo over ~420,000 club results, one scale for every league;
+# home advantage 65 points). Its history is not available on the free plan, so it could not be
+# replayed: it runs as a challenger profile only, scored live against the price and the cup
+# profile (owner request 2026-12-10). Set by ff_daily.run from bsd-state.json.
+RATINGS = {}
+ELO_HOME = 65.0
+CUP_TOTAL = 2.75  # Goals per match before the competition has its own results.
+
+
+def load_ratings(folder):
+    """{club id used in fixtures: (rating, observed_at)} from the BSD state, {} when absent."""
+    try:
+        state = json.loads((folder / "bsd-state.json").read_text(encoding="utf-8"))
+        ratings = (state.get("global") or {}).get("ratings") or {}
+        ids = state.get("cup_ids") or {}
+        return {ids.get(team, f"bsd-{team}"): (float(v[0]), v[1]) for team, v in ratings.items()}
+    except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+        return {}
+
+
+def split_total(total, expected):
+    """Home and away goal rates with the given total whose Poisson score gives the Elo expected score."""
+    lo, hi = 0.02, 0.98
+    for _ in range(40):
+        share = (lo + hi) / 2
+        m = markets.score_matrix(total * share, total * (1 - share), 0.0)
+        e = sum(q * (1.0 if x > y else 0.5 if x == y else 0.0) for x, row in enumerate(m) for y, q in enumerate(row))
+        lo, hi = (share, hi) if e < expected else (lo, share)
+    share = (lo + hi) / 2
+    return total * share, total * (1 - share)
+
+
+def elo_profile(history, fixture, now, stamp):
+    """1X2 and goal probabilities from the two clubs' global ratings, or None."""
+    if fixture["competition"] not in CUPS:
+        return None
+    rh, ra = RATINGS.get(fixture["home"]), RATINGS.get(fixture["away"])
+    if not rh or not ra or stamp(rh[1]) > now or stamp(ra[1]) > now:
+        return None
+    gap = rh[0] + ELO_HOME - ra[0]
+    expected = 1 / (1 + 10 ** (-gap / 400))
+    own = [r["score"] for r in history if r["competition"] == fixture["competition"]
+           and stamp(r["final_at"]) < now and stamp(r["observed_at"]) <= now][-300:]
+    total = (sum(a + b for a, b in own) + 20 * CUP_TOTAL) / (len(own) + 20)
+    lh, la = split_total(total, expected)
+    matrix = markets.score_matrix(lh, la, 0.0)
+    out = {"home": 0.0, "draw": 0.0, "away": 0.0, "total_ge_3": 0.0, "both_score": 0.0}
+    for x, row in enumerate(matrix):
+        for y, q in enumerate(row):
+            out["home" if x > y else "draw" if x == y else "away"] += q
+            out["total_ge_3"] += q * (x + y >= 3)
+            out["both_score"] += q * (x > 0 and y > 0)
+    return {**out, "gap": round(gap, 1), "expected": round(expected, 4), "lambda_home": lh, "lambda_away": la}

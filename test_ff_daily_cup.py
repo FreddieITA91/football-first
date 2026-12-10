@@ -75,5 +75,32 @@ class CupProfile(unittest.TestCase):
         self.assertNotEqual(select.calibrated("home", .55, cup.CALIBRATION), select.calibrated("home", .55))
 
 
+
+class GlobalElo(unittest.TestCase):
+    NOW = datetime(2026, 12, 10, 12, tzinfo=timezone.utc)
+
+    def setUp(self):
+        cup.RATINGS = {"a": (1800.0, "2026-12-10T08:00:00+00:00"), "b": (1600.0, "2026-12-10T08:00:00+00:00"),
+                       "late": (1500.0, "2026-12-10T13:00:00+00:00")}
+
+    def tearDown(self):
+        cup.RATINGS = {}
+
+    def test_expected_score_and_total_are_reproduced(self):
+        stamp = datetime.fromisoformat
+        p = cup.elo_profile([], {"competition": "EL", "home": "a", "away": "b"}, self.NOW, stamp)
+        self.assertAlmostEqual(p["expected"], 1 / (1 + 10 ** (-265 / 400)), places=4)
+        self.assertAlmostEqual(p["home"] + p["draw"] / 2, p["expected"], places=2)
+        self.assertAlmostEqual(p["lambda_home"] + p["lambda_away"], cup.CUP_TOTAL, places=6)
+        self.assertGreater(p["home"], p["away"])
+        swap = cup.elo_profile([], {"competition": "EL", "home": "b", "away": "a"}, self.NOW, stamp)
+        self.assertLess(swap["home"], swap["away"])
+
+    def test_needs_a_cup_both_ratings_and_no_rating_from_the_future(self):
+        stamp = datetime.fromisoformat
+        self.assertIsNone(cup.elo_profile([], {"competition": "SA", "home": "a", "away": "b"}, self.NOW, stamp))
+        self.assertIsNone(cup.elo_profile([], {"competition": "EL", "home": "a", "away": "x"}, self.NOW, stamp))
+        self.assertIsNone(cup.elo_profile([], {"competition": "EL", "home": "a", "away": "late"}, self.NOW, stamp))
+
 if __name__ == "__main__":
     unittest.main()
