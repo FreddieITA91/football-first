@@ -89,6 +89,21 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(by["CL"]["kind"], "coppa")
         self.assertEqual(cov["inactive"], ["API-Football"])
 
+    def test_cups_covered_by_bzzoiro_calendar(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "config").mkdir()
+            Path(d, "config", "source-policy.json").write_text(json.dumps({"sources": [
+                {"provider": "football-data-org", "uses": ["fixture", "result"], "competitions": ["SA"]},
+                {"provider": "bzzoiro-sports-data", "uses": ["news", "market", "fixture", "result"],
+                 "competitions": ["SA", "EL", "ECL"]}]}))
+            Path(d, "config", "autonomous.json").write_text(json.dumps({
+                "use_football_data": True, "target_competitions": ["SA", "EL", "ECL"],
+                "bsd": {"competitions": ["SA"], "cups": ["EL", "ECL"]}}))
+            by = {c["code"]: c for c in dash.coverage(d, {}, [])["competitions"]}
+        self.assertEqual((by["EL"]["fixture"], by["EL"]["result"]), (["Bzzoiro"], ["Bzzoiro"]))
+        self.assertTrue(by["ECL"]["covered"])
+        self.assertEqual(by["SA"]["fixture"], ["football-data.org"])  # Bzzoiro gives no league calendar.
+
     def test_template_has_data_slot(self):
         self.assertIn("/*__DATA__*/null", Path(dash.TEMPLATE).read_text(encoding="utf-8"))
 

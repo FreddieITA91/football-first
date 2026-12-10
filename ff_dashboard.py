@@ -145,9 +145,20 @@ def settle(row, results):
             row["play_return"] = row["pick_return"]
 
 
+def cup_calendar(ck):
+    """Europa and Conference League fixtures and club names read from Bzzoiro (bsd-state.json)."""
+    try:
+        bsd = json.loads(Path(ck, "bsd-state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}, []
+    return bsd.get("names") or {}, bsd.get("cup_calendar") or []
+
+
 def rows_from_state(state, now):
     ck = Path(state, "checkpoint")
     names, latest = calendar(ck)
+    cup_names, cup_fixtures = cup_calendar(ck)
+    names.update({k: v for k, v in cup_names.items() if k not in names})
     hist_file = Path(state, "dashboard", "history.json")
     rows = json.loads(hist_file.read_text(encoding="utf-8")) if hist_file.is_file() else []
     for r in rows:
@@ -203,6 +214,18 @@ def rows_from_state(state, now):
         row = blank(f, names)
         row["source"] = "Nessun pronostico del motore" + (f": {skips[mid]}" if mid in skips else
                                                            " (in attesa del giro delle 8:00 o storico insufficiente)") + "."
+        added[row["id"]] = row
+    for f in cup_fixtures:  # Cups from Bzzoiro: same rule as the Football-Data.org calendar.
+        try:
+            ko = ff_daily.stamp(f["kickoff"])
+        except (KeyError, ValueError):
+            continue
+        if (not (now - timedelta(hours=12) <= ko <= now + timedelta(hours=36)) or f["match_id"] in have
+                or f.get("status") != "SCHEDULED"):
+            continue
+        row = blank(f, names)
+        row["source"] = "Nessun pronostico del motore" + (f": {skips[f['match_id']]}" if f["match_id"] in skips else
+                                                           " (calendario Bzzoiro; pronostico dal giro delle 8:00)") + "."
         added[row["id"]] = row
 
     rows[:] = [r for r in rows if r["id"] not in added] + list(added.values())
@@ -449,14 +472,24 @@ def coverage(state, daily, rows):
         if name == "api-football":
             comps &= set((config.get("api_football") or {}).get("competitions") or [])
         if name == "bzzoiro-sports-data":
-            comps &= set((config.get("bsd") or {}).get("competitions") or [])
+            bsd = config.get("bsd") or {}
+            comps &= set(bsd.get("competitions") or []) | set(bsd.get("cups") or [])
         uses = set(src.get("uses") or [])
         if name == "football-data-co-uk" and not (config.get("fdcouk_odds") or {}).get("results"):
             uses -= {"result", "tactical"}
+        only = None
+        if name == "bzzoiro-sports-data":  # Calendar and results only for the cups it lists itself.
+            only = set((config.get("bsd") or {}).get("cups") or [])
         if comps:
-            active[name] = {"uses": uses, "competitions": comps}
-    role = lambda use: lambda code: [SOURCE_LABEL.get(n, n) for n, a in active.items()
-                                      if use in a["uses"] and code in a["competitions"]]
+            active[name] = {"uses": uses, "competitions": comps, "calendar_only": only}
+
+    def role(use):
+        def sources_for(code):
+            return [SOURCE_LABEL.get(n, n) for n, a in active.items()
+                    if use in a["uses"] and code in a["competitions"]
+                    and not (use in ("fixture", "result") and a["calendar_only"] is not None
+                             and code not in a["calendar_only"])]
+        return sources_for
     fixture, result, market, news, tactical = (role(u) for u in ("fixture", "result", "market", "news", "tactical"))
     targets = list(config.get("target_competitions") or [])
     scanned, partial = set(daily.get("fully_scanned") or []), set(daily.get("missing_or_partial_competitions") or [])
@@ -467,8 +500,8 @@ def coverage(state, daily, rows):
         done = [r for r in picks if r.get("hit") is not None]
         if code in select.PARAMS["base_rates"]:
             model = "completo: tutti i mercati, parametri stimati su 2024-25 e 2025-26"
-        elif code == "CL":
-            model = "profilo di coppa: forza dei club dai loro campionati; mercati gol e 1X2"
+        elif code in ("CL", "EL", "ECL"):
+            model = "profilo di coppa: forza dei club dai loro campionati (dalle quote se il club non è coperto); mercati gol e 1X2"
         elif fixture(code):
             model = "solo gol e 1X2, frequenze derivate dai risultati (servono 10 partite)"
         else:

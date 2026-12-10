@@ -344,6 +344,9 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
             results += [r for r in listed_results if r["match_id"] not in have]
             rows["fixture"] += fixtures
             rows["result"] += results
+            calendar = [f for f in state.get("cup_calendar", []) if f["competition"] != code]
+            state["cup_calendar"] = calendar + [{k: f[k] for k in ("match_id", "competition", "home", "away",
+                                                                   "kickoff", "status")} for f in fixtures]
             counts["fixtures"] += len(fixtures)
             counts["results"] += len(results)
             counts["mapped_clubs"] += sum(1 for f in fixtures for s in ("home", "away") if f[s].startswith("fd-"))
