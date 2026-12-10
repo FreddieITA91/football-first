@@ -78,6 +78,8 @@ def reviewed(config, folder, now):
             raise ValueError("No reviewed news and raw-archive permission")
         if module.validate(feed)[-1] and "market" not in sources[module.PROVIDER][0]:
             raise ValueError("Lineup-feed odds need reviewed market use")
+        if feed.get("cups") and not {"fixture", "result"} <= sources[module.PROVIDER][0]:
+            raise ValueError("Cup calendar from a lineup feed needs reviewed fixture and result use")
         lineup_feeds[module.PROVIDER] = feed
     optional = config.get("optional_feed_roles", [])
     if type(optional) is not list or not set(optional) <= {"news", "player"}:
@@ -292,6 +294,17 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                         status[fdcouk.PROVIDER]["status"] = "partial"
                 except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):
                     status.setdefault(fdcouk.PROVIDER, {})["season_results"] = {"status": "not_ready_or_unavailable"}
+        cups = {}
+        if (config.get("bsd") or {}).get("cups"):
+            # Europa and Conference League calendar and results (not in the Football-Data.org plan).
+            try:
+                found, cups = bsd.collect_cups(folder, config["bsd"], clock, os.environ.get(bsd.TOKEN_ENV),
+                                               fetch=bsd_fetch, **({"sleep": sleep} if sleep else {}))
+                for kind in ("fixture", "result", "coverage"):
+                    rows[kind].extend(found[kind])
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):
+                cups = {"status": "not_ready_or_unavailable"}
+            status[bsd.PROVIDER] = {**cups}
         lineup_ok = False
         for key, module, hook in (("api_football", apif, apif_fetch), ("bsd", bsd, bsd_fetch)):
             if config.get(key) is None or plan is None or not plan["issue"]:
@@ -300,6 +313,8 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                 found, status[module.PROVIDER] = module.collect(
                     folder, config[key], rows["fixture"], plan, clock, os.environ.get(module.TOKEN_ENV),
                     fetch=hook, **({"sleep":sleep} if sleep else {}))
+                if module is bsd and cups:
+                    status[module.PROVIDER]["cups"] = cups
                 rows["news"].extend(found["news"])
                 rows["market"].extend(found["market"])
             except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):

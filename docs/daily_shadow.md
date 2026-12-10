@@ -751,3 +751,21 @@ by the public dashboard (`ff_dashboard.py`) and applied in `ff_daily_select.choo
   probability, so it asks for higher minimum odds on over-confident picks.
 - The raw value stays in `raw_probability`, and `selection.recalibration` names the version used.
   The dashboard always refits on raw probabilities; a new version is applied only by editing the file.
+
+## Europa and Conference League from Bzzoiro (from 2026-12-10)
+
+Football-Data.org's plan does not include the Europa League or the Conference League. With
+`"bsd": {"cups": ["EL", "ECL"]}` in `autonomous.json`, every non-idle cycle reads both cups from
+Bzzoiro Sports Data (league ids 8 and 83):
+
+- **Calendar**: events from yesterday to tomorrow (Rome), as `fixture` rows with match ids
+  `bsd-<event>`; one `coverage` row per cup.
+- **Results**: regulation-time `home_score`/`away_score` (extra time and shoot-outs are separate
+  fields at BSD), the whole season once, then the last three days; timing is the scheduled
+  estimate, as for Football-Data.org.
+- **Clubs**: a club gets its Football-Data.org id from the domestic-league mappings (refreshed
+  weekly), so the cup profile reads its league form; clubs of other leagues keep `bsd-<team>`
+  and are forecast from the consensus price. A club keeps the first id it was given.
+- **Context**: cup fixtures are linked to BSD lineups, absences and consensus odds by event id.
+- **Policy**: BSD needs reviewed `fixture` and `result` use (owner approval 2026-12-10). Results
+  are single-origin, like Football-Data.org's under the owner's relaxation.
