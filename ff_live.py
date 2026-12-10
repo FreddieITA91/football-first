@@ -61,17 +61,56 @@ def event_ids(rows, state):
     return out
 
 
+def items_of(payload):
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        for key in ("results", "events", "matches", "data"):
+            if isinstance(payload.get(key), list):
+                return payload[key]
+    return []
+
+
+def score_of(item):
+    pairs = [(item.get("home_score"), item.get("away_score"))]
+    for key in ("score", "scores", "current_score"):
+        v = item.get(key)
+        if isinstance(v, dict):
+            pairs.append((v.get("home"), v.get("away")))
+        elif isinstance(v, str) and "-" in v:
+            a, _, b = v.partition("-")
+            pairs.append((int(a) if a.strip().isdigit() else None, int(b) if b.strip().isdigit() else None))
+    for h, a in pairs:
+        if all(type(x) is int and 0 <= x <= 40 for x in (h, a)):
+            return [h, a]
+    return None
+
+
+def id_of(item):
+    for v in (item.get("id"), item.get("event_id"), (item.get("event") or {}).get("id")
+              if isinstance(item.get("event"), dict) else None):
+        if type(v) is int:
+            return v
+    return None
+
+
+def shape(payload):
+    """Field names only (no values) of the live answer, to check the format from the page."""
+    top = sorted(payload)[:20] if isinstance(payload, dict) else type(payload).__name__
+    first = next((i for i in items_of(payload) if isinstance(i, dict)), {})
+    return {"top": top, "item": sorted(first)[:40], "items": len(items_of(payload))}
+
+
 def parse(payload, wanted, at):
     found = {}
-    for item in payload.get("results") or []:
+    for item in items_of(payload):
         if not isinstance(item, dict):
             continue
-        api = item.get("id") if type(item.get("id")) is int else item.get("event_id")
-        score = (item.get("home_score"), item.get("away_score"))
-        if api not in wanted or not all(type(v) is int and 0 <= v <= 40 for v in score):
+        api, score = id_of(item), score_of(item)
+        if api not in wanted or score is None:
             continue
-        minute = item.get("current_minute")
-        found[wanted[api]] = {"score": list(score), "minute": minute if type(minute) is int else None,
+        minute = item.get("current_minute", item.get("minute"))
+        found[wanted[api]] = {"score": score, "minute": minute if type(minute) is int else None,
                               "period": str(item.get("period") or item.get("status") or "")[:20], "at": at,
                               "state": "live"}
     return found
@@ -129,9 +168,10 @@ def run(state_dir, site_dir, published, now, token, fetch=bsd.get):
                     raw = fetch(f"{bsd.HOST}{bsd.BASE}/events/live/?" + urlencode({"limit": 200, "offset": page * 200}),
                                 token)
                     payload = json.loads(raw)
-                    payload = payload if isinstance(payload, dict) else {}
                     found.update(parse(payload, wanted, at))
-                    if len(found) == len(wanted) or not payload.get("next"):
+                    if page == 0:
+                        out["shape"] = shape(payload)
+                    if len(found) == len(wanted) or not (isinstance(payload, dict) and payload.get("next")):
                         break
                 for api, rid in wanted.items():  # Gone from the live list: over (or not started).
                     if rid not in found and rid in matches and matches[rid]["state"] == "live":
@@ -139,6 +179,7 @@ def run(state_dir, site_dir, published, now, token, fetch=bsd.get):
                 matches.update(found)
                 out["at"] = at
                 status = f"ok {len(found)}/{len(wanted)}"
+                out["status"] = status
             except (OSError, ValueError, TypeError):
                 status = "unavailable"
     elif rows:

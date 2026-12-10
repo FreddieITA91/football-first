@@ -83,6 +83,14 @@ class Live(unittest.TestCase):
         self.assertFalse(live.allowed(60, 250, 600))  # 311 of 600: not half free.
         self.assertFalse(live.allowed(80, 10, 600))
 
+    def test_other_answer_shapes_are_read(self):
+        self.assertEqual(live.parse([{"event": {"id": 77}, "score": {"home": 2, "away": 1}, "minute": 70}],
+                                    {77: "cup"}, "t")["cup"]["score"], [2, 1])
+        self.assertEqual(live.parse({"events": [{"event_id": 77, "score": "0-3"}]}, {77: "cup"}, "t")["cup"]["score"],
+                         [0, 3])
+        self.assertEqual(live.shape({"results": [{"id": 1, "home_score": 0}]}),
+                         {"top": ["results"], "item": ["home_score", "id"], "items": 1})
+
     def test_no_call_when_nothing_is_in_play(self):
         status, out = self.run_(now=datetime(2026, 12, 10, 12, tzinfo=timezone.utc))
         self.assertEqual((status, self.urls), ("idle", []))
