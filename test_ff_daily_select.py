@@ -221,3 +221,25 @@ class PageText(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LiveRecalibration(unittest.TestCase):
+    RECAL = {"version": "t", "a": 0.1, "b": 0.7, "family_shift": {"1X2": -0.5}}
+
+    def test_identity_without_recalibration(self):
+        self.assertAlmostEqual(select.recalibrate(0.7, "Tiri", {"a": 0.0, "b": 1.0}), 0.7)
+
+    def test_shrinks_and_applies_family_shift(self):
+        p = select.recalibrate(0.75, "Tiri", self.RECAL)
+        self.assertLess(p, 0.75)
+        self.assertLess(select.recalibrate(0.75, "1X2", self.RECAL), p)
+
+    def test_choose_keeps_ranking_and_records_raw(self):
+        probs = {"home": 0.62, "draw": 0.2, "away": 0.18, "goals_over_2.5": 0.55}
+        plain = select.choose("SA", probs, recalibration={"version": "id", "a": 0.0, "b": 1.0})
+        recal = select.choose("SA", probs, recalibration=self.RECAL)
+        self.assertEqual((plain["chosen"]["key"], plain["chosen"]["side"]), (recal["chosen"]["key"], recal["chosen"]["side"]))
+        self.assertAlmostEqual(recal["chosen"]["raw_probability"], plain["chosen"]["probability"])
+        self.assertAlmostEqual(recal["chosen"]["probability"],
+                               select.recalibrate(plain["chosen"]["probability"], recal["chosen"]["family"], self.RECAL))
+        self.assertEqual(recal["recalibration"], "t")

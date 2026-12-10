@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 
 import ff_daily
 import ff_daily_page as page
+import ff_daily_select as select
 
 ROME = ZoneInfo("Europe/Rome")
 COMP = {"CL": "Champions League", "EL": "Europa League", "ECL": "Conference League", "ELC": "Championship",
@@ -92,6 +93,7 @@ def fill(row, p):
         pr = sel.get("price") or {}
         row.update(pick=page.side_label(key, side), pick_family=ch["family"], pick_p=round(ch["probability"], 3),
                    pick_base=round(ch["base_rate"], 3), strong=int(bool(sel.get("strong"))),
+                   pick_raw=round(ch.get("raw_probability", ch["probability"]), 3),
                    score=round(ch["score"], 4), verdict=pr.get("verdict", "no_price"), odds=pr.get("odds"),
                    min_odds=round(pr["min_odds"], 2) if pr.get("min_odds") else None,
                    alternatives=" · ".join(f"{page.side_label(a['key'], a['side'])} {a['probability']:.0%}"
@@ -297,11 +299,33 @@ def temperature(rows):
             "home_obs": round(sum(k == 0 for _, k in data) / len(data), 3)}
 
 
+def raw_p(r):
+    """Probability before the live recalibration (season replay rows were never recalibrated)."""
+    return r.get("pick_raw") or r["pick_p"]
+
+
+def family_shifts(rows, a, b, k=30):
+    """Per-family logit shift on the Platt residuals, shrunk towards 0 with k pseudo-picks."""
+    fam, out = {}, []
+    for r in rows:
+        fam.setdefault(r.get("pick_family") or "?", []).append(r)
+    for name, L in sorted(fam.items(), key=lambda x: -len(x[1])):
+        n = len(L)
+        raw = sum(raw_p(r) for r in L) / n
+        pred = sum(sigmoid(a + b * logit(raw_p(r))) for r in L) / n
+        obs = sum(r["hit"] for r in L) / n
+        out.append({"family": name, "n": n, "pred": round(raw, 3), "pred_platt": round(pred, 3), "obs": round(obs, 3),
+                    "logit_shift": round((logit(min(.99, max(.01, obs))) - logit(pred)) * n / (n + k), 3),
+                    "brier": scores([(raw_p(r), r["hit"]) for r in L])[0]})
+    return out
+
+
 def recalibration(rows, engine, results):
     settled = [r for r in rows if r.get("hit") is not None and r.get("pick_p")]
     settled.sort(key=lambda r: (r["date"], r["time"]))
-    pairs = [(r["pick_p"], r["hit"]) for r in settled]
-    out = {"n": len(pairs)}
+    pairs = [(raw_p(r), r["hit"]) for r in settled]
+    current = select.RECALIBRATION
+    out = {"n": len(pairs), "current": current}
     if len(pairs) < 20:
         return out
     a, b = fit_platt(pairs)
@@ -318,18 +342,13 @@ def recalibration(rows, engine, results):
     out["bins_after"] = [{**g, "pred": round(sum(sigmoid(a + b * logit(p)) for p, _ in sub) / len(sub), 3)}
                          for g in out["bins"]
                          for sub in [[(p, h) for p, h in pairs if g["lo"] <= p < (g["hi"] if g["hi"] < 1 else 1.01)]]]
-    fam = {}
-    for r in settled:
-        fam.setdefault(r.get("pick_family") or "?", []).append((r["pick_p"], r["hit"]))
-    families = []
-    for name, ps in sorted(fam.items(), key=lambda x: -len(x[1])):
-        n = len(ps)
-        pred, obs = sum(p for p, _ in ps) / n, sum(h for _, h in ps) / n
-        k = 30  # Shrinkage: a family needs ~30 settled picks to move half of its raw gap.
-        shift = (logit(min(.99, max(.01, obs))) - logit(pred)) * n / (n + k)
-        families.append({"family": name, "n": n, "pred": round(pred, 3), "obs": round(obs, 3),
-                         "logit_shift": round(shift, 3), "brier": scores(ps)[0]})
+    families = family_shifts(settled, a, b)
     out["families"] = families
+    fs = {f["family"]: f["logit_shift"] for f in families}
+    full = lambda r, a_, b_, f_: sigmoid(a_ + b_ * logit(raw_p(r)) + f_.get(r.get("pick_family"), 0.0))
+    fs_tr = {f["family"]: f["logit_shift"] for f in family_shifts(settled[:cut], a_tr, b_tr)}
+    out["combined"] = {"in_sample": scores([(full(r, a, b, fs), r["hit"]) for r in settled]),
+                       "holdout": scores([(full(r, a_tr, b_tr, fs_tr), r["hit"]) for r in settled[cut:]])}
     # Pick threshold: the lowest probability bucket from which picks beat their own prediction and,
     # where prices exist, return >= 0 at the price the engine saw.
     priced = [r for r in settled if r.get("pick_return") is not None]
@@ -369,8 +388,10 @@ def recalibration(rows, engine, results):
     # Proposed parameters (engine): applied only after review, never automatically.
     best_prof = min(out["profiles"].items(), key=lambda x: x[1]["brier"])[0] if out["profiles"] else None
     good = [x for x in ladder if x["hit"] >= x["pred"] - 0.01]
+    cur = current or {"a": 0.0, "b": 1.0, "family_shift": {}}
     proposals = [
-        {"param": "Calibrazione probabilità del pick (Platt)", "current": "a = 0, b = 1 (identità)",
+        {"param": "Calibrazione probabilità del pick (Platt)",
+         "current": f"a = {cur['a']:+.3f}, b = {cur['b']:.3f}" + (f" (in uso dal {current['version']})" if current else " (identità)"),
          "proposed": f"a = {a:+.3f}, b = {b:.3f}",
          "effect": f"Brier fuori campione {out['platt']['holdout']['before'][0]} → {out['platt']['holdout']['after'][0]}"},
         {"param": "Soglia minima di probabilità del pick", "current": "nessuna (tetto 75%)",
@@ -384,11 +405,12 @@ def recalibration(rows, engine, results):
     elif t:
         proposals.append({"param": "Temperatura 1X2", "current": "T = 1.00", "proposed": f"T = {t['T']:.2f}",
                           "effect": f"log loss {t['logloss_before']} → {t['logloss_after']} su {t['n']} partite"})
-    for f in families[:6]:
-        if abs(f["logit_shift"]) >= 0.05:
-            proposals.append({"param": f"Correzione famiglia «{f['family']}»", "current": "0",
-                              "proposed": f"{f['logit_shift']:+.2f} logit",
-                              "effect": f"{f['n']} pick: attesi {f['pred']:.0%}, centrati {f['obs']:.0%}"})
+    for f in families[:8]:
+        now_shift = cur.get("family_shift", {}).get(f["family"], 0.0)
+        if abs(f["logit_shift"]) >= 0.05 or now_shift:
+            proposals.append({"param": f"Correzione famiglia «{f['family']}» (dopo Platt)",
+                              "current": f"{now_shift:+.2f} logit", "proposed": f"{f['logit_shift']:+.2f} logit",
+                              "effect": f"{f['n']} pick: dopo Platt attesi {f['pred_platt']:.0%}, centrati {f['obs']:.0%}"})
     if best_prof:
         n_prof = out["profiles"][best_prof]["n"]
         proposals.append({"param": "Profilo 1X2 applicato (partite live)", "current": "base",

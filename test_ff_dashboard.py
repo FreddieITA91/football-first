@@ -41,11 +41,32 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(out["n"], 300)
         self.assertEqual(out["platt"]["holdout"]["n"], 90)
         self.assertEqual({f["family"] for f in out["families"]}, {"1X2", "Tiri"})
-        self.assertTrue(all(f["logit_shift"] < 0 for f in out["families"]))
+        # A bias common to every family is absorbed by Platt: the residual family shifts stay small.
+        self.assertTrue(all(abs(f["logit_shift"]) < .2 for f in out["families"]))
+        self.assertLess(out["platt"]["in_sample"]["after"][0], out["platt"]["in_sample"]["before"][0])
         self.assertEqual(out["ladder"][0]["priced"], 60)
         self.assertEqual(len(out["bins_after"]), len(out["bins"]))
         self.assertTrue(out["proposals"])
         self.assertIsNotNone(out["temperature_1x2"])
+
+    def test_family_bias_left_after_platt(self):
+        rng = random.Random(5)
+        rows = []
+        for i in range(600):
+            p = rng.uniform(.55, .85)
+            fam = "Tiri in porta" if i % 3 == 0 else "Tiri"
+            truth = p - .15 if fam == "Tiri in porta" else p  # Only one family is over-confident.
+            rows.append(row(i, p, int(rng.random() < truth), fam))
+        shift = {f["family"]: f["logit_shift"] for f in dash.recalibration(rows, {}, {})["families"]}
+        self.assertLess(shift["Tiri in porta"], shift["Tiri"])
+        self.assertLess(shift["Tiri in porta"], 0)
+
+    def test_fit_uses_raw_probability(self):
+        rows = [row(i, .6, 1) for i in range(30)]
+        for r in rows:
+            r["pick_raw"] = .9  # Shown probability was recalibrated; the fit must see the raw one.
+        out = dash.recalibration(rows, {}, {})
+        self.assertAlmostEqual(out["bins"][-1]["pred"], .9)
 
     def test_template_has_data_slot(self):
         self.assertIn("/*__DATA__*/null", Path(dash.TEMPLATE).read_text(encoding="utf-8"))

@@ -104,6 +104,23 @@ def calibrated(key, p, tables=None):
     return p if v is None else min(max(v, 0.01), 0.99)
 
 
+_RECAL_FILE = Path(__file__).resolve().parent / "ff_daily_recalibration.json"
+# Live recalibration of the chosen pick (not a frozen parameter): on settled picks the engine was
+# over-confident (72% expected, 68.5% hit on 806). Ranking is unchanged; only the probability of the
+# picks shown (chosen and alternatives) is corrected, so price checks ask for higher odds.
+RECALIBRATION = json.loads(_RECAL_FILE.read_text(encoding="utf-8")) if _RECAL_FILE.is_file() else None
+
+
+def recalibrate(p, fam, recal=None):
+    """Probability of a chosen side after the live recalibration: sigmoid(a + b*logit(p) + family shift)."""
+    recal = RECALIBRATION if recal is None else recal
+    if not recal:
+        return p
+    q = min(max(p, 1e-6), 1 - 1e-6)
+    x = recal["a"] + recal["b"] * math.log(q / (1 - q)) + recal.get("family_shift", {}).get(fam, 0.0)
+    return min(max(1 / (1 + math.exp(-x)), 0.01), 0.99)
+
+
 MAX_PICK = 0.75  # Highest probability a pick may have; see choose().
 DERIVED_PRIOR = 20  # Pseudo-matches of the six-league mean behind a derived base rate.
 DERIVED_MIN = 10
@@ -131,7 +148,7 @@ def derived_rates(scores):
             for k in keys if k in seen}
 
 
-def choose(competition, probs, rates=None, calibration=None):
+def choose(competition, probs, rates=None, calibration=None, recalibration=None):
     """Rank markets for one match. probs: market key -> raw probability. None if nothing to rank.
 
     rates: base rates to use when the frozen parameters have none for the competition.
@@ -161,14 +178,23 @@ def choose(competition, probs, rates=None, calibration=None):
     best = next((r for r in ranked if r["probability"] <= MAX_PICK), ranked[0])
     ranked.remove(best)
     ranked.insert(0, best)
+    # The cap and the ranking use the probability above; what is shown and priced is recalibrated.
+    shown = [dict(r) for r in ranked[:4]]
+    for r in shown:
+        r["raw_probability"] = r["probability"]
+        r["probability"] = recalibrate(r["probability"], r["family"], recalibration)
+    best = shown[0]
+    ranked[:4] = shown
     # Calibrated probability of each side, for the price check of priced outcomes.
     sides = {}
     for key, p in probs.items():
         if 0 < p < 1:
             pc = calibrated(key, p, calibration)
             sides[(key, "yes")], sides[(key, "no")] = pc, 1 - pc
+    recal = RECALIBRATION if recalibration is None else recalibration
     return {"chosen": best, "strong": readable,
-            "alternatives": ranked[1:4], "threshold": PARAMS["strong_score"], "probabilities": sides}
+            "alternatives": ranked[1:4], "threshold": PARAMS["strong_score"], "probabilities": sides,
+            "recalibration": recal.get("version") if recal else None}
 
 
 def patterns(fair_1x2, expected_goals, expected):
