@@ -79,6 +79,13 @@ class Bsd(Folder):
                                               "over_25_goals": 1.9, "under_25_goals": 1.95, "btts_yes": None},
                     "last_update_at": dt(T), "last_change_at": None, "next_update_at": None,
                     "update_interval_seconds": 1800, "update_reason": "pre-match"}
+        elif parts.path == "/api/v2/odds/":
+            self.assertEqual((query["market"], query["is_live"]), ("total_corners", "false"))
+            row = lambda line, out, price: {"event_id": 500, "market": "total_corners", "outcome": out, "line": line,
+                                            "decimal_odds": price, "bookmaker_slug": "consensus", "is_live": None}
+            body = {"next": None, "results": [row(9.5, "over", 1.85), row(9.5, "under", 1.95),
+                                              row(10.5, "over", 2.4), row(12.5, "over", 3.1),
+                                              row(8.5, "under", "x")]}
         else:
             raise AssertionError(parts.path)
         return json.dumps(self.override or body).encode()
@@ -96,18 +103,21 @@ class Bsd(Folder):
         self.assertEqual([c[0] for c in self.calls], ["/api/v2/events/", "/api/v2/events/",
                                                        "/api/v2/events/500/lineups/",
                                                        "/api/v2/teams/10/player-stats/",
-                                                       "/api/v2/teams/20/player-stats/", "/api/v2/events/500/odds/"])
+                                                       "/api/v2/teams/20/player-stats/", "/api/v2/events/500/odds/",
+                                                       "/api/v2/odds/"])
         self.assertEqual((self.calls[0][1]["league_id"], self.calls[0][1]["date_from"]), ("4", "2026-12-02"))
         # Predicted lineups are not evidence; the unavailable players are.
         kinds = sorted((n["team"], n["kind"], n.get("player")) for n in rows["news"])
         self.assertEqual(kinds, [("fd-1", "suspension", "bsd-7"), ("fd-2", "injury", "bsd-8")])
         self.assertIn("(in dubbio)", [n for n in rows["news"] if n["team"] == "fd-2"][0]["summary"])
         self.assertEqual(sorted((r["market"], r["bookmaker"]) for r in rows["market"]),
-                         [("1X2_FT", "bsd-consensus"), ("OU25_FT", "bsd-consensus")])
+                         [("1X2_FT", "bsd-consensus"), ("CORNERS9.5_FT", "bsd-consensus"),
+                          ("OU25_FT", "bsd-consensus")])  # Corners: only lines with both sides priced.
+        self.assertEqual(next(r for r in rows["market"] if r["market"] == "CORNERS9.5_FT")["decimal"], [1.85, 1.95])
         self.assertEqual(rows["market"][0]["decimal"], [2.1, 3.3, 3.6])
         bundle = next((self.root / bsd.RAW).glob("*.gz"))
         self.assertEqual(hashlib.sha256(bundle.read_bytes()).hexdigest(), bundle.stem)
-        self.assertEqual(len(json.loads(gzip.decompress(bundle.read_bytes()))), 6)  # With the two squad reads.
+        self.assertEqual(len(json.loads(gzip.decompress(bundle.read_bytes()))), 7)  # Squad reads and corners.
 
     def test_absences_are_weighed_with_season_totals_once(self):
         self.collect({"morning_day": "2026-12-03", "prematch": [], "label": "morning"})
@@ -134,13 +144,14 @@ class Bsd(Folder):
         self.calls.clear()
         self.now = self.KICK - timedelta(minutes=40)
         rows, _ = self.collect(plan)
-        self.assertEqual([c[0] for c in self.calls], ["/api/v2/events/500/lineups/", "/api/v2/events/500/odds/"])
+        self.assertEqual([c[0] for c in self.calls], ["/api/v2/events/500/lineups/", "/api/v2/events/500/odds/",
+                                                       "/api/v2/odds/"])
         lineups = sorted(n["team"] for n in rows["news"] if n["kind"] == "lineup")
         self.assertEqual(lineups, ["fd-1", "fd-2"])
         self.assertTrue(rows["news"][0]["summary"].startswith("Modulo 4-3-3. Titolari: P10-0"))
         # Only the absence that is new since the morning.
         self.assertEqual([n["summary"] for n in rows["news"] if n["kind"] != "lineup"], ["Verdi: Hamstring"])
-        self.assertEqual(len(rows["market"]), 2)
+        self.assertEqual(len(rows["market"]), 3)  # 1X2, over 2.5 and corners 9.5.
 
     def test_short_teamsheet_is_ignored(self):
         self.lineups = {**self.lineups, "lineup_status": "confirmed",

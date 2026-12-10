@@ -899,3 +899,13 @@ Bzzoiro's free odds feed (`/odds/?event_id=`, consensus rows) also prices double
 no bet, Asian handicap, total goals 0.5-4.5, total corners 7.5-11.5, clean sheet and win to
 nil, with opening and closing prices; not team totals over 0.5, multigol, cards or shots.
 Per-bookmaker rows (Pinnacle, best price) need the paid plan.
+
+## Total-corners prices and their CLV (from 2026-12-11)
+
+With every Bzzoiro odds read (morning and pre-match) the adapter also reads the free consensus
+rows of `/odds/?event_id=&market=total_corners&is_live=false` and stores the lines 7.5-11.5
+that have both sides priced as market `CORNERS<line>_FT` [over, under]: one extra call per
+read, about two per match a day. The engine does not use them for forecasts; the dashboard's
+closing-line value now covers corner picks (`corners_over_<line>`, both sides) like goals and
+1X2. Double chance needs no quote of its own: its value is already read from the 1X2 price
+(1X = not away). Team goals, multigol, cards and shots stay unpriced on the free plan.

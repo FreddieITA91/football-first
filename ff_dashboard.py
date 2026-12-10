@@ -153,7 +153,8 @@ def settle(row, results):
 
 # Priced markets and the position of each side in the stored consensus quote.
 PRICED = {"home": ("1X2_FT", 0), "draw": ("1X2_FT", 1), "away": ("1X2_FT", 2), "btts": ("BTTS_FT", 0),
-          "goals_over_1.5": ("OU15_FT", 0), "goals_over_2.5": ("OU25_FT", 0), "goals_over_3.5": ("OU35_FT", 0)}
+          "goals_over_1.5": ("OU15_FT", 0), "goals_over_2.5": ("OU25_FT", 0), "goals_over_3.5": ("OU35_FT", 0),
+          **{f"corners_over_{x}": (f"CORNERS{x}_FT", 0) for x in (7.5, 8.5, 9.5, 10.5, 11.5)}}
 
 
 def fair(decimal, index, side):

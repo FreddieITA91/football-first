@@ -122,6 +122,10 @@ class DashboardTest(unittest.TestCase):
         unpriced = {**p, "early": {**early, "markets": {"selection": {"chosen": {"key": "home_over_1.5", "side": "yes"}}}}}
         self.assertIsNone(dash.clv(unpriced, quotes))
         self.assertIsNone(dash.clv(p, quotes[:1]))  # No quote after the forecast.
+        corners = {**p, "early": {**early, "markets": {"selection": {"chosen": {"key": "corners_over_9.5", "side": "no"}}}}}
+        cq = [{"market": "CORNERS9.5_FT", "observed_at": "2026-12-10T07:00:00+00:00", "decimal": [1.9, 1.9]},
+              {"market": "CORNERS9.5_FT", "observed_at": "2026-12-10T19:05:00+00:00", "decimal": [2.2, 1.65]}]
+        self.assertGreater(dash.clv(corners, cq)["clv"], 0)  # Under 9.5 corners shortened.
 
     def test_health_counts_failures_and_streak(self):
         runs = [{"at": "2026-12-10T12:30:00Z", "event": "schedule", "conclusion": "failure"},
