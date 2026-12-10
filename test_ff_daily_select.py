@@ -107,6 +107,14 @@ class Choice(unittest.TestCase):
         only = select.choose("SA", {"away": .44})
         self.assertEqual((only["chosen"]["key"], only["chosen"]["side"]), ("away", "no"))
 
+    def test_multigol_is_only_played_on_its_range(self):
+        probs = {"home": .3, "draw": .3, "away": .4, "home_multigol_2-3": .2, "multigol_2-4": .3,
+                 "away_multigol_1-3": .7}
+        out = select.choose("SA", probs)
+        shown = [out["chosen"]] + out["alternatives"]
+        self.assertFalse([r for r in shown if "multigol" in r["key"] and r["side"] == "no"])
+        self.assertIn(("away_multigol_1-3", "yes"), [(r["key"], r["side"]) for r in shown])
+
     def test_balanced_match_without_signal_is_weak(self):
         out = select.choose("SA", {"home": .36, "draw": .29, "away": .35, "btts": .52})
         self.assertFalse(out["strong"])
