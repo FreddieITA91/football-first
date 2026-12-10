@@ -325,6 +325,32 @@ def odds_rows(payload, digest, fixture, api, observed):
     return rows
 
 
+CORNER_LINES = (7.5, 8.5, 9.5, 10.5, 11.5)
+
+
+def corner_rows(payload, digest, fixture, api, observed):
+    """Consensus total-corners prices [over, under] per line from the free odds feed."""
+    if not observed < stamp(fixture["kickoff"]):
+        return []
+    sides = defaultdict(dict)
+    for r in payload.get("results") or []:
+        if not isinstance(r, dict) or r.get("market") != "total_corners" or r.get("is_live") is True:
+            continue
+        line = r.get("line")
+        line = line if isinstance(line, (int, float)) else r.get("handicap")
+        outcome = str(r.get("outcome") or "").lower()
+        if not isinstance(line, (int, float)) or float(line) not in CORNER_LINES or outcome not in ("over", "under"):
+            continue
+        price = r.get("decimal_odds")
+        if bounded_number(price, 1.01, 1000):
+            sides[float(line)][outcome] = float(price)
+    return [{"provider": PROVIDER, "match_id": fixture["match_id"], "kickoff": fixture["kickoff"],
+             "observed_at": observed.isoformat(), "payload_hash": digest,
+             "source_ref": f"{HOST}{BASE}/odds/", "bookmaker": BOOK,
+             "market": f"CORNERS{line}_FT", "decimal": [q["over"], q["under"]]}
+            for line, q in sorted(sides.items()) if "over" in q and "under" in q]
+
+
 def global_ratings(client, wanted, observed_day):
     """{BSD team id: global Elo rating} for the wanted clubs (status ok only), best first pages."""
     found = {}
@@ -565,6 +591,12 @@ def collect(folder, config, calendar, plan, clock, token, fetch=None, sleep=time
                 found = odds_rows(payload, digest, fixture, api, observed)
                 rows["market"].extend(found)
                 counts["quotes"] += len(found)
+                # Total corners: not in the match summary above; free consensus rows of the feed.
+                payload, digest, observed = client.call("/odds/", {"event_id": api, "market": "total_corners",
+                                                                   "is_live": "false", "limit": 50})
+                found = corner_rows(payload, digest, fixture, api, observed)
+                rows["market"].extend(found)
+                counts["corner_quotes"] += len(found)
                 if step == "prematch":
                     state["odds_done"].append(mid)
             if step == "morning":
