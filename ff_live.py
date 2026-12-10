@@ -18,6 +18,10 @@ from urllib.parse import urlencode
 import ff_daily_bsd as bsd
 
 LIVE_MAX = 60
+# Up to LIVE_EXTRA a day (long weekend days) only with plenty left: the engine's count, what it
+# may still need and the live calls all within half the daily budget, the other half kept free
+# for the engine and later features (owner 2026-12-10).
+LIVE_EXTRA, ABUNDANT = 80, 0.5
 # Calls kept free for the engine: what it may still need today (about 6 a match still to play:
 # lineup tries, odds, corners, squad reads) plus a fixed margin for lists and results.
 PER_MATCH, MARGIN = 6, 60
@@ -73,6 +77,15 @@ def parse(payload, wanted, at):
     return found
 
 
+def allowed(calls, engine_need, budget):
+    """May one more live call be made? engine_need: calls used today plus those still needed."""
+    if engine_need + calls + 1 > budget:
+        return False
+    if calls < LIVE_MAX:
+        return True
+    return calls < LIVE_EXTRA and engine_need + calls + 1 <= budget * ABUNDANT
+
+
 def reserve(rows, now):
     """Calls the engine may still need today: its matches not yet kicked off, plus a margin."""
     later = 0
@@ -104,13 +117,13 @@ def run(state_dir, site_dir, published, now, token, fetch=bsd.get):
         wanted = event_ids(rows, state)
         if not wanted:
             status = "unlinked"
-        elif calls >= LIVE_MAX or engine + calls + reserve(data.get("rows") or [], now) >= budget:
+        elif not allowed(calls, engine + reserve(data.get("rows") or [], now), budget):
             status = "budget_reserved_for_engine"
         else:
             try:
                 at, found = now.isoformat(), {}
                 for page in range(PAGES):  # A busy Saturday can have more than 200 matches live.
-                    if out["calls"] >= LIVE_MAX:
+                    if not allowed(out["calls"], engine + reserve(data.get("rows") or [], now), budget):
                         break
                     out["calls"] += 1
                     raw = fetch(f"{bsd.HOST}{bsd.BASE}/events/live/?" + urlencode({"limit": 200, "offset": page * 200}),

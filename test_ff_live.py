@@ -65,7 +65,7 @@ class Live(unittest.TestCase):
         self.assertEqual((status, self.urls, out["calls"]), ("budget_reserved_for_engine", [], 0))
         self.engine(10)
         pub = self.root / "published.json"
-        pub.write_text(json.dumps({"day": "2026-12-10", "calls": live.LIVE_MAX, "matches": {}}))
+        pub.write_text(json.dumps({"day": "2026-12-10", "calls": live.LIVE_EXTRA, "matches": {}}))
         self.assertEqual(self.run_(pub)[0], "budget_reserved_for_engine")
 
     def test_pages_on_until_every_match_is_found(self):
@@ -75,6 +75,13 @@ class Live(unittest.TestCase):
         status, out = self.run_()
         self.assertEqual((status, out["calls"]), ("ok 2/2", 2))
         self.assertIn("offset=200", self.urls[1])
+
+    def test_beyond_sixty_only_with_half_the_budget_free(self):
+        self.assertTrue(live.allowed(59, 500, 600))
+        self.assertFalse(live.allowed(59, 541, 600))  # Engine first, always.
+        self.assertTrue(live.allowed(60, 200, 600))  # 261 of 600: plenty left.
+        self.assertFalse(live.allowed(60, 250, 600))  # 311 of 600: not half free.
+        self.assertFalse(live.allowed(80, 10, 600))
 
     def test_no_call_when_nothing_is_in_play(self):
         status, out = self.run_(now=datetime(2026, 12, 10, 12, tzinfo=timezone.utc))
