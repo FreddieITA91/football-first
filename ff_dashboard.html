@@ -22,7 +22,12 @@ main{padding:16px 0 60px}section{display:none}section.on{display:block}
 .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:12px}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}.kpi b{display:block;font-size:22px}.kpi span{color:var(--mute);font-size:12px}
 .chip{display:inline-block;background:var(--chip);border-radius:999px;padding:1px 8px;font-size:12px;color:var(--mute);margin:0 4px 4px 0}
-.live-now{margin-top:6px}.chip.live{color:var(--acc)}.chip.play{color:var(--ok);font-weight:600}
+.live-now{margin-top:6px}
+details.match>summary{list-style:none;cursor:pointer;color:inherit;font-size:inherit;margin-top:0}details.match>summary::-webkit-details-marker{display:none}
+details.match .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:4px 0}
+details.match .pk b{font-size:15px}details.match .more{font-size:12px;color:var(--acc);white-space:nowrap}
+details.match[open] .more{opacity:.6}details.match .body{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+details.match .teams{margin:2px 0}.grid{align-items:start}.chip.live{color:var(--acc)}.chip.play{color:var(--ok);font-weight:600}
 .m-h{display:flex;justify-content:space-between;gap:8px;color:var(--mute);font-size:12px}
 .teams{font-weight:700;font-size:16px;margin:4px 0}
 .bar{display:flex;height:22px;border-radius:6px;overflow:hidden;font-size:11px;font-weight:600;margin:6px 0}
@@ -129,23 +134,37 @@ function analysis(r) {
 }
 
 function matchCard(r) {
+  // Collapsed: one line with the match, the pick and its probability, the result or live score.
+  // Tap "Analisi" (anywhere on the row) for bar, expected counts, analysis and profiles.
   const bar = r.p1 == null ? "" : `<div class="bar"><div class="b1" style="flex:${r.p1}">1 ${pct(r.p1)}</div><div class="bx" style="flex:${r.px}">X ${pct(r.px)}</div><div class="b2" style="flex:${r.p2}">2 ${pct(r.p2)}</div></div>`;
-  const st = r.p1 == null ? "" : `<div class="stats"><div><b>${num(r.exp_corners, 1)}</b>angoli</div><div><b>${num(r.exp_cards, 1)}</b>cartellini</div><div><b>${num(r.exp_shots, 1)}</b>tiri</div><div><b>${num(r.exp_sot, 1)}</b>in porta</div></div>`;
-  const pick = r.pick ? `<div class="pick"><b>${esc(r.pick)}</b> · ${pct(r.pick_p)} <span class="small">${esc(r.pick_family || "")}</span>
-      ${r.verdict === "play" ? '<span class="chip play">giocata</span>' : ""}${r.first_pick ? `<div class="small">prima stima: ${esc(r.first_pick)}</div>` : ""}</div>` : "";
+  const counts = [r.exp_corners, r.exp_cards, r.exp_shots, r.exp_sot];
+  const st = r.p1 == null ? "" : counts.some(v => v != null)
+    ? `<div class="stats"><div><b>${num(r.exp_corners, 1)}</b>angoli</div><div><b>${num(r.exp_cards, 1)}</b>cartellini</div><div><b>${num(r.exp_shots, 1)}</b>tiri</div><div><b>${num(r.exp_sot, 1)}</b>in porta</div></div>`
+    : `<p class="small">Angoli, cartellini e tiri attesi: non disponibili${/Europa|Conference|Champions/.test(r.competition || "") ? " per le coppe europee (mancano le statistiche delle loro partite)" : " (storico statistiche insufficiente)"}.</p>`;
+  const pickLine = r.pick
+    ? `<span class="pk"><b>${esc(r.pick)}</b> ${pct(r.pick_p)}</span>${r.strong ? ' <span title="segnale forte">⭐</span>' : ""}${r.verdict === "play" ? ' <span class="chip play">giocata</span>' : ""}`
+    : '<span class="small">nessun pronostico</span>';
+  const pickBox = r.pick ? `<div class="pick"><b>${esc(r.pick)}</b> · ${pct(r.pick_p)} <span class="small">${esc(r.pick_family || "")}${r.pick_base != null ? ` · base ${pct(r.pick_base)}` : ""}</span>
+      ${r.first_pick ? `<div class="small">prima stima: ${esc(r.first_pick)}</div>` : ""}</div>` : "";
   let prof = "";
   if (r.analysis && r.analysis.profiles) {
-    prof = `<table><tr><th>profilo</th><th class="n">1</th><th class="n">X</th><th class="n">2</th><th class="n">Over 2.5</th><th class="n">Gol/Gol</th></tr>` +
-      Object.entries(r.analysis.profiles).map(([n, p]) => `<tr><td>${esc(n)}${n === r.applied ? " ★" : ""}</td><td class="n">${pct(p.home)}</td><td class="n">${pct(p.draw)}</td><td class="n">${pct(p.away)}</td><td class="n">${pct(p.total_ge_3)}</td><td class="n">${pct(p.both_score)}</td></tr>`).join("") + "</table>";
+    prof = `<div class="tbl"><table><tr><th>profilo</th><th class="n">1</th><th class="n">X</th><th class="n">2</th><th class="n">Over 2.5</th><th class="n">Gol/Gol</th></tr>` +
+      Object.entries(r.analysis.profiles).map(([n, p]) => `<tr><td>${esc(n)}${n === r.applied ? " ★" : ""}</td><td class="n">${pct(p.home)}</td><td class="n">${pct(p.draw)}</td><td class="n">${pct(p.away)}</td><td class="n">${pct(p.total_ge_3)}</td><td class="n">${pct(p.both_score)}</td></tr>`).join("") + "</table></div>";
   }
   const txt = analysis(r);
-  return `<div class="card">
-    <div class="m-h"><span>${esc(r.competition)} · ${esc(r.time)}</span><span class="chip ${r.origin === "live" ? "live" : ""}">${ORIGIN[r.origin] || r.origin}</span></div>
-    <div class="teams">${esc(r.home)} – ${esc(r.away)}</div>${bar}${pick}
-    <div>${outcome(r)}</div>${r.origin === "live" && r.hit == null ? `<div class="live-now" data-live="${esc(r.id)}"></div>` : ""}${st}
-    ${txt || r.source ? `<details${r.origin === "live" ? " open" : ""}><summary>Analisi</summary><p class="small">${esc(txt)}</p>
-      ${r.alternatives ? `<p class="small">Alternative: ${esc(r.alternatives)}</p>` : ""}${prof}<p class="small">${esc(r.source)}</p></details>` : ""}
-  </div>`;
+  const live = r.origin === "live" && r.hit == null ? `<div class="live-now" data-live="${esc(r.id)}"></div>` : "";
+  return `<details class="card match">
+    <summary>
+      <div class="m-h"><span>${esc(r.time)} · ${esc(r.competition)}</span><span class="chip ${r.origin === "live" ? "live" : ""}">${ORIGIN[r.origin] || r.origin}</span></div>
+      <div class="teams">${esc(r.home)} – ${esc(r.away)}</div>
+      <div class="row">${pickLine}<span class="more">📊 Analisi</span></div>
+      <div>${outcome(r)}</div>${live}
+    </summary>
+    <div class="body">${bar}${pickBox}${st}
+      ${txt ? `<p class="small">${esc(txt)}</p>` : ""}
+      ${r.alternatives ? `<p class="small">Alternative: ${esc(r.alternatives)}</p>` : ""}${prof}
+      ${r.source ? `<p class="small">${esc(r.source)}</p>` : ""}</div>
+  </details>`;
 }
 
 // ---------------- Oggi
