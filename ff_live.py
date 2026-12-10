@@ -112,7 +112,8 @@ def parse(payload, wanted, at):
         minute = item.get("current_minute", item.get("minute"))
         found[wanted[api]] = {"score": score, "minute": minute if type(minute) is int else None,
                               "period": str(item.get("period") or item.get("status") or "")[:20], "at": at,
-                              "state": "live"}
+                              "state": "ended" if str(item.get("period") or "").upper() in ("FT", "AET", "PEN")
+                              or str(item.get("status") or "").lower() == "finished" else "live"}
     return found
 
 
