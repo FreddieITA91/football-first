@@ -12,9 +12,15 @@ unavailable players) and `/events/{id}/odds/`; the pre-match run reads the
 lineups until the confirmed teamsheet appears, then the odds once. Calls are
 budgeted per UTC day (the provider quota resets at 00:00 UTC). Each run's
 answers are archived in one compressed bundle under raw-bsd/.
+
+Cups (from 2026-12-10, owner approval): Europa League and Conference League are not in the
+Football-Data.org plan, so `collect_cups` reads their calendar and regulation-time results
+from BSD itself (`fixture` and `result` rows, match ids `bsd-<event>`). Clubs are given their
+Football-Data.org id when the domestic-league mappings above know them (so the cup profile
+finds their league form); other clubs keep a `bsd-<team>` id and are read from the price.
 """
 from collections import defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 import hashlib
 import json
 import re
@@ -37,6 +43,10 @@ LIMIT = 6_000_000
 BOOK = "bsd-consensus"
 # BSD league ids (sports.bzzoiro.com/leagues/) for the Football-Data.org codes.
 LEAGUES = {"PL": 1, "PPL": 2, "PD": 3, "SA": 4, "BL1": 5, "FL1": 6, "CL": 7, "DED": 10, "ELC": 12}
+# Cups whose calendar and results come from BSD itself (no Football-Data.org fixture to link to).
+CUP_LEAGUES = {"EL": 8, "ECL": 83}
+ESTIMATED_DURATION = timedelta(minutes=115)  # As Football-Data.org: BSD lists no final whistle.
+RESULT_DAYS = 3
 TEAM_REFRESH = timedelta(days=7)
 MAPPING_DAYS = 60
 PAGE = 200
@@ -63,12 +73,15 @@ def get(url, token):
 
 
 def validate(config):
-    if not isinstance(config, dict) or set(config) - {"competitions", "daily_budget", "odds"}:
+    if not isinstance(config, dict) or set(config) - {"competitions", "daily_budget", "odds", "cups"}:
         raise ValueError("Invalid BSD configuration")
     comps = config.get("competitions")
     if (type(comps) is not list or not 1 <= len(comps) <= len(LEAGUES) or len(set(comps)) != len(comps)
             or not all(c in LEAGUES for c in comps)):
         raise ValueError("BSD competitions must be known codes")
+    cups = config.get("cups", [])
+    if type(cups) is not list or len(set(cups)) != len(cups) or not all(c in CUP_LEAGUES for c in cups):
+        raise ValueError("BSD cups must be known cup codes")
     budget = config.get("daily_budget", 400)
     if type(budget) is not int or not 10 <= budget <= 7000:
         raise ValueError("BSD daily budget out of range")
@@ -136,8 +149,54 @@ def bsd_event(item):
     values = (item["id"], item["league_id"], item["home_team_id"], item["away_team_id"])
     if not all(type(v) is int and v > 0 for v in values) or values[2] == values[3]:
         raise ValueError("Invalid BSD event")
-    return {"id": item["id"], "league": item["league_id"], "kickoff": stamp(item["event_date"]),
-            "home": str(values[2]), "away": str(values[3]), "status": str(item.get("status", ""))}
+    out = {"id": item["id"], "league": item["league_id"], "kickoff": stamp(item["event_date"]),
+           "home": str(values[2]), "away": str(values[3]), "status": str(item.get("status", "")).lower()}
+    score = (item.get("home_score"), item.get("away_score"))  # Regulation time only (BSD docs).
+    if all(type(v) is int and 0 <= v <= 40 for v in score):
+        out["score"] = list(score)
+    for side in ("home", "away"):
+        team = item.get(f"{side}_team")
+        name = team.get("name") if isinstance(team, dict) else team
+        if isinstance(name, str) and name.strip():
+            out[f"{side}_name"] = name.strip()[:60]
+    return out
+
+
+def season_of(kickoff):
+    local = kickoff.astimezone(ROME)
+    return str(local.year if local.month >= 7 else local.year - 1)
+
+
+def club_ids(state):
+    """BSD team id -> Football-Data.org id from every domestic mapping; ids mapped two ways are dropped."""
+    seen = defaultdict(set)
+    for entry in (state.get("teams") or {}).values():
+        for team, fd_id in ((entry or {}).get("map") or {}).items():
+            seen[team].add(fd_id)
+    return {team: ids.pop() for team, ids in seen.items() if len(ids) == 1}
+
+
+def cup_rows(listed, code, digest, observed, ids, now):
+    """Fixtures and regulation-time results of one cup listing, with clubs on Football-Data.org ids."""
+    fixtures, results = [], []
+    proof = {"provider": PROVIDER, "observed_at": observed.isoformat(), "payload_hash": digest}
+    for e in listed:
+        home, away = (ids.get(e[s]) or f"bsd-{e[s]}" for s in ("home", "away"))
+        if home == away:
+            continue
+        base = {**proof, "competition": code, "season": season_of(e["kickoff"]), "match_id": f"bsd-{e['id']}",
+                "home": home, "away": away, "kickoff": e["kickoff"].isoformat(),
+                "source_ref": f"{HOST}{BASE}/events/{e['id']}/"}
+        if e["status"] in OPEN:
+            fixtures.append({**base, "status": "SCHEDULED"})
+        elif e["status"] in ("postponed", "cancelled"):
+            fixtures.append({**base, "status": e["status"].upper()})
+        elif e["status"] == "finished" and "score" in e:
+            final = min(e["kickoff"] + ESTIMATED_DURATION, observed)
+            if final > e["kickoff"]:
+                results.append({**base, "status": "FINISHED", "actual_kickoff": base["kickoff"],
+                                "final_at": final.isoformat(), "score": e["score"], "timing": "scheduled_estimate"})
+    return fixtures, results
 
 
 def news_row(fixture, team, digest, observed, path, kind, summary):
@@ -215,9 +274,104 @@ def odds_rows(payload, digest, fixture, api, observed):
     return rows
 
 
+def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
+    """Calendar (Rome yesterday to tomorrow) and results of the configured cups.
+
+    Returns ({"fixture", "result", "coverage"}, status); never raises for provider trouble.
+    The whole season's results are read once (cup base rates and history), then the last days.
+    """
+    comps, budget, _ = validate(config)
+    cups = config.get("cups") or []
+    rows = {"fixture": [], "result": [], "coverage": []}
+    if not cups:
+        return rows, {"status": "off"}
+    if not token_ok(token):
+        return rows, {"status": "credential_missing"}
+    now = clock()
+    state = load_state(folder, STATE)
+    if state.get("backoff_until") and stamp(state["backoff_until"]) > now:
+        return rows, {"status": "backoff"}
+    client = Client(state, budget, token, clock, fetch or get, sleep)
+    day = now.astimezone(ROME).date()
+    errors, counts = set(), defaultdict(int)
+    teams = state.setdefault("teams", {})
+    names = state.setdefault("names", {})
+    try:
+        # Clubs of the covered leagues: refresh a stale domestic mapping so cup clubs get their ids.
+        known = None
+        for code in comps:
+            entry = teams.get(code) or {}
+            if entry.get("at") and now - stamp(entry["at"]) <= TEAM_REFRESH:
+                continue
+            known = known if known is not None else known_matches(folder)
+            past, _ = events(client, {"league_id": LEAGUES[code], "status": "finished",
+                                      "date_from": (day - timedelta(days=MAPPING_DAYS)).isoformat(),
+                                      "date_to": (day - timedelta(days=1)).isoformat()})
+            teams[code] = {"map": derive(code, past, known), "at": now.isoformat()}
+        # A club keeps the id it was first given: a match stored under two ids would be a conflict.
+        mapped, ids = club_ids(state), state.setdefault("cup_ids", {})
+        season = season_of(now)
+        for code in cups:
+            league = CUP_LEAGUES[code]
+            listed, rejected = events(client, {"league_id": league,
+                                               "date_from": (day - timedelta(days=1)).isoformat(),
+                                               "date_to": (day + timedelta(days=1)).isoformat()})
+            digest, observed = client.bundle[-1]["sha256"], stamp(client.bundle[-1]["observed_at"])
+            if state.get("cup_seasons", {}).get(code) != season:
+                start = datetime(int(season), 7, 1).date()
+                past, bad = events(client, {"league_id": league, "status": "finished",
+                                            "date_from": start.isoformat(), "date_to": day.isoformat()})
+                state.setdefault("cup_seasons", {})[code] = season
+            else:
+                past, bad = events(client, {"league_id": league, "status": "finished",
+                                            "date_from": (day - timedelta(days=RESULT_DAYS)).isoformat(),
+                                            "date_to": day.isoformat()})
+            rejected += bad
+            counts["rejected_fixtures"] += rejected
+            for e in listed + past:
+                for side in ("home", "away"):
+                    ids.setdefault(e[side], mapped.get(e[side]) or f"bsd-{e[side]}")
+            for e in listed + past:
+                for side in ("home", "away"):
+                    club = ids.get(e[side]) or f"bsd-{e[side]}"
+                    if e.get(f"{side}_name") and not club.startswith("fd-"):
+                        names[club] = e[f"{side}_name"]
+            fixtures, _ = cup_rows(listed, code, digest, observed, ids, now)
+            done_digest, done_at = client.bundle[-1]["sha256"], stamp(client.bundle[-1]["observed_at"])
+            _, results = cup_rows(past, code, done_digest, done_at, ids, now)
+            listed_results = cup_rows(listed, code, digest, observed, ids, now)[1]
+            have = {r["match_id"] for r in results}
+            results += [r for r in listed_results if r["match_id"] not in have]
+            rows["fixture"] += fixtures
+            rows["result"] += results
+            counts["fixtures"] += len(fixtures)
+            counts["results"] += len(results)
+            counts["mapped_clubs"] += sum(1 for f in fixtures for s in ("home", "away") if f[s].startswith("fd-"))
+            rows["coverage"].append({"provider": PROVIDER, "observed_at": observed.isoformat(), "payload_hash": digest,
+                                     "competition": code, "day": day.isoformat(),
+                                     "status": "PARTIAL" if rejected else "COMPLETE",
+                                     "source_ref": f"{HOST}{BASE}/events/"})
+    except ApiError as exc:
+        errors.update(exc.keys)
+    except HTTPError as exc:
+        errors.add(f"http_{exc.code}")
+        if exc.code in (401, 429) or 500 <= exc.code <= 599:
+            state["backoff_until"] = retry_deadline(exc, clock()).isoformat()
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        errors.add("invalid_or_unavailable")
+    if len(names) > 3000:  # Bounded state file.
+        state["names"] = dict(list(names.items())[-3000:])
+    digest = archive(folder, client.bundle, RAW)
+    write(folder, STATE, (j(state) + "\n").encode())
+    status = "ok" if not errors else "partial" if rows["fixture"] or rows["result"] else "api_error"
+    return rows, {"status": status, "calls": client.calls, "used_today": state.get("used", 0), "budget": budget,
+                  "errors": sorted(errors), "archive_sha256": digest, **counts}
+
+
 def collect(folder, config, calendar, plan, clock, token, fetch=None, sleep=time.sleep):
     """Return ({"news": [...], "market": [...]}, status). Never raises for provider trouble."""
     comps, budget, with_odds = validate(config)
+    comps = comps + [c for c in config.get("cups") or [] if c not in comps]
     rows = {"news": [], "market": []}
     if not token_ok(token):
         return rows, {"status": "credential_missing"}
@@ -242,6 +396,12 @@ def collect(folder, config, calendar, plan, clock, token, fetch=None, sleep=time
     try:
         for code in leagues:
             if code in state["leagues_done"]:
+                continue
+            if code in CUP_LEAGUES:  # Calendar came from BSD: the event id is in the match id.
+                for f in today:
+                    if f["competition"] == code and f["match_id"].startswith("bsd-"):
+                        state["fixtures"][f["match_id"]] = int(f["match_id"][4:])
+                state["leagues_done"].append(code)
                 continue
             league = LEAGUES[code]
             # The Rome day starts on the previous UTC date.

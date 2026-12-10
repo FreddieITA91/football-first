@@ -5,6 +5,7 @@ import json
 from urllib.parse import parse_qs, urlsplit
 import unittest
 
+import ff_daily
 import ff_daily_autonomous as auto
 import ff_daily_bsd as bsd
 import test_ff_daily_autonomous
@@ -154,6 +155,81 @@ class Bsd(Folder):
         self.assertTrue(bsd.token_ok("abc_DEF-123" * 3))
 
 
+class BsdCups(Bsd):
+    """Europa League calendar and results read from BSD itself."""
+    EL_KICK = T + timedelta(hours=9)  # 20:00 Rome on 3 December.
+
+    def setUp(self):
+        super().setUp()
+        self.el_open = [event(800, self.EL_KICK, 10, 77, league=8)]
+        self.el_done = [{**event(790, T - timedelta(days=1), 20, 88, league=8, status="finished"),
+                         "home_score": 2, "away_score": 1},
+                        {**event(791, T - timedelta(days=1), 30, 99, league=8, status="finished"),
+                         "home_score": None, "away_score": None}]
+
+    def fetch(self, url, token):
+        parts = urlsplit(url)
+        query = {k: v[0] for k, v in parse_qs(parts.query).items()}
+        if parts.path == "/api/v2/events/" and query.get("league_id") == "8":
+            self.calls.append((parts.path, query))
+            results = self.el_done if query.get("status") == "finished" else self.el_open
+            return json.dumps({"count": len(results), "next": None, "results": results}).encode()
+        if parts.path.startswith("/api/v2/events/800/"):
+            self.calls.append((parts.path, query))
+            if parts.path.endswith("odds/"):
+                return json.dumps({"event_id": 800, "odds": {"home_win": 1.8, "draw": 3.6, "away_win": 4.5}}).encode()
+            return json.dumps({"event_id": 800, "lineup_status": "predicted"}).encode()
+        return super().fetch(url, token)
+
+    def cups(self, config=None):
+        return bsd.collect_cups(self.root, config or {"competitions": ["SA"], "cups": ["EL"], "daily_budget": 100},
+                                lambda: self.now, "t" * 40, fetch=self.fetch, sleep=lambda s: None)
+
+    def test_cup_calendar_and_results_with_domestic_club_ids(self):
+        rows, status = self.cups()
+        self.assertEqual(status["status"], "ok")
+        (fixture,) = rows["fixture"]
+        self.assertEqual((fixture["match_id"], fixture["competition"], fixture["season"], fixture["status"]),
+                         ("bsd-800", "EL", "2026", "SCHEDULED"))
+        self.assertEqual((fixture["home"], fixture["away"]), ("fd-1", "bsd-77"))  # Mapped from Serie A.
+        (result,) = rows["result"]  # The finished match without a score is left out.
+        self.assertEqual((result["match_id"], result["home"], result["score"]), ("bsd-790", "fd-2", [2, 1]))
+        self.assertEqual(rows["coverage"][0]["status"], "COMPLETE")
+        sources = {bsd.PROVIDER: ({"fixture", "result"}, bsd.PROVIDER, T - timedelta(days=1))}
+        out, rejected = ff_daily.snapshot({**rows, "generated_at": dt(self.now)}, sources, self.now)
+        self.assertEqual((len(out["fixture"]), len(out["result"]), len(out["coverage"]), rejected), (1, 1, 1, {}))
+        state = json.loads((self.root / bsd.STATE).read_text())
+        self.assertEqual(state["cup_ids"]["77"], "bsd-77")
+        self.assertEqual(state["names"]["bsd-77"], "T77")
+
+    def test_season_read_once_and_club_ids_frozen(self):
+        self.cups()
+        season_calls = [q for p, q in self.calls if q.get("league_id") == "8" and q.get("status") == "finished"]
+        self.assertEqual(season_calls[0]["date_from"], "2026-07-01")
+        state = json.loads((self.root / bsd.STATE).read_text())
+        state["teams"]["SA"]["map"]["77"] = "fd-7"  # Learned later: the cup keeps the first id.
+        (self.root / bsd.STATE).write_text(json.dumps(state))
+        self.calls.clear()
+        rows, _ = self.cups()
+        self.assertEqual(rows["fixture"][0]["away"], "bsd-77")
+        season_calls = [q for p, q in self.calls if q.get("league_id") == "8" and q.get("status") == "finished"]
+        self.assertEqual(season_calls[0]["date_from"], "2026-11-30")
+        self.assertFalse([q for p, q in self.calls if q.get("league_id") == "4"])  # Mapping still fresh.
+
+    def test_cup_fixture_linked_by_event_id_for_lineups_and_odds(self):
+        rows, _ = self.cups()
+        found, status = bsd.collect(self.root, {"competitions": ["SA"], "cups": ["EL"], "daily_budget": 100},
+                                    rows["fixture"], {"morning_day": "2026-12-03"}, lambda: self.now, "t" * 40,
+                                    fetch=self.fetch, sleep=lambda s: None)
+        self.assertEqual(status["linked_fixtures"], 1)
+        self.assertTrue(any(m["match_id"] == "bsd-800" and m["market"] == "1X2_FT" for m in found["market"]))
+
+    def test_cups_off_and_unknown_cup_rejected(self):
+        self.assertEqual(self.cups({"competitions": ["SA"]})[1]["status"], "off")
+        with self.assertRaises(ValueError):
+            bsd.validate({"competitions": ["SA"], "cups": ["XX"]})
+
+
 class MarketView(unittest.TestCase):
     FIXTURE = {"match_id": "fd-100", "kickoff": dt(T + timedelta(hours=8))}
 
@@ -249,6 +325,17 @@ class BsdReview(unittest.TestCase):
         self.write("source-policy.json", policy)
         _, _, seen = auto.reviewed(config, self.root, T)
         self.assertIn(bsd.PROVIDER, seen)
+
+    def test_cups_need_reviewed_fixture_and_result_use(self):
+        config = {**self.config, "bsd": {"competitions": ["SA"], "cups": ["EL"]}}
+        self.policy(["news", "market"])
+        with self.assertRaises(ValueError):
+            auto.reviewed(config, self.root, T)
+        policy = json.loads((self.root / "source-policy.json").read_text())
+        policy["sources"] = [x for x in policy["sources"] if x["provider"] != bsd.PROVIDER]
+        self.write("source-policy.json", policy)
+        self.policy(["news", "market", "fixture", "result"])
+        auto.reviewed(config, self.root, T)
 
 
 if __name__ == "__main__":
