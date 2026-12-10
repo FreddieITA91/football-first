@@ -59,7 +59,7 @@ select,input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-ra
     <button data-s="confronto">Esito vs pronostico</button>
     <button data-s="ricalibrazione">Ricalibrazione</button>
     <button data-s="copertura">Copertura</button>
-    <button data-s="salute">Salute e CLV</button>
+    <button data-s="salute">Strategia e salute</button>
   </nav>
 </div></header>
 <main class="wrap">
@@ -331,7 +331,43 @@ function reliability(bins, bins2) {
       <div class="card"><h3>Ultimi pick</h3><table><tr><th>data</th><th>partita</th><th>pick</th><th class="n">CLV</th></tr>
       ${V.recent.slice().reverse().map(r => `<tr><td>${esc(r.date)}</td><td>${esc(r.match)}</td><td>${esc(r.pick)}</td><td class="n ${r.clv > 0 ? "ok" : "ko"}">${r.clv > 0 ? "+" : ""}${num(r.clv * 100, 1)}%</td></tr>`).join("")}</table></div></div>`;
   }
+  const B = D.bankroll || {n: 0}, RV = D.revisions || {n: 0};
+  h += `<h2>Strategia di gioco (giocate di valore)</h2>
+    <p class="note">Solo i pick marcati «giocata»: quota trovata sopra la quota minima di valore. Puntata fissa di 1 unità contro Kelly frazionato (${B.kelly ? B.kelly.fraction * 100 : 25}% del Kelly, al massimo ${B.kelly ? B.kelly.cap * 100 : 5}% del bankroll per giocata), con la probabilità mostrata del pick. Simulazione su risultati passati, non un consiglio.</p>`;
+  if (!B.n) h += `<div class="card empty-state">Nessuna giocata di valore verificata.</div>`;
+  else {
+    const W = 640, Hh = 180, pts = B.curve, n = pts.length;
+    const fl = pts.map(p => p[1]), kb = pts.map(p => (p[2] - 1) * 100);
+    const lo = Math.min(0, ...fl, ...kb), hi = Math.max(0, ...fl, ...kb), sx = i => 30 + (W - 40) * (n > 1 ? i / (n - 1) : 0), sy = v => 10 + (Hh - 30) * (hi - v) / ((hi - lo) || 1);
+    const line = (vals, col) => `<polyline fill="none" stroke="${col}" stroke-width="2" points="${vals.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(" ")}"/>`;
+    h += `<div class="kpis"><div class="kpi"><b>${B.n}</b><span>giocate verificate (prese ${pct(B.hit)}, quota media ${num(B.mean_odds)})</span></div>
+      <div class="kpi"><b class="${B.flat.units >= 0 ? "ok" : "ko"}">${B.flat.units >= 0 ? "+" : ""}${num(B.flat.units)} u</b><span>puntata fissa · ROI ${num(B.flat.roi * 100, 1)}% · calo massimo ${num(B.flat.max_drawdown)} u</span></div>
+      <div class="kpi"><b class="${B.kelly.bank >= 1 ? "ok" : "ko"}">${B.kelly.bank >= 1 ? "+" : ""}${num((B.kelly.bank - 1) * 100, 1)}%</b><span>Kelly frazionato sul bankroll · calo massimo ${num(B.kelly.max_drawdown * 100, 1)}%</span></div></div>
+      <div class="card"><svg viewBox="0 0 ${W} ${Hh}" style="width:100%;height:auto">
+        <line x1="30" x2="${W - 10}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--mute)" stroke-dasharray="3 3"/>
+        ${line(fl, "var(--acc)")}${line(kb, "var(--ok)")}
+        <text x="2" y="${sy(hi) + 4}" fill="var(--mute)" font-size="11">${num(hi, 1)}</text><text x="2" y="${sy(lo) + 4}" fill="var(--mute)" font-size="11">${num(lo, 1)}</text></svg>
+        <p class="small"><span class="dot" style="background:var(--acc)"></span>puntata fissa (unità) <span class="dot" style="background:var(--ok)"></span>Kelly frazionato (% del bankroll) · dal ${esc(pts[0][0])} al ${esc(pts[n - 1][0])}${B.n < 100 ? ` · <b>campione piccolo (${B.n}): il risultato può essere fortuna</b>` : ""}</p></div>`;
+  }
+  h += `<h2>La revisione pre-partita migliora i pronostici?</h2>`;
+  if (!RV.n) h += `<div class="card empty-state">Ancora nessun pronostico rivisto e verificato.</div>`;
+  else h += `<div class="card"><p>${RV.n} pronostici rivisti e verificati; la giocata è cambiata in ${RV.changed}.</p>
+    ${RV.changed ? `<table><tr><th></th><th class="n">prima stima</th><th class="n">dopo la revisione</th></tr>
+      <tr><td>presi (sulle giocate cambiate)</td><td class="n">${pct(RV.first_hit)}</td><td class="n">${pct(RV.revised_hit)}</td></tr>
+      <tr><td>probabilità dichiarata</td><td class="n">${pct(RV.first_p)}</td><td class="n">${pct(RV.revised_p)}</td></tr></table>` : ""}</div>`;
   el.innerHTML = h;
+})();
+
+// ---------------- Nuova versione: ricarica da sola
+(function () {
+  const mine = "__VERSION__";
+  setInterval(() => {
+    if (document.hidden) return;
+    fetch("version.txt?t=" + Date.now(), {cache: "no-store"}).then(r => r.ok ? r.text() : "").then(v => {
+      v = v.trim();
+      if (/^[0-9a-f]{16}$/.test(v) && v !== mine) location.reload();
+    }).catch(() => {});
+  }, 5 * 60 * 1000);
 })();
 
 // ---------------- Ricalibrazione (motore + AI)
