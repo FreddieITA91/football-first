@@ -27,6 +27,10 @@ LIVE_EXTRA, ABUNDANT = 80, 0.5
 PER_MATCH, MARGIN = 6, 60
 PAGES = 3  # /events/live/ lists every live match in the world, 200 a page.
 BEFORE, AFTER = timedelta(minutes=5), timedelta(minutes=150)
+# A match over but without a score here (missed by the live list) is read from the league's
+# finished results: one call per competition, at most every RETRY, until the engine's own
+# result settles it (the night run collects results).
+OVER, RETRY = timedelta(minutes=130), timedelta(minutes=30)
 
 
 def load(path, default):
@@ -117,6 +121,21 @@ def parse(payload, wanted, at):
     return found
 
 
+def unscored(rows, matches, now):
+    """Live rows over by now (within a day) that have neither a result nor a final score here."""
+    out = []
+    for r in rows:
+        try:
+            kick = datetime.fromisoformat(r["kickoff"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        seen = matches.get(r["id"]) or {}
+        if (r.get("origin") == "live" and r.get("hit") is None and r.get("score_ft") is None
+                and now - timedelta(days=1) <= kick <= now - OVER and seen.get("state") != "ended"):
+            out.append(r)
+    return out
+
+
 def allowed(calls, engine_need, budget):
     """May one more live call be made? engine_need: calls used today plus those still needed."""
     if engine_need + calls + 1 > budget:
@@ -143,11 +162,13 @@ def run(state_dir, site_dir, published, now, token, fetch=bsd.get):
     old = load(published, {}) if published else {}
     day = now.date().isoformat()
     calls = old.get("calls", 0) if old.get("day") == day else 0
-    rows = in_play(data.get("rows") or [], now)
+    every = data.get("rows") or []
+    rows = in_play(every, now)
     keep = {r["id"] for r in data.get("rows") or [] if r.get("origin") == "live" and r.get("hit") is None
             and r.get("date", "") >= (now - timedelta(days=1)).date().isoformat()}
     matches = {k: v for k, v in (old.get("matches") or {}).items() if k in keep}
-    out = {"day": day, "calls": calls, "at": old.get("at"), "matches": matches}
+    out = {"day": day, "calls": calls, "at": old.get("at"), "matches": matches,
+           "recovered_at": {k: v for k, v in (old.get("recovered_at") or {}).items() if old.get("day") == day}}
     status = "idle"
     if rows and bsd.token_ok(token):
         state = load(Path(state_dir) / "checkpoint" / bsd.STATE, {})
@@ -185,8 +206,40 @@ def run(state_dir, site_dir, published, now, token, fetch=bsd.get):
                 status = "unavailable"
     elif rows:
         status = "credential_missing"
+    late = unscored(every, matches, now)
+    if late and bsd.token_ok(token):
+        status += " · " + recover(state_dir, late, every, out, now, token, fetch)
     Path(site_dir, "live.json").write_text(json.dumps(out, ensure_ascii=False, sort_keys=True), encoding="utf-8")
     return status
+
+
+def recover(state_dir, late, every, out, now, token, fetch):
+    """Final scores of matches the live list missed, from each competition's finished results."""
+    state = load(Path(state_dir) / "checkpoint" / bsd.STATE, {})
+    day = now.date().isoformat()
+    engine = state.get("used", 0) if state.get("day") == day else 0
+    budget = ((load(Path(state_dir) / "config" / "autonomous.json", {}).get("bsd")) or {}).get("daily_budget", 400)
+    wanted, found = event_ids(late, state), {}
+    codes = sorted({r["id"].split("-")[0] for r in late})
+    for code in codes:
+        league = bsd.CUP_LEAGUES.get(code) or bsd.LEAGUES.get(code)
+        last = out["recovered_at"].get(code)
+        if league is None or (last and now - datetime.fromisoformat(last) < RETRY):
+            continue
+        if not allowed(out["calls"], engine + reserve(every, now), budget):
+            return "recover_budget_reserved"
+        out["calls"] += 1
+        out["recovered_at"][code] = now.isoformat()
+        start = min(r["kickoff"][:10] for r in late if r["id"].startswith(code + "-"))
+        try:
+            raw = fetch(f"{bsd.HOST}{bsd.BASE}/events/?" + urlencode(
+                {"league_id": league, "status": "finished", "date_from": start, "date_to": day, "limit": 200}), token)
+            for rid, m in parse(json.loads(raw), wanted, now.isoformat()).items():
+                found[rid] = {**m, "state": "ended", "period": "FT", "minute": None}
+        except (OSError, ValueError, TypeError):
+            continue
+    out["matches"].update(found)
+    return f"recovered {len(found)}/{len(wanted)}"
 
 
 if __name__ == "__main__":

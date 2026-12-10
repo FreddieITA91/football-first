@@ -940,3 +940,11 @@ Fix: `fouls` was not an admitted tactical metric, so every statistics row carryi
 have been refused whole (football-data.co.uk added fouls on 2026-12-09; no row had been lost
 yet). It is now admitted, and season rows stored without fouls are read once more, so the
 cards model gets its fouls signal.
+
+## Final scores the live list missed (2026-12-10)
+
+The engine reads results at night (23:55). Until then the page shows the live score. A
+match over (kick-off + 130 min) with no final score in `live.json` is now read from its
+competition's finished results on Bzzoiro: one call per competition, at most every 30
+minutes, within the same budget rule as the live calls. Cause: on 2026-12-10 the 18:45
+matches ran while the live parser still expected `results` instead of `events`.
