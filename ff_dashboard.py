@@ -421,6 +421,70 @@ def recalibration(rows, engine, results):
     return out
 
 
+# ---------------------------------------------------------------- coverage
+
+SOURCE_LABEL = {"football-data-org": "football-data.org", "football-data-co-uk": "football-data.co.uk",
+                "api-football": "API-Football", "bzzoiro-sports-data": "Bzzoiro"}
+CUPS = {"CL", "EL", "ECL", "WC", "EC"}
+# Competitions the user follows that no source covers yet, and where they could come from.
+WANTED = {"EL": "Bzzoiro (gratis, già in uso) la elenca; football-data.org dal piano Standard",
+          "ECL": "Bzzoiro (gratis, già in uso) la elenca"}
+
+
+def coverage(state, daily, rows):
+    """Which competitions each active source feeds, from the reviewed policy and the live configuration."""
+    try:
+        policy = json.loads(Path(state, "config", "source-policy.json").read_text(encoding="utf-8"))
+        config = json.loads(Path(state, "config", "autonomous.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    active = {}
+    for src in policy.get("sources", []):
+        name = src.get("provider")
+        comps = set(src.get("competitions") or [])
+        if name == "football-data-org" and not config.get("use_football_data"):
+            continue
+        if name == "football-data-co-uk":
+            comps &= set((config.get("fdcouk_odds") or {}).get("competitions") or [])
+        if name == "api-football":
+            comps &= set((config.get("api_football") or {}).get("competitions") or [])
+        if name == "bzzoiro-sports-data":
+            comps &= set((config.get("bsd") or {}).get("competitions") or [])
+        uses = set(src.get("uses") or [])
+        if name == "football-data-co-uk" and not (config.get("fdcouk_odds") or {}).get("results"):
+            uses -= {"result", "tactical"}
+        if comps:
+            active[name] = {"uses": uses, "competitions": comps}
+    role = lambda use: lambda code: [SOURCE_LABEL.get(n, n) for n, a in active.items()
+                                      if use in a["uses"] and code in a["competitions"]]
+    fixture, result, market, news, tactical = (role(u) for u in ("fixture", "result", "market", "news", "tactical"))
+    targets = list(config.get("target_competitions") or [])
+    scanned, partial = set(daily.get("fully_scanned") or []), set(daily.get("missing_or_partial_competitions") or [])
+    out = []
+    for code in targets + [c for c in WANTED if c not in targets]:
+        name = COMP.get(code, code)
+        picks = [r for r in rows if r.get("competition") == name and r.get("pick")]
+        done = [r for r in picks if r.get("hit") is not None]
+        if code in select.PARAMS["base_rates"]:
+            model = "completo: tutti i mercati, parametri stimati su 2024-25 e 2025-26"
+        elif code == "CL":
+            model = "profilo di coppa: forza dei club dai loro campionati; mercati gol e 1X2"
+        elif fixture(code):
+            model = "solo gol e 1X2, frequenze derivate dai risultati (servono 10 partite)"
+        else:
+            model = "—"
+        out.append({"code": code, "name": name, "kind": "coppa" if code in CUPS else "campionato",
+                    "covered": bool(fixture(code)), "fixture": fixture(code), "result": result(code),
+                    "market": market(code), "news": news(code), "tactical": tactical(code), "model": model,
+                    "scan": "ok" if code in scanned else "parziale" if code in partial else "–",
+                    "picks": len(picks), "settled": len(done),
+                    "hit": round(sum(r["hit"] for r in done) / len(done), 3) if done else None,
+                    "note": WANTED.get(code) if not fixture(code) else None})
+    return {"competitions": out, "sources": {SOURCE_LABEL.get(n, n): sorted(a["competitions"]) for n, a in active.items()},
+            "inactive": [SOURCE_LABEL.get(s["provider"], s["provider"]) for s in policy.get("sources", [])
+                         if s.get("provider") not in active]}
+
+
 # ---------------------------------------------------------------- output
 
 def build(state, out_dir, now):
@@ -430,7 +494,8 @@ def build(state, out_dir, now):
     data = {"generated_at": now.isoformat(), "today": now.astimezone(ROME).strftime("%Y-%m-%d"),
             "engine_day": daily.get("day"), "engine_generated_at": daily.get("generated_at"),
             "scanned": daily.get("fully_scanned", []), "partial": daily.get("missing_or_partial_competitions", []),
-            "rows": rows, "recalibration": recalibration(rows, engine, results), "ai_review": ai}
+            "rows": rows, "recalibration": recalibration(rows, engine, results), "ai_review": ai,
+            "coverage": coverage(state, daily, rows)}
     body = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     template = TEMPLATE.read_text(encoding="utf-8")
     version = hashlib.sha256((json.dumps({**data, "generated_at": None}, ensure_ascii=False, sort_keys=True)
