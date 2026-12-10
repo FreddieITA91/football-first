@@ -271,6 +271,14 @@ function reliability(bins, bins2) {
       return Object.entries(g).sort((a, b) => b[1].length - a[1].length).map(([k, L]) => { const h = L.reduce((a, r) => a + r.hit, 0) / L.length, q = L.reduce((a, r) => a + r.pick_p, 0) / L.length, P = L.filter(r => r.pick_return != null);
         return `<tr><td>${esc(k)}</td><td class="n">${L.length}</td><td class="n">${pct(q)}</td><td class="n">${pct(h)}</td><td class="n ${h - q >= 0 ? "ok" : "ko"}">${((h - q) * 100).toFixed(1)}</td><td class="n">${P.length ? num(P.reduce((a, r) => a + r.pick_return, 0) / P.length * 100, 1) + "%" : "–"}</td></tr>`; }).join(""); };
     const hdr = n => `<tr><th>${n}</th><th class="n">pick</th><th class="n">attesi</th><th class="n">presi</th><th class="n">scarto pt</th><th class="n">ROI</th></tr>`;
+    // Bands: stated probability, and edge over the outcome's own base rate (how unusual the read is).
+    const band = (f, cuts, label) => cuts.map(([lo, hi]) => { const L = S.filter(r => f(r) != null && f(r) >= lo && f(r) < hi); if (!L.length) return "";
+      const h = L.reduce((a, r) => a + r.hit, 0) / L.length, q = L.reduce((a, r) => a + r.pick_p, 0) / L.length, P = L.filter(r => r.pick_return != null);
+      return `<tr><td>${label(lo, hi)}</td><td class="n">${L.length}</td><td class="n">${pct(q)}</td><td class="n">${pct(h)}</td><td class="n ${h - q >= 0 ? "ok" : "ko"}">${((h - q) * 100).toFixed(1)}</td><td class="n">${num(1 / q)}</td><td class="n">${P.length ? num(P.reduce((a, r) => a + r.pick_return, 0) / P.length * 100, 1) + "%" : "–"}</td></tr>`; }).join("");
+    const hdrB = n => `<tr><th>${n}</th><th class="n">pick</th><th class="n">attesi</th><th class="n">presi</th><th class="n">scarto pt</th><th class="n">quota equa</th><th class="n">ROI</th></tr>`;
+    const byP = band(r => r.pick_p, [[0, .55], [.55, .6], [.6, .65], [.65, .7], [.7, .75], [.75, .8], [.8, 1.01]], (lo, hi) => lo ? `${Math.round(lo * 100)}–${Math.round(Math.min(hi, 1) * 100)}%` : "< 55%");
+    const byE = band(r => r.pick_base == null ? null : r.pick_p - r.pick_base, [[-1, 0], [0, .1], [.1, .2], [.2, .3], [.3, 1]], (lo, hi) => lo < 0 ? "sotto la base" : `+${Math.round(lo * 100)}…+${Math.round(Math.min(hi, 1) * 100)} pt`);
+    const origins = Object.entries(S.reduce((g, r) => (g[r.origin] = (g[r.origin] || 0) + 1, g), {})).map(([k, n]) => `${n} ${ORIGIN[k] || k}`).join(" · ");
     // Cumulative hits minus expected hits.
     const srt = [...S].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     let cum = 0; const pts = srt.map(r => (cum += r.hit - r.pick_p));
@@ -278,12 +286,16 @@ function reliability(bins, bins2) {
     const line = `<svg viewBox="0 0 ${W} ${H}" width="100%"><line x1="30" x2="${W - 10}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--mute)" stroke-dasharray="4 4"/><polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${pts.map((v, i) => X(i) + "," + Y(v)).join(" ")}"/><text x="32" y="${H - 4}">${esc(srt[0].date)}</text><text x="${W - 10}" y="${H - 4}" text-anchor="end">${esc(srt[srt.length - 1].date)}</text><text x="34" y="20">${mx.toFixed(1)}</text><text x="34" y="${H - 22}">${mn.toFixed(1)}</text></svg>`;
     const bb = []; [[0, .55], [.55, .6], [.6, .65], [.65, .7], [.7, .75], [.75, .8], [.8, .9], [.9, 1.01]].forEach(([lo, hi]) => { const L = S.filter(r => r.pick_p >= lo && r.pick_p < hi); if (L.length) bb.push({n: L.length, pred: L.reduce((a, r) => a + r.pick_p, 0) / L.length, obs: L.reduce((a, r) => a + r.hit, 0) / L.length}); });
     $("#cBody", el).innerHTML = `<div class="kpis">
-      <div class="kpi"><b>${S.length}</b><span>pick verificati</span></div><div class="kpi"><b>${pct(hit, 1)}</b><span>presi</span></div>
+      <div class="kpi"><b>${S.length}</b><span>pick verificati<br><span class="small">${esc(origins)}</span></span></div><div class="kpi"><b>${pct(hit, 1)}</b><span>presi</span></div>
       <div class="kpi"><b>${pct(pred, 1)}</b><span>attesi dal modello</span></div><div class="kpi"><b class="${hit - pred >= 0 ? "ok" : "ko"}">${((hit - pred) * 100).toFixed(1)} pt</b><span>scarto presi − attesi</span></div>
       <div class="kpi"><b>${num(brier, 3)}</b><span>Brier del pick</span></div><div class="kpi"><b>${roi == null ? "–" : num(roi * 100, 1) + "%"}</b><span>ROI pick con quota (${pr.length})</span></div>
       <div class="kpi"><b>${roiP == null ? "–" : num(roiP * 100, 1) + "%"}</b><span>ROI giocate (${pl.length})</span></div></div>
       <div class="grid"><div class="card"><h3>Affidabilità: stimato vs reale</h3>${reliability(bb)}<p class="small">Sulla diagonale = calibrato. Sotto = il modello è troppo ottimista.</p></div>
       <div class="card"><h3>Presi − attesi cumulati</h3>${line}<p class="small">Sale se i pick vengono presi più spesso di quanto stimato.</p></div></div>
+      <div class="grid"><div class="card"><h3>Per fascia di probabilità</h3><div class="tbl"><table>${hdrB("probabilità")}${byP}</table></div>
+        <p class="small">Una percentuale più alta si prende più spesso ma paga meno: conta lo scarto presi − attesi e, dove c'è una quota, il ROI.</p></div>
+      <div class="card"><h3>Per distacco dalla frequenza storica</h3><div class="tbl"><table>${hdrB("distacco")}${byE}</table></div>
+        <p class="small">Quanto il pick è stimato sopra la frequenza abituale dell'esito. Un distacco grande indica una lettura insolita, non più sicura.</p></div></div>
       <div class="grid"><div class="card"><h3>Per competizione</h3><table>${hdr("competizione")}${grp("competition")}</table></div>
       <div class="card"><h3>Per famiglia di mercato</h3><table>${hdr("famiglia")}${grp("pick_family")}</table></div></div>
       <h3>Dettaglio (più recenti prima)</h3><div class="tbl"><table><tr><th>data</th><th>partita</th><th>pick</th><th class="n">prob.</th><th class="n">quota</th><th>esito</th><th>origine</th></tr>
