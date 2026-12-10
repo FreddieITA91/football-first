@@ -1,4 +1,6 @@
+import json
 import random
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -67,6 +69,25 @@ class DashboardTest(unittest.TestCase):
             r["pick_raw"] = .9  # Shown probability was recalibrated; the fit must see the raw one.
         out = dash.recalibration(rows, {}, {})
         self.assertAlmostEqual(out["bins"][-1]["pred"], .9)
+
+    def test_coverage_uses_only_active_sources(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "config").mkdir()
+            Path(d, "config", "source-policy.json").write_text(json.dumps({"sources": [
+                {"provider": "football-data-org", "uses": ["fixture", "result"], "competitions": ["SA", "CL"]},
+                {"provider": "api-football", "uses": ["news", "market"], "competitions": ["SA"]},
+                {"provider": "bzzoiro-sports-data", "uses": ["news", "market"], "competitions": ["SA", "CL"]}]}))
+            Path(d, "config", "autonomous.json").write_text(json.dumps({
+                "use_football_data": True, "target_competitions": ["SA", "CL"], "bsd": {"competitions": ["CL"]}}))
+            rows = [{"competition": "Serie A", "pick": "1", "hit": 1}, {"competition": "Serie A", "pick": "X", "hit": 0}]
+            cov = dash.coverage(d, {"fully_scanned": ["SA"]}, rows)
+        by = {c["code"]: c for c in cov["competitions"]}
+        self.assertEqual(by["SA"]["market"], [])  # API-Football approved but switched off.
+        self.assertEqual(by["CL"]["market"], ["Bzzoiro"])
+        self.assertEqual((by["SA"]["picks"], by["SA"]["hit"], by["SA"]["scan"]), (2, .5, "ok"))
+        self.assertFalse(by["EL"]["covered"])
+        self.assertEqual(by["CL"]["kind"], "coppa")
+        self.assertEqual(cov["inactive"], ["API-Football"])
 
     def test_template_has_data_slot(self):
         self.assertIn("/*__DATA__*/null", Path(dash.TEMPLATE).read_text(encoding="utf-8"))

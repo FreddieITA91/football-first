@@ -47,6 +47,7 @@ select,input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-ra
 .note{font-size:13px;color:var(--mute);border-left:3px solid var(--line);padding-left:10px}
 .ai{white-space:pre-wrap}svg text{fill:var(--mute);font-size:11px}
 .empty-state{padding:22px;text-align:center;color:var(--mute)}
+.yes{color:var(--ok);font-weight:600}.no{color:var(--ko);font-weight:600}td.src{font-size:12px}
 </style>
 </head>
 <body>
@@ -57,6 +58,7 @@ select,input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-ra
     <button data-s="calendario">Calendario</button>
     <button data-s="confronto">Esito vs pronostico</button>
     <button data-s="ricalibrazione">Ricalibrazione</button>
+    <button data-s="copertura">Copertura</button>
   </nav>
 </div></header>
 <main class="wrap">
@@ -64,6 +66,7 @@ select,input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-ra
   <section id="calendario"></section>
   <section id="confronto"></section>
   <section id="ricalibrazione"></section>
+  <section id="copertura"></section>
   <p class="note">Registro di ricerca in modalità ombra: probabilità del modello, non consigli di gioco. La pagina si rigenera a ogni ciclo del motore su GitHub Actions.</p>
 </main>
 <script id="ffdata" type="application/json">/*__DATA__*/null</script>
@@ -154,7 +157,7 @@ function matchCard(r) {
     <div class="kpi"><b>${withPick.length}</b><span>con pronostico</span></div>
     <div class="kpi"><b>${today.filter(r => r.hit != null).length}</b><span>già verificate</span></div>
     <div class="kpi"><b>${today.filter(r => r.verdict === "play").length}</b><span>giocate (valore)</span></div></div>`;
-  if (!today.length) h += `<div class="card empty-state">Nessuna partita oggi nelle competizioni coperte dal motore (${esc((D.scanned || []).join(", ")) || "–"}).<br>Europa League e Conference League non sono coperte da nessuna fonte del motore.<br>Il giro delle 8:00 emette i pronostici delle partite del giorno (mai il giorno prima), il controllo ~40 minuti prima rivede le formazioni.</div>`;
+  if (!today.length) h += `<div class="card empty-state">Nessuna partita oggi nelle competizioni coperte dal motore (${esc((D.scanned || []).join(", ")) || "–"}).<br>Europa League e Conference League non sono coperte da nessuna fonte del motore (vedi <a href="#copertura">Copertura</a>).<br>Il giro delle 8:00 emette i pronostici delle partite del giorno (mai il giorno prima), il controllo ~40 minuti prima rivede le formazioni.</div>`;
   else h += `<div class="grid">${today.map(matchCard).join("")}</div>`;
   if (next.length) h += `<h2>Prossime partite</h2><div class="grid">${next.map(matchCard).join("")}</div>`;
   const yday = rows.filter(r => r.date < D.today && r.date >= LIVE_FROM() && r.origin !== "replay" && r.pick);
@@ -266,6 +269,28 @@ function reliability(bins, bins2) {
       ${srt.slice().reverse().slice(0, 400).map(r => `<tr><td>${esc(r.date)}</td><td>${esc(r.home)} – ${esc(r.away)}<div class="small">${esc(r.competition)}</div></td><td>${esc(r.pick)}</td><td class="n">${pct(r.pick_p)}</td><td class="n">${num(r.odds)}</td><td>${outcome(r)}</td><td><span class="chip">${ORIGIN[r.origin] || r.origin}</span></td></tr>`).join("")}</table></div>`;
   }
   el.addEventListener("change", render); render();
+})();
+
+// ---------------- Copertura
+(function () {
+  const el = $("#copertura"), C = D.coverage;
+  if (!C) { el.innerHTML = '<div class="card empty-state">Copertura non disponibile.</div>'; return; }
+  const list = v => v && v.length ? esc(v.join(", ")) : '<span class="small">—</span>';
+  const tbl = rows => `<div class="tbl"><table><tr><th>competizione</th><th>calendario</th><th>risultati</th><th>quote</th><th>formazioni / assenze</th><th>statistiche</th><th>modello</th><th class="n">pick</th><th class="n">presi</th></tr>
+    ${rows.map(c => `<tr><td><b>${esc(c.name)}</b>${c.scan === "ok" ? ' <span class="chip">letta oggi</span>' : c.scan === "parziale" ? ' <span class="chip wt">lettura parziale</span>' : ""}</td>
+      <td class="src">${c.covered ? list(c.fixture) : '<span class="no">nessuna fonte</span>'}</td><td class="src">${list(c.result)}</td><td class="src">${list(c.market)}</td>
+      <td class="src">${list(c.news)}</td><td class="src">${list(c.tactical)}</td><td class="small">${c.covered ? esc(c.model) : esc(c.note || "")}</td>
+      <td class="n">${c.picks || "–"}</td><td class="n">${c.settled ? `${pct(c.hit)} (${c.settled})` : "–"}</td></tr>`).join("")}</table></div>`;
+  const leagues = C.competitions.filter(c => c.kind === "campionato"), cups = C.competitions.filter(c => c.kind === "coppa");
+  const covered = C.competitions.filter(c => c.covered).length;
+  el.innerHTML = `<h2>Campionati e coppe coperti</h2>
+    <div class="kpis"><div class="kpi"><b>${leagues.filter(c => c.covered).length}</b><span>campionati coperti</span></div>
+    <div class="kpi"><b>${cups.filter(c => c.covered).length}</b><span>coppe coperte</span></div>
+    <div class="kpi"><b class="${covered < C.competitions.length ? "ko" : ""}">${C.competitions.length - covered}</b><span>non coperte</span></div></div>
+    <p class="note">Il motore emette un pronostico solo per le partite che trova nel calendario. Le altre fonti aggiungono quote, formazioni e statistiche alle partite già in calendario.</p>
+    <h3>Campionati</h3>${tbl(leagues)}<h3>Coppe</h3>${tbl(cups)}
+    <h3>Fonti attive</h3><div class="card"><table><tr><th>fonte</th><th>competizioni</th></tr>${Object.entries(C.sources).map(([n, v]) => `<tr><td>${esc(n)}</td><td>${esc(v.map(x => ({PL:"Premier League",PD:"LaLiga",SA:"Serie A",BL1:"Bundesliga",FL1:"Ligue 1",DED:"Eredivisie",PPL:"Primeira Liga",ELC:"Championship",CL:"Champions League",WC:"Mondiali",EC:"Europei"})[x] || x).join(", "))}</td></tr>`).join("")}</table>
+    ${C.inactive && C.inactive.length ? `<p class="small">Approvate ma spente: ${esc(C.inactive.join(", "))}.</p>` : ""}</div>`;
 })();
 
 // ---------------- Ricalibrazione (motore + AI)
