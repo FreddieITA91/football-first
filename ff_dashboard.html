@@ -38,8 +38,11 @@ main{padding:16px 0 60px}section{display:none}section.on{display:block}
  .mrow>summary{grid-template-columns:40px minmax(0,1fr) 86px;grid-template-areas:"t tm ic" "c pk pr" "c oc oc";row-gap:2px;padding:8px 10px}
  .mrow .t{grid-area:t}.mrow .tm{grid-area:tm}.mrow .ic{grid-area:ic;justify-self:end}.mrow .cp{grid-area:c}.mrow .pk{grid-area:pk}.mrow .pr{grid-area:pr}.mrow .oc{grid-area:oc}.mrow .more{display:none}}
 .gbar{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin:4px 0 2px;position:relative}
+.gbar div[data-sep]{margin-left:6px}.gbar.teams2 .mk{top:-7px}
+.quota{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);cursor:help}
+.quota i{display:inline-block;width:22px;height:22px;border-radius:50%;border:1px solid var(--line)}
 .gbar div{height:30px;border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;line-height:1.1;color:var(--ink)}
-.gbar div b{font-size:12px}.gbar div.hl{background:var(--ok)!important;color:#fff}.gbar .mk{position:absolute;top:-7px;width:0;height:0;border:6px solid transparent;border-top-color:var(--ink);transform:translateX(-6px)}
+.gbar div b{font-size:12px}.gbar div.hl{box-shadow:inset 0 0 0 2px var(--ok);font-weight:700}.gbar .mk{position:absolute;top:-7px;width:0;height:0;border:6px solid transparent;border-top-color:var(--ink);transform:translateX(-6px)}
 .gcap{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--mute);margin-top:8px}
 details.match>summary{list-style:none;cursor:pointer;color:inherit;font-size:inherit;margin-top:0}details.match>summary::-webkit-details-marker{display:none}
 details.match .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:4px 0}
@@ -75,7 +78,7 @@ select,input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-ra
 </head>
 <body>
 <header><div class="wrap">
-  <div class="top"><h1>⚽ FootballFirst</h1><span class="upd" id="upd"></span></div>
+  <div class="top"><h1>⚽ FootballFirst</h1><span class="upd" id="upd"></span><span class="quota" id="quota" hidden></span></div>
   <nav id="nav">
     <button data-s="calendario" class="on">Calendario</button>
     <button data-s="confronto">Esito vs pronostico</button>
@@ -162,25 +165,42 @@ function matchIcons(r) {
   ].map(([on, i, t]) => on ? `<span title="${t}">${i}</span>` : "<span></span>").join("");
 }
 
-// Expected goals as a 0..6+ scale; the pick's range stands out when the engine is decided on goals.
+// Expected goals: the match total on a 0..6+ scale, then both clubs face to face (home 0..k
+// from the left, away k..0 to the right). Shade = the engine's probability; the arrow marks the
+// expected value; the pick's range stands out when the engine is decided on a goals market.
+function poisson(lam, top) {
+  const p = []; let f = Math.exp(-lam), acc = 0;
+  for (let n = 0; n < top; n++) { p.push(f); acc += f; f *= lam / (n + 1); }
+  p.push(Math.max(0, 1 - acc));
+  return p;
+}
+function pickRange(r, subject) {
+  const key = r.pick_key || "", who = (key.match(/^(home|away)_/) || [])[1] || "total";
+  if (who !== subject || !(r.strong || r.pick_p >= .65)) return null;
+  const over = key.match(/(?:^|_)over_(\d+\.5)$/), mg = key.match(/multigol_(\d+)-(\d+)$/), yes = r.pick_side === "yes";
+  if (over) return n => (n > +over[1]) === yes;
+  if (mg) return n => (n >= +mg[1] && n <= +mg[2]) === yes;
+  return null;
+}
 function goalBar(r) {
   if (r.xg_home == null) return "";
-  const key = r.pick_key || "", team = key.match(/^(home|away)_/);
-  const lam = team ? (team[1] === "home" ? r.xg_home : r.xg_away) : r.xg_home + r.xg_away;
-  const p = []; let f = Math.exp(-lam), acc = 0;
-  for (let n = 0; n < 6; n++) { p.push(f); acc += f; f *= lam / (n + 1); }
-  p.push(Math.max(0, 1 - acc));
-  const over = key.match(/(?:^|_)over_(\d+\.5)$/), mg = key.match(/multigol_(\d+)-(\d+)$/);
-  let inRange = null;
-  if (over) inRange = n => (n > +over[1]) === (r.pick_side === "yes");
-  else if (mg) inRange = n => (n >= +mg[1] && n <= +mg[2]) === (r.pick_side === "yes");
-  const decided = inRange && (r.strong || r.pick_p >= .65);
-  const cells = p.map((q, n) => `<div class="${decided && inRange(n) ? "hl" : ""}" style="background:rgba(31,111,235,${(decided ? .06 : .08) + Math.min(.62, q * (decided ? 1 : 1.9))})"><b>${n === 6 ? "6+" : n}</b>${pct(q)}</div>`).join("");
-  const who = team ? `Gol ${team[1] === "home" ? esc(r.home) : esc(r.away)}` : "Gol totali";
-  const mark = `<span class="mk" style="left:${Math.min(6.5, lam + .5) / 7 * 100}%" title="attesi ${num(lam, 1)}"></span>`;
-  return `<div class="gcap"><span>${who} attesi <b>${num(lam, 1)}</b>${team ? "" : ` <span class="small">(${num(r.xg_home, 1)} – ${num(r.xg_away, 1)})</span>`}</span>
-      <span>${decided ? `🟩 ${esc(r.pick)} · ${pct(r.pick_p)}` : "probabilità per numero di gol"}</span></div>
-    <div class="gbar">${mark}${cells}</div>`;
+  const rgb = {total: "31,111,235", home: "47,129,247", away: "209,36,47"};
+  const cell = (n, q, last, side, inR) => `<div class="${inR && inR(n) ? "hl" : ""}" style="background:rgba(${rgb[side]},${.07 + Math.min(.7, q * 1.9)})" title="${n}${last ? "+" : ""} gol: ${pct(q, 1)}"><b>${n}${last ? "+" : ""}</b>${pct(q)}</div>`;
+  const lam = r.xg_home + r.xg_away, tot = poisson(lam, 6), inT = pickRange(r, "total");
+  const totalBar = `<div class="gcap"><span>Gol totali attesi <b>${num(lam, 1)}</b></span><span>${inT ? `🟩 ${esc(r.pick)} · ${pct(r.pick_p)}` : ""}</span></div>
+    <div class="gbar" style="grid-template-columns:repeat(7,1fr)"><span class="mk" style="left:${Math.min(6.5, lam + .5) / 7 * 100}%" title="attesi ${num(lam, 1)}"></span>${tot.map((q, n) => cell(n, q, n === 6, "total", inT)).join("")}</div>`;
+  // Each side shows the counts worth seeing: up to the first n (at least 2) past which less than 7% is left.
+  const span = lamS => { let k = 2; while (k < 5 && 1 - poisson(lamS, k + 1).slice(0, k + 1).reduce((a, b) => a + b, 0) >= .07) k++; return k; };
+  const kH = span(r.xg_home), kA = span(r.xg_away), pH = poisson(r.xg_home, kH), pA = poisson(r.xg_away, kA);
+  const C = kH + kA + 2, inH = pickRange(r, "home"), inA = pickRange(r, "away");
+  const home = pH.map((q, n) => cell(n, q, n === kH, "home", inH)).join("");
+  const away = pA.map((q, n) => cell(n, q, n === kA, "away", inA)).reverse().join("").replace("<div ", '<div data-sep="1" ');
+  const xH = (Math.min(r.xg_home, kH) + .5) / C * 100, xA = (kH + 1 + kA - Math.min(r.xg_away, kA) + .5) / C * 100;
+  const tag = (side, inR) => inR ? ` · 🟩 ${esc(r.pick)} ${pct(r.pick_p)}` : "";
+  const teamBar = `<div class="gcap"><span><span class="dot" style="background:#2f81f7"></span>${esc(r.home)} <b>${num(r.xg_home, 1)}</b>${tag("home", inH)}</span>
+      <span>${tag("away", inA)}<b>${num(r.xg_away, 1)}</b> ${esc(r.away)} <span class="dot" style="background:#d1242f"></span></span></div>
+    <div class="gbar teams2" style="grid-template-columns:repeat(${C},1fr)"><span class="mk" style="left:${xH}%;border-top-color:#2f81f7" title="${esc(r.home)}: attesi ${num(r.xg_home, 1)}"></span><span class="mk" style="left:${xA}%;border-top-color:#d1242f" title="${esc(r.away)}: attesi ${num(r.xg_away, 1)}"></span>${home}${away}</div>`;
+  return totalBar + teamBar;
 }
 
 function matchBody(r) {
@@ -431,7 +451,17 @@ function pickNow(key, side, s, t) {
 }
 (function () {
   const byId = Object.fromEntries(rows.map(r => [r.id, r]));
+  function gauge(Q) {
+    const el = document.getElementById("quota");
+    if (!Q || !Q.limit) return;
+    const used = Q.engine + Q.live, left = Math.max(0, Q.limit - used), f = left / Q.limit;
+    const col = f > .5 ? "var(--ok)" : f > .2 ? "var(--warn)" : "var(--ko)";
+    el.hidden = false;
+    el.title = `Richieste Bzzoiro rimaste oggi: ${left} di ${Q.limit} (motore ${Q.engine}, punteggi live ${Q.live}). Si azzera a mezzanotte UTC (01:00 in Italia).`;
+    el.innerHTML = `<i style="background:conic-gradient(${col} ${f * 360}deg, transparent 0)"></i>${left}/${Q.limit}`;
+  }
   function paint(L) {
+    gauge(L.quota);
     document.querySelectorAll(".live-now[data-live]").forEach(el => {
       const x = (L.matches || {})[el.dataset.live], r = byId[el.dataset.live];
       if (!x || !r) { el.innerHTML = ""; return; }

@@ -209,8 +209,17 @@ def run(state_dir, site_dir, published, now, token, fetch=bsd.get):
     late = unscored(every, matches, now)
     if late and bsd.token_ok(token):
         status += " · " + recover(state_dir, late, every, out, now, token, fetch)
+    out["quota"] = quota(state_dir, out["calls"], now)
     Path(site_dir, "live.json").write_text(json.dumps(out, ensure_ascii=False, sort_keys=True), encoding="utf-8")
     return status
+
+
+def quota(state_dir, calls, now):
+    """The day's Bzzoiro use for the page's gauge: the engine's calls, the live ones, the budget."""
+    state = load(Path(state_dir) / "checkpoint" / bsd.STATE, {})
+    engine = state.get("used", 0) if state.get("day") == now.date().isoformat() else 0
+    budget = ((load(Path(state_dir) / "config" / "autonomous.json", {}).get("bsd")) or {}).get("daily_budget", 400)
+    return {"engine": engine, "live": calls, "limit": budget}
 
 
 def recover(state_dir, late, every, out, now, token, fetch):

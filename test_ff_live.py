@@ -51,6 +51,7 @@ class Live(unittest.TestCase):
         self.assertEqual(out["matches"]["cup"], {"score": [1, 0], "minute": 31, "period": "1st half",
                                                  "at": NOW.isoformat(), "state": "live"})
         self.assertEqual(out["calls"], 1)
+        self.assertEqual(out["quota"], {"engine": 100, "live": 1, "limit": 600})
         pub = self.root / "published.json"
         pub.write_text(json.dumps(out))
         self.fetch = lambda url, token: (self.urls.append(url), b'{"results": []}')[1]
