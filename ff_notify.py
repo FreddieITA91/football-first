@@ -5,6 +5,7 @@ Compares the page that is live with the one about to be published, so it needs n
 its own. Secrets FF_TELEGRAM_TOKEN and FF_TELEGRAM_CHAT (environment footballfirst-shadow);
 without them, or without a previous page, it sends nothing. Never prints message contents.
 """
+import html
 import json
 import os
 import sys
@@ -20,17 +21,81 @@ def pct(p):
     return f"{p * 100:.0f}%" if isinstance(p, (int, float)) else "–"
 
 
+def esc(text):
+    return html.escape(str(text if text is not None else ""), quote=False)
+
+
 def live_rows(data):
     return {r["id"]: r for r in data.get("rows", []) if r.get("origin") == "live"}
 
 
+def day_label(iso):
+    d = date.fromisoformat(iso)
+    return f"{DAYS[d.weekday()]} {d.day:02d}/{d.month:02d}"
+
+
+DAYS = ("lun", "mar", "mer", "gio", "ven", "sab", "dom")
+LINE = "━━━━━━━━━━━━━━"
+
+
+def stake(r):
+    """Price line: the bet at its odds, or the minimum odds that would make it worth playing."""
+    if r.get("verdict") == "play" and r.get("odds"):
+        return f"💶 <b>GIOCATA</b> a {r['odds']:.2f}"
+    if r.get("odds"):
+        return f"💶 Quota {r['odds']:.2f} · sotto la minima {r['min_odds']:.2f}" if r.get("min_odds") else \
+            f"💶 Quota {r['odds']:.2f}"
+    return f"💶 Giocabile da quota <b>{r['min_odds']:.2f}</b>" if r.get("min_odds") else ""
+
+
+def card(r, head=True):
+    """One match as a block of short labelled lines."""
+    lines = [f"🕘 <b>{esc(r['time'])}  {esc(r['home'])} – {esc(r['away'])}</b>"] if head else []
+    star = " ⭐" if r.get("strong") else ""
+    base = f" <i>(base {pct(r['pick_base'])})</i>" if r.get("pick_base") is not None else ""
+    lines.append(f"🎯 <b>{esc(r['pick'])}</b> · {pct(r.get('pick_p'))}{base}{star}")
+    if stake(r):
+        lines.append(stake(r))
+    if all(isinstance(r.get(k), (int, float)) for k in ("p1", "px", "p2")):
+        xg = f" · xG {r['xg_home']:.1f}–{r['xg_away']:.1f}" if isinstance(r.get("xg_home"), (int, float)) \
+            and isinstance(r.get("xg_away"), (int, float)) else ""
+        lines.append(f"📊 1 {pct(r['p1'])} · X {pct(r['px'])} · 2 {pct(r['p2'])}{xg}")
+    if r.get("patterns"):
+        lines.append(f"🧠 {esc(r['patterns'])}")
+    if r.get("alternatives"):
+        lines.append(f"↪️ <i>{esc(r['alternatives'])}</i>")
+    a = r.get("analysis") or {}
+    absent = [str(n).split(":")[0] for n in a.get("news") or [] if not str(n).startswith("Modulo ")]
+    if absent:
+        names = absent[:4]
+        more = f" +{len(absent) - 4}" if len(absent) > 4 else ""
+        lines.append(f"🩹 Assenti: {esc(', '.join(names))}{more}")
+    if a.get("lineups") == 2:
+        lines.append("📋 Formazioni ufficiali considerate")
+    if r.get("market_disagree"):
+        lines.append(f"⚠️ Il mercato non è d'accordo (mercato {pct(r.get('market_p'))})")
+    return "\n".join(lines)
+
+
+def grouped(rows, render, gap="\n\n"):
+    """Rows by competition, each competition under its own heading; blocks split by blank lines."""
+    blocks, last = [], object()
+    for r in rows:
+        if r.get("competition") != last:
+            last = r.get("competition")
+            blocks.append([f"🏆 <b>{esc(last).upper()}</b>"])
+        blocks[-1].append(render(r))
+    return "\n\n".join(b[0] + "\n" + gap.join(b[1:]) for b in blocks)
+
+
 def messages(old, new, today=None):
-    """Texts to send: at most one per kind, oldest information first."""
+    """Texts to send (Telegram HTML): at most one per kind, oldest information first."""
     today = today or date.fromisoformat(new.get("today") or date.today().isoformat())
     since = (today - timedelta(days=1)).isoformat()
     before, after = live_rows(old), live_rows(new)
     fresh, changed, settled = [], [], []
-    for rid, r in sorted(after.items(), key=lambda kv: (kv[1]["date"], kv[1]["time"], kv[1]["home"])):
+    order = lambda kv: (kv[1]["date"], kv[1].get("competition") or "", kv[1]["time"], kv[1]["home"])
+    for rid, r in sorted(after.items(), key=order):
         if r["date"] < since:
             continue
         o = before.get(rid)
@@ -41,31 +106,42 @@ def messages(old, new, today=None):
         if r.get("hit") is not None and (o is None or o.get("hit") is None):
             settled.append(r)
     out = []
-    match = lambda r: f"{r['time']} {r['home']} – {r['away']}"
     if fresh:
-        lines = [f"⚽ Nuovi pronostici ({len(fresh)})"]
-        for r in fresh:
-            play = f" · GIOCATA a {r['odds']:.2f}" if r.get("verdict") == "play" and r.get("odds") else ""
-            mind = f" · quota min. {r['min_odds']:.2f}" if r.get("min_odds") and not play else ""
-            lines.append(f"{match(r)} ({r['competition']}): {r['pick']} {pct(r.get('pick_p'))}{play}{mind}")
-        out.append("\n".join(lines))
+        strong = sum(1 for r in fresh if r.get("strong"))
+        days = sorted({r["date"] for r in fresh})
+        lines = [f"⚽ <b>NUOVI PRONOSTICI</b> · {', '.join(day_label(d) for d in days)}",
+                 f"{len(fresh)} partite · ⭐ {strong} forti", LINE]
+        out.append("\n".join(lines) + "\n\n" + grouped(fresh, card) +
+                   "\n\n<i>⭐ segnale forte · base = frequenza storica dell'esito</i>")
     if changed:
-        lines = [f"🔄 Giocate cambiate alla revisione ({len(changed)})"]
-        for o, r in changed:
-            lines.append(f"{match(r)}: {o['pick']} {pct(o.get('pick_p'))} → {r['pick']} {pct(r.get('pick_p'))}")
-        out.append("\n".join(lines))
+        lines = [f"🔄 <b>REVISIONE PRE-PARTITA</b> · {len(changed)} giocate cambiate", LINE]
+        def moved(pair):
+            o, r = pair
+            return (f"🕘 <b>{esc(r['time'])}  {esc(r['home'])} – {esc(r['away'])}</b>\n"
+                    f"❌ <s>{esc(o['pick'])} {pct(o.get('pick_p'))}</s>\n" + card(r, head=False))
+        before_pick = {id(r): o for o, r in changed}
+        out.append("\n".join(lines) + "\n\n" +
+                   grouped([r for _, r in changed], lambda r: moved((before_pick[id(r)], r))))
     if settled:
         hits = sum(r["hit"] for r in settled)
-        lines = [f"📋 Esiti ({hits}/{len(settled)} presi)"]
-        for r in settled:
-            lines.append(f"{'✅' if r['hit'] else '❌'} {r['home']} {r.get('score_ft') or ''} {r['away']}: {r['pick']}")
-        out.append("\n".join(lines))
+        strong = [r for r in settled if r.get("strong")]
+        lines = [f"📋 <b>ESITI</b> · {hits}/{len(settled)} presi ({pct(hits / len(settled))})"]
+        if strong:
+            lines.append(f"⭐ forti: {sum(r['hit'] for r in strong)}/{len(strong)}")
+        played = [r for r in settled if r.get("play_return") is not None]
+        if played:
+            lines.append(f"💶 giocate: {sum(r['play_return'] for r in played):+.2f} u su {len(played)}")
+        lines.append(LINE)
+        out.append("\n".join(lines) + "\n\n" + grouped(settled, lambda r: (
+            f"{'✅' if r['hit'] else '❌'} {esc(r['home'])} <b>{esc(r.get('score_ft') or '–')}</b> {esc(r['away'])}"
+            f"\n      ↳ {esc(r['pick'])} {pct(r.get('pick_p'))}{' ⭐' if r.get('strong') else ''}"), gap="\n"))
     return out
 
 
 def chunks(text):
     while len(text) > LIMIT:
-        cut = text.rfind("\n", 0, LIMIT)
+        cut = text.rfind("\n\n", 0, LIMIT)  # Whole match blocks: no tag is cut in two.
+        cut = cut if cut > LIMIT // 2 else text.rfind("\n", 0, LIMIT)
         cut = cut if cut > 0 else LIMIT
         yield text[:cut]
         text = text[cut:].lstrip("\n")
@@ -75,7 +151,8 @@ def chunks(text):
 
 def send(token, chat, text, post=None):
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    body = urllib.parse.urlencode({"chat_id": chat, "text": text, "disable_web_page_preview": "true"}).encode()
+    body = urllib.parse.urlencode({"chat_id": chat, "text": text, "parse_mode": "HTML",
+                                   "disable_web_page_preview": "true"}).encode()
     if post is not None:
         return post(url, body)
     with urllib.request.urlopen(urllib.request.Request(url, data=body), timeout=20) as r:

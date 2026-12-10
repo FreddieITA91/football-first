@@ -28,10 +28,16 @@ class Notify(unittest.TestCase):
                         row("rep", origin="replay", pick="1", pick_p=.6)]}  # Not live: ignored.
         texts = notify.messages(old, new, self.TODAY)
         self.assertEqual(len(texts), 3)
-        self.assertIn("Casa over 1.5 gol 57%", texts[0])
-        self.assertIn("quota min. 1.85", texts[0])
-        self.assertIn("1X 54% → X2 71%", texts[1])
-        self.assertIn("✅ Milan 2-0 Sunderland: 1", texts[2])
+        self.assertIn("🎯 <b>Casa over 1.5 gol</b> · 57%", texts[0])
+        self.assertIn("Giocabile da quota <b>1.85</b>", texts[0])
+        self.assertIn("🏆 <b>EUROPA LEAGUE</b>", texts[0])
+        self.assertIn("<s>1X 54%</s>\n🎯 <b>X2</b> · 71%", texts[1])
+        self.assertIn("✅ Milan <b>2-0</b> Sunderland\n      ↳ 1 60%", texts[2])
+        self.assertIn("1/1 presi", texts[2])
+        lineup = row("x", pick="1", pick_p=.6, home="A&B", analysis={"news": ["Rossi: knee", "Modulo 4-3-3. Titolari: …"]})
+        text = notify.messages({"rows": []}, {"rows": [lineup]}, self.TODAY)[0]
+        self.assertIn("A&amp;B", text)  # Names are escaped for Telegram HTML.
+        self.assertIn("🩹 Assenti: Rossi\n", text + "\n")
         self.assertEqual(notify.messages(new, new, self.TODAY), [])
 
     def test_long_messages_are_split_on_lines(self):
