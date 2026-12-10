@@ -850,3 +850,16 @@ football-data.co.uk (11 leagues) and openfootball (CL/EL 2017-26) did worse than
 cup profile on 1,812 cup matches (Brier 1X2 0.631 against 0.571 on 2024-26), because clubs of
 leagues outside those files get a rating only from their few cup matches. That test says
 nothing about Bzzoiro's rating, which covers those leagues; the live scores will.
+
+## Absence index and challenger (from 2026-12-10)
+
+When Bzzoiro lists unavailable players for a match, the adapter reads each club's season player
+totals (`/teams/{id}/player-stats/?season_id=`, kept three days, at most 40 reads a run and never
+the last 100 calls of the day) and stores per side: players absent, how many have season stats,
+the missing share of minutes (each player's minutes over the club's most-used player's) and of
+goal contributions (goals + assists over the club's goals); a doubtful player counts half.
+Every forecast keeps it as `diagnostics.absences` and adds the challenger profile `absences`:
+the applied forecast's goal rates times exp(-0.3 x missing goal share) per side. 0.3 is a prior,
+not a fit: there is no absence history to learn from. The profile is scored like the others,
+never applied and not promotable; once a few hundred matches carry the index, the effect will
+be fitted on them.

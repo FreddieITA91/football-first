@@ -655,6 +655,8 @@ def run(folder, now=None, *, competitions=COMPETITIONS, verified_private_hosted=
             db.execute("BEGIN IMMEDIATE")
             import ff_daily_cup
             ff_daily_cup.RATINGS = ff_daily_cup.load_ratings(folder)  # Elo challenger of cup matches.
+            import ff_daily_model
+            ff_daily_model.ABSENCES = ff_daily_cup.load_absences(folder)  # Absence index challenger.
             report = cycle(db,rows,rejected,sources,now,competitions,origins,plan)
             if phase:
                 report["phase"] = phase

@@ -47,7 +47,9 @@ LEAGUES = {"PL": 1, "PPL": 2, "PD": 3, "SA": 4, "BL1": 5, "FL1": 6, "CL": 7, "DE
 CUP_LEAGUES = {"EL": 8, "ECL": 83}
 ESTIMATED_DURATION = timedelta(minutes=115)  # As Football-Data.org: BSD lists no final whistle.
 RESULT_DAYS = 3
-RATING_PAGES = 6  # Global ratings, best first, 500 a page: the cups' clubs are in the top 3,000.
+RATING_PAGES = 6
+SQUAD_REFRESH = timedelta(days=3)  # Season player totals of a club with absent players.
+SQUAD_CALLS = 40  # At most this many squad reads a run, and never the last 100 calls of the day.  # Global ratings, best first, 500 a page: the cups' clubs are in the top 3,000.
 TEAM_REFRESH = timedelta(days=7)
 MAPPING_DAYS = 60
 PAGE = 200
@@ -152,6 +154,8 @@ def bsd_event(item):
         raise ValueError("Invalid BSD event")
     out = {"id": item["id"], "league": item["league_id"], "kickoff": stamp(item["event_date"]),
            "home": str(values[2]), "away": str(values[3]), "status": str(item.get("status", "")).lower()}
+    if type(item.get("season_id")) is int and item["season_id"] > 0:
+        out["season_id"] = item["season_id"]
     score = (item.get("home_score"), item.get("away_score"))  # Regulation time only (BSD docs).
     if all(type(v) is int and 0 <= v <= 40 for v in score):
         out["score"] = list(score)
@@ -253,6 +257,52 @@ def absence_rows(payload, digest, fixture, api, observed, seen):
     return rows
 
 
+def squad_totals(payload):
+    """{player id: (minutes, goals + assists)} and the club's top minutes and goals, from season totals."""
+    players, goals, top = {}, 0, 0
+    for r in payload.get("results") or []:
+        if not isinstance(r, dict):
+            continue
+        pid = r.get("player_id")
+        if pid is None and isinstance(r.get("player"), dict):
+            pid = r["player"].get("id")
+        minutes = r.get("minutes")
+        if type(pid) is not int or not isinstance(minutes, (int, float)) or minutes < 0:
+            continue
+        g, a = r.get("goals") or 0, r.get("assists") or 0
+        g, a = (g if isinstance(g, (int, float)) else 0), (a if isinstance(a, (int, float)) else 0)
+        players[str(pid)] = [float(minutes), float(g + a)]
+        goals += g
+        top = max(top, minutes)
+    return {"players": players, "goals": float(goals), "top_minutes": float(top)}
+
+
+def absence_index(payload, squads, team_ids):
+    """Share of each side's minutes and goal contributions missing (doubtful counts half)."""
+    block = payload.get("unavailable_players")
+    if not isinstance(block, dict):
+        return None
+    out = {}
+    for side in ("home", "away"):
+        squad = squads.get(str(team_ids.get(side)))
+        listed = [p for p in block.get(side) or [] if isinstance(p, dict)]
+        minutes = attack = 0.0
+        known = 0
+        for p in listed:
+            stats = (squad or {}).get("players", {}).get(str(p.get("id")))
+            if not stats:
+                continue
+            w = 0.5 if str(p.get("status") or "").lower() == "doubtful" else 1.0
+            known += 1
+            if squad["top_minutes"] > 0:
+                minutes += w * stats[0] / squad["top_minutes"]
+            if squad["goals"] > 0:
+                attack += w * stats[1] / squad["goals"]
+        out[side] = {"absent": len(listed), "with_stats": known, "squad": squad is not None,
+                     "minutes": round(minutes, 3), "attack": round(min(attack, 1.0), 3)}
+    return out
+
+
 def odds_rows(payload, digest, fixture, api, observed):
     odds = payload.get("odds")
     if not isinstance(odds, dict) or not observed < stamp(fixture["kickoff"]):
@@ -349,6 +399,8 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
                                             "date_to": day.isoformat()})
             rejected += bad
             counts["rejected_fixtures"] += rejected
+            state.setdefault("event_season", {}).update(
+                {str(e["id"]): e["season_id"] for e in listed if e.get("season_id")})
             for e in listed + past:
                 for side in ("home", "away"):
                     ids.setdefault(e[side], mapped.get(e[side]) or f"bsd-{e[side]}")
@@ -398,6 +450,35 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
                   "errors": sorted(errors), "archive_sha256": digest, **counts}
 
 
+def weigh_absences(client, state, payload, mid, api, observed, counts):
+    """Absence index of one match from its unavailable list and the clubs' season player totals."""
+    block = payload.get("unavailable_players")
+    lineups = payload.get("lineups") if isinstance(payload.get("lineups"), dict) else {}
+    if not isinstance(block, dict) or not any(block.get(s) for s in ("home", "away")):
+        return
+    team_ids = {s: (lineups.get(s) or {}).get("team_id") for s in ("home", "away")}
+    season = state.get("event_season", {}).get(str(api))
+    squads = state.setdefault("squads", {})
+    for side, team in team_ids.items():
+        if type(team) is not int or not block.get(side) or not season:
+            continue
+        old = squads.get(str(team))
+        if old and observed - stamp(old["at"]) <= SQUAD_REFRESH:
+            continue
+        if counts["squad_reads"] >= SQUAD_CALLS or state.get("used", 0) >= client.budget - 100:
+            counts["squad_skipped"] += 1
+            continue
+        counts["squad_reads"] += 1
+        body, _, seen_at = client.call(f"/teams/{team}/player-stats/", {"season_id": season})
+        squads[str(team)] = {**squad_totals(body), "at": seen_at.isoformat()}
+    index = absence_index(payload, squads, team_ids)
+    if index:
+        state.setdefault("absence_index", {})[mid] = {**index, "at": observed.isoformat()}
+    for key, limit in (("absence_index", 400), ("squads", 600), ("event_season", 3000)):
+        if len(state.get(key, {})) > limit:  # Bounded state file.
+            state[key] = dict(list(state[key].items())[-limit:])
+
+
 def collect(folder, config, calendar, plan, clock, token, fetch=None, sleep=time.sleep):
     """Return ({"news": [...], "market": [...]}, status). Never raises for provider trouble."""
     comps, budget, with_odds = validate(config)
@@ -439,6 +520,8 @@ def collect(folder, config, calendar, plan, clock, token, fetch=None, sleep=time
                                                "date_from": (day - timedelta(days=1)).isoformat(),
                                                "date_to": day.isoformat()})
             counts["rejected_fixtures"] += rejected
+            seasons = state.setdefault("event_season", {})
+            seasons.update({str(e["id"]): e["season_id"] for e in listed if e.get("season_id")})
             mapping = teams.get(code, {}).get("map", {})
             fresh = teams.get(code, {}).get("at")
             unmapped = any(f["home"] not in mapping or f["away"] not in mapping for f in listed)
@@ -474,6 +557,7 @@ def collect(folder, config, calendar, plan, clock, token, fetch=None, sleep=time
                 absent = absence_rows(payload, digest, fixture, api, observed, seen)
                 rows["news"].extend(absent)
                 counts["absences"] += len(absent)
+                weigh_absences(client, state, payload, mid, api, observed, counts)
             late = stamp(fixture["kickoff"]) - clock() <= LINEUP_FALLBACK
             ready = step == "morning" or have or late or tries + 1 >= LINEUP_TRIES
             if with_odds and ready and (step == "morning" or mid not in state["odds_done"]):
