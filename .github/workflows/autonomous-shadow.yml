@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Synthetic validation, source access check, private configuration check, or live shadow cycle
+        description: Synthetic validation, source access check, private configuration check, live shadow cycle, or dashboard rebuild only
         type: choice
         options:
           - synthetic
@@ -17,6 +17,7 @@ on:
           - preflight
           - cycle
           - timetable
+          - dashboard
         default: synthetic
 permissions:
   contents: read
@@ -86,3 +87,68 @@ jobs:
           else
             python3 -m ff_github_shadow
           fi
+
+  # Public dashboard (GitHub Pages): rebuilt from the private checkpoint after every cycle,
+  # deployed only when its content changed. It shows forecasts and settled outcomes, never
+  # raw provider payloads, tokens or repository identifiers.
+  dashboard-build:
+    needs: private-cycle
+    if: >-
+      always() && github.repository == 'FreddieITA91/football-first' && github.ref == 'refs/heads/main' &&
+      (needs.private-cycle.result == 'success' && !(github.event_name == 'workflow_dispatch' && inputs.mode == 'preflight') ||
+       github.event_name == 'workflow_dispatch' && inputs.mode == 'dashboard')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: footballfirst-shadow
+    outputs:
+      changed: ${{ steps.build.outputs.changed }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: ${{ secrets.FF_STATE_REPOSITORY }}
+          token: ${{ secrets.FF_STATE_TOKEN }}
+          path: .ff-state
+          persist-credentials: false
+      - name: Build dashboard
+        id: build
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if ! python3 ff_dashboard.py .ff-state _site > /dev/null 2>&1; then
+            rm -rf .ff-state _site
+            echo "Dashboard build failed."
+            exit 1
+          fi
+          rm -rf .ff-state
+          live=$(curl -fsS --max-time 10 https://freddieita91.github.io/football-first/version.txt 2>/dev/null || true)
+          if [ "$EVENT" != workflow_dispatch ] && [ "$live" = "$(cat _site/version.txt)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Dashboard unchanged."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.build.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: _site
+
+  dashboard-deploy:
+    needs: dashboard-build
+    if: always() && needs.dashboard-build.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: footballfirst-pages
+      cancel-in-progress: false
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

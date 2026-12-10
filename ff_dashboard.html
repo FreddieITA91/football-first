@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>FootballFirst – cruscotto pronostici</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16202c;--mute:#5d6b7a;--line:#e3e7ec;--acc:#1f6feb;--ok:#1a7f37;--ko:#cf222e;--warn:#9a6700;--chip:#eef2f7}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1419;--card:#171d24;--ink:#e6edf3;--mute:#8b98a5;--line:#2a333d;--acc:#58a6ff;--ok:#3fb950;--ko:#f85149;--warn:#d29922;--chip:#222b35}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 16px}
+.top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 0 0}
+h1{font-size:18px;margin:0}h2{font-size:17px;margin:22px 0 10px}h3{font-size:15px;margin:16px 0 8px}
+.upd{color:var(--mute);font-size:13px;margin-left:auto}
+nav{display:flex;gap:4px;overflow-x:auto}nav button{border:0;background:none;color:var(--mute);padding:10px 14px;font:inherit;font-weight:600;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+nav button.on{color:var(--acc);border-bottom-color:var(--acc)}
+main{padding:16px 0 60px}section{display:none}section.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}.kpi b{display:block;font-size:22px}.kpi span{color:var(--mute);font-size:12px}
+.chip{display:inline-block;background:var(--chip);border-radius:999px;padding:1px 8px;font-size:12px;color:var(--mute);margin:0 4px 4px 0}
+.chip.live{color:var(--acc)}.chip.play{color:var(--ok);font-weight:600}
+.m-h{display:flex;justify-content:space-between;gap:8px;color:var(--mute);font-size:12px}
+.teams{font-weight:700;font-size:16px;margin:4px 0}
+.bar{display:flex;height:22px;border-radius:6px;overflow:hidden;font-size:11px;font-weight:600;margin:6px 0}
+.bar div{display:flex;align-items:center;justify-content:center;color:#fff;min-width:24px}
+.b1{background:#2f81f7}.bx{background:#8b949e}.b2{background:#d1242f}
+.pick{border-left:3px solid var(--acc);padding:6px 10px;margin:8px 0;background:var(--chip);border-radius:0 6px 6px 0}
+.pick b{font-size:15px}.res{font-weight:700}.ok{color:var(--ok)}.ko{color:var(--ko)}.wt{color:var(--warn)}
+.small{font-size:13px;color:var(--mute)}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:12px;margin-top:6px}
+.stats div{background:var(--chip);border-radius:6px;padding:4px 6px;text-align:center}.stats b{display:block;font-size:14px}
+details summary{cursor:pointer;color:var(--acc);font-size:13px;margin-top:6px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mute);font-weight:600;position:sticky;top:0;background:var(--card)}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.tbl{max-height:560px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.cal-h{display:flex;align-items:center;gap:10px;margin-bottom:10px}.cal-h button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}.dow{font-size:12px;color:var(--mute);text-align:center}
+.day{min-height:74px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px;cursor:pointer;font-size:12px}
+.day.empty{background:transparent;border-color:transparent;cursor:default}.day.none{opacity:.45;cursor:default}
+.day.sel{outline:2px solid var(--acc)}.day .d{font-weight:700;font-size:13px}.day .t{color:var(--mute)}.day.today .d{color:var(--acc)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+select,input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+.note{font-size:13px;color:var(--mute);border-left:3px solid var(--line);padding-left:10px}
+.ai{white-space:pre-wrap}svg text{fill:var(--mute);font-size:11px}
+.empty-state{padding:22px;text-align:center;color:var(--mute)}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="top"><h1>⚽ FootballFirst</h1><span class="upd" id="upd"></span></div>
+  <nav id="nav">
+    <button data-s="oggi" class="on">Oggi</button>
+    <button data-s="calendario">Calendario</button>
+    <button data-s="confronto">Esito vs pronostico</button>
+    <button data-s="ricalibrazione">Ricalibrazione</button>
+  </nav>
+</div></header>
+<main class="wrap">
+  <section id="oggi" class="on"></section>
+  <section id="calendario"></section>
+  <section id="confronto"></section>
+  <section id="ricalibrazione"></section>
+  <p class="note">Registro di ricerca in modalità ombra: probabilità del modello, non consigli di gioco. La pagina si rigenera a ogni ciclo del motore su GitHub Actions.</p>
+</main>
+<script id="ffdata" type="application/json">/*__DATA__*/null</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("ffdata").textContent || "null");
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct = (x, d = 0) => x == null ? "–" : (x * 100).toFixed(d) + "%";
+const num = (x, d = 2) => x == null ? "–" : Number(x).toFixed(d);
+const MESI = ["gennaio","febbraio","marzo","aprile","maggio","giugno","luglio","agosto","settembre","ottobre","novembre","dicembre"];
+const fmtDate = s => { const [y,m,d] = s.split("-").map(Number); return `${d} ${MESI[m-1]} ${y}`; };
+const ORIGIN = {replay:"ricostruzione", live:"motore live", manual:"quote a mano", none:"senza pronostico"};
+const VERD = {play:"giocata", no_value:"senza valore", no_price:"senza quota"};
+
+if (!D) { document.querySelector("main").innerHTML = '<div class="empty-state">Dati non disponibili.</div>'; throw 0; }
+const rows = D.rows;
+const settled = rows.filter(r => r.hit != null && r.pick_p != null);
+$("#upd").textContent = "Aggiornato " + new Date(D.generated_at).toLocaleString("it-IT", {dateStyle:"short", timeStyle:"short"}) +
+  (D.engine_generated_at ? " · ultimo giro motore " + new Date(D.engine_generated_at).toLocaleString("it-IT", {dateStyle:"short", timeStyle:"short"}) : "");
+
+document.getElementById("nav").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === b.dataset.s));
+  location.hash = b.dataset.s;
+});
+const fromHash = () => { const b = document.querySelector(`nav button[data-s="${location.hash.slice(1)}"]`); if (b && !b.classList.contains("on")) b.click(); };
+window.addEventListener("hashchange", fromHash); fromHash();
+
+function outcome(r) {
+  if (!r.pick && !r.score_ft) return r.date < D.today ? '<span class="small">nessun pronostico</span>' : '<span class="small">da giocare · nessun pronostico</span>';
+  if (r.hit == null) return r.score_ft ? `<span class="res">${esc(r.score_ft)}</span> <span class="wt">· in attesa statistiche</span>` : '<span class="small">da giocare</span>';
+  return `<span class="res">${esc(r.score_ft)}</span> <span class="${r.hit ? "ok" : "ko"}">${r.hit ? "✓ preso" : "✗ mancato"}</span>` +
+    (r.pick_return != null ? ` <span class="small">(${r.pick_return >= 0 ? "+" : ""}${num(r.pick_return)} u)</span>` : "");
+}
+
+function analysis(r) {
+  if (r.p1 == null) return "";
+  const fav = [["1 (casa)", r.p1], ["X", r.px], ["2 (trasferta)", r.p2]].sort((a, b) => b[1] - a[1])[0];
+  const out = [];
+  out.push(`Esito più probabile ${fav[0]} al ${pct(fav[1])}` + (fav[1] < .45 ? ", partita aperta." : "."));
+  if (r.xg_home != null) out.push(`Gol attesi ${num(r.xg_home, 1)} – ${num(r.xg_away, 1)} (totale ${num(r.xg_home + r.xg_away, 1)}).`);
+  if (r.patterns) out.push(`Tipo di partita: ${r.patterns}.`);
+  if (r.pick_p != null && r.pick_base != null) {
+    const edge = r.pick_p - r.pick_base;
+    out.push(`Il pick «${r.pick}» è stimato al ${pct(r.pick_p)} contro una frequenza storica del ${pct(r.pick_base)} (${edge >= 0 ? "+" : ""}${(edge * 100).toFixed(0)} punti)` + (r.strong ? ", segnale forte." : "."));
+  }
+  if (r.market_p != null) out.push(`Il mercato (senza margine) lo vede al ${pct(r.market_p)}` + (r.market_disagree ? ": disaccordo col modello." : ", in linea col modello."));
+  if (r.min_odds) out.push(`Quota minima per avere valore: ${num(r.min_odds)}` + (r.odds ? `; quota vista dal motore ${num(r.odds)} → ${VERD[r.verdict] || r.verdict}.` : "."));
+  const a = r.analysis;
+  if (a) {
+    if (a.agreement) out.push(`Accordo tra i modelli: ${pct(a.agreement)}.`);
+    if (a.lineups) out.push(`Formazioni ufficiali considerate (${a.lineups}).`);
+    if (a.news_changes) out.push("Notizie/assenze hanno modificato la probabilità.");
+  }
+  return out.join(" ");
+}
+
+function matchCard(r) {
+  const bar = r.p1 == null ? "" : `<div class="bar"><div class="b1" style="flex:${r.p1}">1 ${pct(r.p1)}</div><div class="bx" style="flex:${r.px}">X ${pct(r.px)}</div><div class="b2" style="flex:${r.p2}">2 ${pct(r.p2)}</div></div>`;
+  const st = r.p1 == null ? "" : `<div class="stats"><div><b>${num(r.exp_corners, 1)}</b>angoli</div><div><b>${num(r.exp_cards, 1)}</b>cartellini</div><div><b>${num(r.exp_shots, 1)}</b>tiri</div><div><b>${num(r.exp_sot, 1)}</b>in porta</div></div>`;
+  const pick = r.pick ? `<div class="pick"><b>${esc(r.pick)}</b> · ${pct(r.pick_p)} <span class="small">${esc(r.pick_family || "")}</span>
+      ${r.verdict === "play" ? '<span class="chip play">giocata</span>' : ""}${r.first_pick ? `<div class="small">prima stima: ${esc(r.first_pick)}</div>` : ""}</div>` : "";
+  let prof = "";
+  if (r.analysis && r.analysis.profiles) {
+    prof = `<table><tr><th>profilo</th><th class="n">1</th><th class="n">X</th><th class="n">2</th><th class="n">Over 2.5</th><th class="n">Gol/Gol</th></tr>` +
+      Object.entries(r.analysis.profiles).map(([n, p]) => `<tr><td>${esc(n)}${n === r.applied ? " ★" : ""}</td><td class="n">${pct(p.home)}</td><td class="n">${pct(p.draw)}</td><td class="n">${pct(p.away)}</td><td class="n">${pct(p.total_ge_3)}</td><td class="n">${pct(p.both_score)}</td></tr>`).join("") + "</table>";
+  }
+  const txt = analysis(r);
+  return `<div class="card">
+    <div class="m-h"><span>${esc(r.competition)} · ${esc(r.time)}</span><span class="chip ${r.origin === "live" ? "live" : ""}">${ORIGIN[r.origin] || r.origin}</span></div>
+    <div class="teams">${esc(r.home)} – ${esc(r.away)}</div>${bar}${pick}
+    <div>${outcome(r)}</div>${st}
+    ${txt || r.source ? `<details${r.origin === "live" ? " open" : ""}><summary>Analisi</summary><p class="small">${esc(txt)}</p>
+      ${r.alternatives ? `<p class="small">Alternative: ${esc(r.alternatives)}</p>` : ""}${prof}<p class="small">${esc(r.source)}</p></details>` : ""}
+  </div>`;
+}
+
+// ---------------- Oggi
+(function () {
+  const el = $("#oggi");
+  const today = rows.filter(r => r.date === D.today);
+  const next = rows.filter(r => r.date > D.today).slice(0, 12);
+  const withPick = today.filter(r => r.pick);
+  let h = `<h2>Partite di oggi · ${fmtDate(D.today)}</h2>
+    <div class="kpis"><div class="kpi"><b>${today.length}</b><span>partite scaricate</span></div>
+    <div class="kpi"><b>${withPick.length}</b><span>con pronostico</span></div>
+    <div class="kpi"><b>${today.filter(r => r.hit != null).length}</b><span>già verificate</span></div>
+    <div class="kpi"><b>${today.filter(r => r.verdict === "play").length}</b><span>giocate (valore)</span></div></div>`;
+  if (!today.length) h += `<div class="card empty-state">Nessuna partita oggi nelle competizioni coperte dal motore (${esc((D.scanned || []).join(", ")) || "–"}).<br>Il giro delle 8:00 emette i pronostici, il controllo ~40 minuti prima rivede le formazioni.</div>`;
+  else h += `<div class="grid">${today.map(matchCard).join("")}</div>`;
+  if (next.length) h += `<h2>Prossime partite</h2><div class="grid">${next.map(matchCard).join("")}</div>`;
+  const yday = rows.filter(r => r.date < D.today && r.date >= LIVE_FROM() && r.origin !== "replay" && r.pick);
+  if (yday.length) h += `<h2>Log live dei giorni scorsi</h2><div class="grid">${yday.slice(-12).reverse().map(matchCard).join("")}</div>`;
+  el.innerHTML = h;
+  function LIVE_FROM() { return "2026-12-09"; }
+})();
+
+// ---------------- Calendario
+(function () {
+  const el = $("#calendario");
+  const byDay = {};
+  rows.forEach(r => (byDay[r.date] = byDay[r.date] || []).push(r));
+  const comps = [...new Set(rows.map(r => r.competition))].sort();
+  const days = Object.keys(byDay).sort();
+  let cur = D.today.slice(0, 7), sel = byDay[D.today] ? D.today : days.filter(d => d <= D.today).pop(), comp = "";
+  if (!byDay[D.today] && sel) cur = sel.slice(0, 7);
+  el.innerHTML = `<h2>Calendario dei pronostici</h2>
+    <div class="filters"><label>Competizione <select id="calComp"><option value="">tutte</option>${comps.map(c => `<option>${esc(c)}</option>`).join("")}</select></label>
+    <span class="small"><span class="dot" style="background:var(--ok)"></span>≥ 70% presi <span class="dot" style="background:var(--warn)"></span>50–70% <span class="dot" style="background:var(--ko)"></span>&lt; 50%</span></div>
+    <div class="card"><div class="cal-h"><button id="prev">‹</button><b id="mon"></b><button id="nextm">›</button></div><div class="cal" id="cal"></div></div>
+    <div id="dayList"></div>`;
+  const f = r => !comp || r.competition === comp;
+  function draw() {
+    const [y, m] = cur.split("-").map(Number);
+    $("#mon", el).textContent = MESI[m - 1] + " " + y;
+    const first = new Date(Date.UTC(y, m - 1, 1)), n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const off = (first.getUTCDay() + 6) % 7;
+    let h = ["lun","mar","mer","gio","ven","sab","dom"].map(d => `<div class="dow">${d}</div>`).join("");
+    for (let i = 0; i < off; i++) h += '<div class="day empty"></div>';
+    for (let d = 1; d <= n; d++) {
+      const k = `${cur}-${String(d).padStart(2, "0")}`, list = (byDay[k] || []).filter(f);
+      const picks = list.filter(r => r.pick), done = picks.filter(r => r.hit != null), hits = done.filter(r => r.hit).length;
+      const rate = done.length ? hits / done.length : null;
+      const col = rate == null ? "var(--line)" : rate >= .7 ? "var(--ok)" : rate >= .5 ? "var(--warn)" : "var(--ko)";
+      h += `<div class="day ${list.length ? "" : "none"} ${k === sel ? "sel" : ""} ${k === D.today ? "today" : ""}" data-k="${k}">
+        <div class="d">${d}</div>${list.length ? `<div class="t">${picks.length} pick</div>` : ""}
+        ${done.length ? `<div><span class="dot" style="background:${col}"></span>${hits}/${done.length}</div>` : picks.length ? '<div class="t">da giocare</div>' : ""}</div>`;
+    }
+    $("#cal", el).innerHTML = h;
+    list();
+  }
+  function list() {
+    const L = (byDay[sel] || []).filter(f);
+    if (!sel || !L.length) { $("#dayList", el).innerHTML = '<div class="card empty-state">Seleziona un giorno con partite.</div>'; return; }
+    const done = L.filter(r => r.hit != null);
+    $("#dayList", el).innerHTML = `<h3>${fmtDate(sel)} · ${L.length} partite · ${done.filter(r => r.hit).length}/${done.length} pick presi</h3>
+      <div class="tbl"><table><tr><th>ora</th><th>competizione</th><th>partita</th><th class="n">1</th><th class="n">X</th><th class="n">2</th><th>pick</th><th class="n">prob.</th><th>esito</th><th>origine</th></tr>
+      ${L.map(r => `<tr><td>${esc(r.time)}</td><td>${esc(r.competition)}</td><td><b>${esc(r.home)} – ${esc(r.away)}</b></td>
+        <td class="n">${pct(r.p1)}</td><td class="n">${pct(r.px)}</td><td class="n">${pct(r.p2)}</td>
+        <td>${esc(r.pick || "–")}${r.verdict === "play" ? ' <span class="chip play">giocata</span>' : ""}</td><td class="n">${pct(r.pick_p)}</td><td>${outcome(r)}</td><td><span class="chip">${ORIGIN[r.origin] || r.origin}</span></td></tr>`).join("")}</table></div>
+      <details><summary>Schede con analisi</summary><div class="grid">${L.map(matchCard).join("")}</div></details>`;
+  }
+  const shift = k => { let [y, m] = cur.split("-").map(Number); m += k; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } cur = `${y}-${String(m).padStart(2, "0")}`; draw(); };
+  $("#prev", el).onclick = () => shift(-1); $("#nextm", el).onclick = () => shift(1);
+  $("#cal", el).onclick = e => { const d = e.target.closest(".day[data-k]"); if (d && !d.classList.contains("none")) { sel = d.dataset.k; draw(); } };
+  $("#calComp", el).onchange = e => { comp = e.target.value; draw(); };
+  draw();
+})();
+
+// ---------------- Confronto esito / pronostico
+function reliability(bins, bins2) {
+  const W = 360, H = 260, P = 34, sx = p => P + (p - .4) / .6 * (W - P - 10), sy = p => H - P - (p - .4) / .6 * (H - P - 10);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:460px">`;
+  for (let t = .4; t <= 1.001; t += .1) s += `<line x1="${sx(t)}" y1="${sy(.4)}" x2="${sx(t)}" y2="${sy(1)}" stroke="var(--line)"/><line x1="${sx(.4)}" y1="${sy(t)}" x2="${sx(1)}" y2="${sy(t)}" stroke="var(--line)"/><text x="${sx(t)}" y="${H - P + 14}" text-anchor="middle">${Math.round(t * 100)}%</text><text x="${P - 4}" y="${sy(t) + 4}" text-anchor="end">${Math.round(t * 100)}%</text>`;
+  s += `<line x1="${sx(.4)}" y1="${sy(.4)}" x2="${sx(1)}" y2="${sy(1)}" stroke="var(--mute)" stroke-dasharray="4 4"/>`;
+  const dots = (b, c) => b.filter(x => x.pred >= .4).map(x => `<circle cx="${sx(x.pred)}" cy="${sy(Math.max(.4, x.obs))}" r="${3 + Math.sqrt(x.n) / 2}" fill="${c}" fill-opacity=".75"><title>${pct(x.pred)} stimato → ${pct(x.obs)} reale (${x.n})</title></circle>`).join("");
+  s += dots(bins, "var(--acc)") + (bins2 ? dots(bins2, "var(--ok)") : "");
+  s += `<text x="${W / 2}" y="${H - 4}" text-anchor="middle">probabilità stimata</text></svg>`;
+  return s;
+}
+(function () {
+  const el = $("#confronto");
+  const comps = [...new Set(settled.map(r => r.competition))].sort(), fams = [...new Set(settled.map(r => r.pick_family))].sort();
+  el.innerHTML = `<h2>Esito vs pronostico</h2>
+    <div class="filters"><label>Origine <select id="cO"><option value="">tutte</option><option value="replay">ricostruzione</option><option value="live">motore live</option><option value="manual">quote a mano</option></select></label>
+    <label>Competizione <select id="cC"><option value="">tutte</option>${comps.map(c => `<option>${esc(c)}</option>`).join("")}</select></label>
+    <label>Famiglia <select id="cF"><option value="">tutte</option>${fams.map(c => `<option>${esc(c)}</option>`).join("")}</select></label>
+    <label>Dal <input type="date" id="cD"></label><label><input type="checkbox" id="cP"> solo giocate</label></div>
+    <div id="cBody"></div>`;
+  function render() {
+    const o = $("#cO", el).value, c = $("#cC", el).value, fm = $("#cF", el).value, d = $("#cD", el).value, p = $("#cP", el).checked;
+    const S = settled.filter(r => (!o || r.origin === o) && (!c || r.competition === c) && (!fm || r.pick_family === fm) && (!d || r.date >= d) && (!p || r.verdict === "play"));
+    if (!S.length) { $("#cBody", el).innerHTML = '<div class="card empty-state">Nessun pronostico verificato con questi filtri.</div>'; return; }
+    const hit = S.reduce((a, r) => a + r.hit, 0) / S.length, pred = S.reduce((a, r) => a + r.pick_p, 0) / S.length;
+    const brier = S.reduce((a, r) => a + (r.pick_p - r.hit) ** 2, 0) / S.length;
+    const pr = S.filter(r => r.pick_return != null), roi = pr.length ? pr.reduce((a, r) => a + r.pick_return, 0) / pr.length : null;
+    const pl = S.filter(r => r.play_return != null), roiP = pl.length ? pl.reduce((a, r) => a + r.play_return, 0) / pl.length : null;
+    const grp = key => { const g = {}; S.forEach(r => (g[r[key] || "–"] = g[r[key] || "–"] || []).push(r));
+      return Object.entries(g).sort((a, b) => b[1].length - a[1].length).map(([k, L]) => { const h = L.reduce((a, r) => a + r.hit, 0) / L.length, q = L.reduce((a, r) => a + r.pick_p, 0) / L.length, P = L.filter(r => r.pick_return != null);
+        return `<tr><td>${esc(k)}</td><td class="n">${L.length}</td><td class="n">${pct(q)}</td><td class="n">${pct(h)}</td><td class="n ${h - q >= 0 ? "ok" : "ko"}">${((h - q) * 100).toFixed(1)}</td><td class="n">${P.length ? num(P.reduce((a, r) => a + r.pick_return, 0) / P.length * 100, 1) + "%" : "–"}</td></tr>`; }).join(""); };
+    const hdr = n => `<tr><th>${n}</th><th class="n">pick</th><th class="n">attesi</th><th class="n">presi</th><th class="n">scarto pt</th><th class="n">ROI</th></tr>`;
+    // Cumulative hits minus expected hits.
+    const srt = [...S].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+    let cum = 0; const pts = srt.map(r => (cum += r.hit - r.pick_p));
+    const mn = Math.min(0, ...pts), mx = Math.max(0, ...pts), W = 560, H = 200, X = i => 30 + i / Math.max(1, pts.length - 1) * (W - 40), Y = v => 10 + (mx - v) / ((mx - mn) || 1) * (H - 30);
+    const line = `<svg viewBox="0 0 ${W} ${H}" width="100%"><line x1="30" x2="${W - 10}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--mute)" stroke-dasharray="4 4"/><polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${pts.map((v, i) => X(i) + "," + Y(v)).join(" ")}"/><text x="32" y="${H - 4}">${esc(srt[0].date)}</text><text x="${W - 10}" y="${H - 4}" text-anchor="end">${esc(srt[srt.length - 1].date)}</text><text x="34" y="20">${mx.toFixed(1)}</text><text x="34" y="${H - 22}">${mn.toFixed(1)}</text></svg>`;
+    const bb = []; [[0, .55], [.55, .6], [.6, .65], [.65, .7], [.7, .75], [.75, .8], [.8, .9], [.9, 1.01]].forEach(([lo, hi]) => { const L = S.filter(r => r.pick_p >= lo && r.pick_p < hi); if (L.length) bb.push({n: L.length, pred: L.reduce((a, r) => a + r.pick_p, 0) / L.length, obs: L.reduce((a, r) => a + r.hit, 0) / L.length}); });
+    $("#cBody", el).innerHTML = `<div class="kpis">
+      <div class="kpi"><b>${S.length}</b><span>pick verificati</span></div><div class="kpi"><b>${pct(hit, 1)}</b><span>presi</span></div>
+      <div class="kpi"><b>${pct(pred, 1)}</b><span>attesi dal modello</span></div><div class="kpi"><b class="${hit - pred >= 0 ? "ok" : "ko"}">${((hit - pred) * 100).toFixed(1)} pt</b><span>scarto presi − attesi</span></div>
+      <div class="kpi"><b>${num(brier, 3)}</b><span>Brier del pick</span></div><div class="kpi"><b>${roi == null ? "–" : num(roi * 100, 1) + "%"}</b><span>ROI pick con quota (${pr.length})</span></div>
+      <div class="kpi"><b>${roiP == null ? "–" : num(roiP * 100, 1) + "%"}</b><span>ROI giocate (${pl.length})</span></div></div>
+      <div class="grid"><div class="card"><h3>Affidabilità: stimato vs reale</h3>${reliability(bb)}<p class="small">Sulla diagonale = calibrato. Sotto = il modello è troppo ottimista.</p></div>
+      <div class="card"><h3>Presi − attesi cumulati</h3>${line}<p class="small">Sale se i pick vengono presi più spesso di quanto stimato.</p></div></div>
+      <div class="grid"><div class="card"><h3>Per competizione</h3><table>${hdr("competizione")}${grp("competition")}</table></div>
+      <div class="card"><h3>Per famiglia di mercato</h3><table>${hdr("famiglia")}${grp("pick_family")}</table></div></div>
+      <h3>Dettaglio (più recenti prima)</h3><div class="tbl"><table><tr><th>data</th><th>partita</th><th>pick</th><th class="n">prob.</th><th class="n">quota</th><th>esito</th><th>origine</th></tr>
+      ${srt.slice().reverse().slice(0, 400).map(r => `<tr><td>${esc(r.date)}</td><td>${esc(r.home)} – ${esc(r.away)}<div class="small">${esc(r.competition)}</div></td><td>${esc(r.pick)}</td><td class="n">${pct(r.pick_p)}</td><td class="n">${num(r.odds)}</td><td>${outcome(r)}</td><td><span class="chip">${ORIGIN[r.origin] || r.origin}</span></td></tr>`).join("")}</table></div>`;
+  }
+  el.addEventListener("change", render); render();
+})();
+
+// ---------------- Ricalibrazione (motore + AI)
+(function () {
+  const el = $("#ricalibrazione"), R = D.recalibration || {}, A = D.ai_review;
+  let h = `<h2>Ricalibrazione dei parametri</h2><p class="note">Il motore ricalcola a ogni ciclo, sui pronostici già verificati, la calibrazione che renderebbe le sue probabilità più vicine agli esiti. Sono <b>proposte</b>: i parametri congelati del motore cambiano solo dopo revisione del codice, mai in automatico.</p>`;
+  if (!R.platt) h += `<div class="card empty-state">Servono almeno 20 pronostici verificati (ora ${R.n || 0}).</div>`;
+  else {
+    const P = R.platt;
+    h += `<h3>Parametri proposti dal motore</h3><div class="tbl"><table><tr><th>parametro</th><th>attuale</th><th>proposto</th><th>effetto stimato</th></tr>
+      ${(R.proposals || []).map(p => `<tr><td>${esc(p.param)}</td><td>${esc(p.current)}</td><td><b>${esc(p.proposed)}</b></td><td class="small">${esc(p.effect)}</td></tr>`).join("")}</table></div>
+      <div class="grid" style="margin-top:12px"><div class="card"><h3>Calibrazione del pick (${R.n} verificati)</h3>${reliability(R.bins, R.bins_after)}
+        <p class="small"><span class="dot" style="background:var(--acc)"></span>attuale <span class="dot" style="background:var(--ok)"></span>dopo la ricalibrazione proposta</p>
+        <table><tr><th></th><th class="n">Brier prima</th><th class="n">Brier dopo</th><th class="n">log loss prima</th><th class="n">log loss dopo</th></tr>
+        <tr><td>su tutto il campione</td><td class="n">${P.in_sample.before[0]}</td><td class="n">${P.in_sample.after[0]}</td><td class="n">${P.in_sample.before[1]}</td><td class="n">${P.in_sample.after[1]}</td></tr>
+        <tr><td>fuori campione (ultimo 30%, ${P.holdout.n})</td><td class="n">${P.holdout.before[0]}</td><td class="n">${P.holdout.after[0]}</td><td class="n">${P.holdout.before[1]}</td><td class="n">${P.holdout.after[1]}</td></tr></table>
+        <p class="small">p' = σ(a + b·logit p) con a = ${P.a}, b = ${P.b}. b &lt; 1 vuol dire probabilità troppo estreme, a &lt; 0 troppo ottimiste.</p></div>
+      <div class="card"><h3>Per famiglia di mercato</h3><table><tr><th>famiglia</th><th class="n">n</th><th class="n">attesi</th><th class="n">presi</th><th class="n">correzione</th></tr>
+        ${(R.families || []).map(f => `<tr><td>${esc(f.family)}</td><td class="n">${f.n}</td><td class="n">${pct(f.pred)}</td><td class="n">${pct(f.obs)}</td><td class="n ${f.logit_shift >= 0 ? "ok" : "ko"}">${f.logit_shift >= 0 ? "+" : ""}${num(f.logit_shift)}</td></tr>`).join("")}</table>
+        <p class="small">Correzione in logit, ridotta verso 0 quando i pick sono pochi.</p></div>
+      <div class="card"><h3>Soglia di probabilità del pick</h3><table><tr><th>prob. ≥</th><th class="n">pick</th><th class="n">attesi</th><th class="n">presi</th><th class="n">ROI (con quota)</th></tr>
+        ${(R.ladder || []).map(l => `<tr><td>${pct(l.min_p)}</td><td class="n">${l.n}</td><td class="n">${pct(l.pred)}</td><td class="n">${pct(l.hit)}</td><td class="n">${l.roi == null ? "–" : num(l.roi * 100, 1) + "% (" + l.priced + ")"}</td></tr>`).join("")}</table>
+        ${R.strong ? `<p class="small">Segnale forte: ${R.strong["1"] ? `${R.strong["1"].n} pick, presi ${pct(R.strong["1"].hit)} (attesi ${pct(R.strong["1"].pred)})` : "nessuno"} · normale: ${R.strong["0"] ? `${R.strong["0"].n} pick, presi ${pct(R.strong["0"].hit)} (attesi ${pct(R.strong["0"].pred)})` : "–"}</p>` : ""}
+        ${R.recent ? `<p class="small">Ultimi ${R.recent.n} pick: presi ${pct(R.recent.hit)} vs attesi ${pct(R.recent.pred)}.</p>` : ""}</div>
+      ${R.temperature_1x2 ? `<div class="card"><h3>Probabilità 1X2</h3><table><tr><th></th><th class="n">stimato</th><th class="n">reale</th></tr>
+        <tr><td>vittorie in casa</td><td class="n">${pct(R.temperature_1x2.home_pred, 1)}</td><td class="n">${pct(R.temperature_1x2.home_obs, 1)}</td></tr>
+        <tr><td>pareggi</td><td class="n">${pct(R.temperature_1x2.draw_pred, 1)}</td><td class="n">${pct(R.temperature_1x2.draw_obs, 1)}</td></tr></table>
+        <p class="small">Temperatura migliore T = ${R.temperature_1x2.T} (T &gt; 1 ammorbidisce, T &lt; 1 accentua). Log loss ${R.temperature_1x2.logloss_before} → ${R.temperature_1x2.logloss_after}, Brier ${R.temperature_1x2.brier_before} → ${R.temperature_1x2.brier_after} su ${R.temperature_1x2.n} partite.</p>
+        ${R.profiles && Object.keys(R.profiles).length ? `<h3>Profili del motore (partite live)</h3><table><tr><th>profilo</th><th class="n">partite</th><th class="n">Brier 1X2</th></tr>${Object.entries(R.profiles).sort((a, b) => a[1].brier - b[1].brier).map(([n, v]) => `<tr><td>${esc(n)}</td><td class="n">${v.n}</td><td class="n">${v.brier}</td></tr>`).join("")}</table>` : ""}</div>` : ""}
+      </div>`;
+  }
+  h += `<h3>Revisione AI</h3>`;
+  if (!A) h += `<div class="card empty-state">Nessuna revisione AI salvata (dashboard/ai-review.json nel repository privato).</div>`;
+  else {
+    h += `<div class="card"><div class="m-h"><span>${esc(A.author || "AI")}</span><span>${esc(A.written_at ? new Date(A.written_at).toLocaleString("it-IT", {dateStyle:"medium", timeStyle:"short"}) : "")} · su ${esc(A.based_on || "")}</span></div>
+      <p class="ai">${esc(A.summary)}</p>
+      ${(A.findings || []).length ? `<h3>Cosa emerge</h3><ul>${A.findings.map(f => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}
+      ${(A.proposals || []).length ? `<h3>Ricalibrazione proposta dall'AI</h3><div class="tbl"><table><tr><th>parametro</th><th>attuale</th><th>proposto</th><th>motivo</th></tr>${A.proposals.map(p => `<tr><td>${esc(p.param)}</td><td>${esc(p.current)}</td><td><b>${esc(p.proposed)}</b></td><td class="small">${esc(p.reason)}</td></tr>`).join("")}</table></div>` : ""}
+      ${A.caveats ? `<p class="note">${esc(A.caveats)}</p>` : ""}</div>`;
+  }
+  el.innerHTML = h;
+})();
+</script>
+</body>
+</html>
