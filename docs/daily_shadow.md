@@ -925,3 +925,18 @@ forecast, with whether the pick would win if the match ended now (goal and resul
 only). The score lags 5-15 minutes (the workflow runs about every 10 minutes); settled
 results still come from the engine. Bzzoiro's licence allows displaying its data on our own
 site; we show only the day's forecast matches.
+
+## Cup match statistics and the fouls fix (2026-12-10)
+
+Finished EL/ECL matches are queued for Bzzoiro's `/events/{id}/stats/` (the season so far
+once, then each new result): shots, shots on target, corners, fouls, possession, xG when
+reported, cards (yellow + red). At most 25 reads a run; recent matches while three quarters of
+the day's budget is unused, older ones only while half is. They are stored as tactical
+evidence (reviewed use `tactical` for bzzoiro), so cup forecasts get expected corners, cards
+and shots once clubs have three venue games with statistics; cup base rates still keep those
+markets out of the pick.
+
+Fix: `fouls` was not an admitted tactical metric, so every statistics row carrying it would
+have been refused whole (football-data.co.uk added fouls on 2026-12-09; no row had been lost
+yet). It is now admitted, and season rows stored without fouls are read once more, so the
+cards model gets its fouls signal.
