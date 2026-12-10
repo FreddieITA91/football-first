@@ -153,7 +153,7 @@ def normalize(row, kind, sources, now):
                 or len(prices) != size or not all(bounded_number(p, 1.01, 1000) for p in prices)):
             raise ValueError("Malformed or late odds")
     if kind == "tactical":
-        fields = {"xg", "shots", "shots_on_target", "corners", "cards", "possession_pct", "pressures"}
+        fields = {"xg", "shots", "shots_on_target", "corners", "cards", "fouls", "possession_pct", "pressures"}
         metrics = row["metrics"]
         if not kickoff < stamp(row["final_at"]) <= at or type(metrics) is not dict or not metrics or not set(metrics) <= fields:
             raise ValueError("Invalid tactical observation")

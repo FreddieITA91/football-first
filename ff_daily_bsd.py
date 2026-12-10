@@ -326,6 +326,69 @@ def odds_rows(payload, digest, fixture, api, observed):
 
 
 CORNER_LINES = (7.5, 8.5, 9.5, 10.5, 11.5)
+# Post-match statistics of cup matches (corners, cards, shots: the count models' history).
+# Recent matches first; the season's older ones only while half the day's budget is unused.
+STATS_PER_RUN, STATS_RECENT = 25, timedelta(days=RESULT_DAYS)
+
+
+def stat_sides(payload):
+    """The {home: {...}, away: {...}} block of a /stats/ answer, wherever it sits."""
+    todo = [payload]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, dict):
+            h, a = x.get("home"), x.get("away")
+            if isinstance(h, dict) and isinstance(a, dict) and ("total_shots" in h or "corner_kicks" in h):
+                return h, a
+            todo.extend(v for v in x.values() if isinstance(v, (dict, list)))
+        elif isinstance(x, list):
+            todo.extend(v for v in x if isinstance(v, (dict, list)))
+    return None
+
+
+def stat_metrics(payload):
+    sides = stat_sides(payload)
+    if not sides:
+        return {}
+    h, a = sides
+    out = {}
+    for name, key, limit in (("shots", "total_shots", 500), ("shots_on_target", "shots_on_target", 500),
+                             ("corners", "corner_kicks", 500), ("fouls", "fouls", 500),
+                             ("possession_pct", "ball_possession", 100), ("xg", "expected_goals", 20)):
+        values = [h.get(key), a.get(key)]
+        if all(bounded_number(v, 0, limit) for v in values):
+            out[name] = [float(v) for v in values]
+    yellow, red = [h.get("yellow_cards"), a.get("yellow_cards")], [h.get("red_cards"), a.get("red_cards")]
+    if all(type(v) is int and 0 <= v <= 20 for v in yellow):
+        out["cards"] = [y + (r if type(r) is int and 0 <= r <= 5 else 0) for y, r in zip(yellow, red)]
+    return out
+
+
+def cup_stats(client, state, budget, now, counts):
+    """Tactical rows for queued finished cup matches, within the run and budget limits."""
+    queue, done = state.setdefault("stats_queue", {}), set(state.setdefault("stats_done", []))
+    out = []
+    for mid, r in sorted(queue.items(), key=lambda kv: kv[1]["kickoff"], reverse=True):
+        if mid in done:
+            continue
+        recent = now - stamp(r["kickoff"]) <= STATS_RECENT
+        room = state.get("used", 0) < budget * (0.75 if recent else 0.5)
+        if counts["stat_reads"] >= STATS_PER_RUN or not room:
+            counts["stats_waiting"] += 1
+            continue
+        counts["stat_reads"] += 1
+        payload, digest, observed = client.call(f"/events/{mid[4:]}/stats/")
+        metrics = stat_metrics(payload)
+        if metrics:
+            out.append({**{k: r[k] for k in ("competition", "season", "match_id", "home", "away", "kickoff",
+                                             "final_at")},
+                        "provider": PROVIDER, "observed_at": observed.isoformat(), "payload_hash": digest,
+                        "source_ref": f"{HOST}{BASE}/events/{mid[4:]}/stats/", "metrics": metrics})
+        if metrics or now - stamp(r["kickoff"]) > timedelta(hours=12):
+            done.add(mid)
+    state["stats_done"] = sorted(done)[-5000:]
+    state["stats_queue"] = {k: v for k, v in queue.items() if k not in done}
+    return out
 
 
 def corner_rows(payload, digest, fixture, api, observed):
@@ -379,7 +442,7 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
     """
     comps, budget, _ = validate(config)
     cups = config.get("cups") or []
-    rows = {"fixture": [], "result": [], "coverage": []}
+    rows = {"fixture": [], "result": [], "coverage": [], "tactical": []}
     if not cups:
         return rows, {"status": "off"}
     if not token_ok(token):
@@ -443,6 +506,20 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
             results += [r for r in listed_results if r["match_id"] not in have]
             rows["fixture"] += fixtures
             rows["result"] += results
+            queue = state.setdefault("stats_queue", {})
+            if code not in state.setdefault("stats_seeded", []):  # The season so far, once.
+                start = datetime(int(season), 7, 1).date()
+                every, _ = events(client, {"league_id": league, "status": "finished",
+                                           "date_from": start.isoformat(), "date_to": day.isoformat()})
+                results_all = cup_rows(every, code, client.bundle[-1]["sha256"],
+                                       stamp(client.bundle[-1]["observed_at"]), ids, now)[1]
+                state["stats_seeded"].append(code)
+            else:
+                results_all = []
+            for r in results + results_all:
+                if r["match_id"] not in state.get("stats_done", []):
+                    queue[r["match_id"]] = {k: r[k] for k in ("competition", "season", "match_id", "home", "away",
+                                                              "kickoff", "final_at")}
             calendar = [f for f in state.get("cup_calendar", []) if f["competition"] != code]
             state["cup_calendar"] = calendar + [{k: f[k] for k in ("match_id", "competition", "home", "away",
                                                                    "kickoff", "status")} for f in fixtures]
@@ -453,6 +530,8 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
                                      "competition": code, "day": day.isoformat(),
                                      "status": "PARTIAL" if rejected else "COMPLETE",
                                      "source_ref": f"{HOST}{BASE}/events/"})
+        rows["tactical"] = cup_stats(client, state, budget, now, counts)
+        counts["stat_rows"] = len(rows["tactical"])
         # Cross-league Elo of the cups' clubs, once a day (challenger profile, ff_daily_cup.elo_profile).
         wanted = {e for f in rows["fixture"] for e in (f["home"], f["away"])}
         teams_wanted = {t for t, club in ids.items() if club in wanted}

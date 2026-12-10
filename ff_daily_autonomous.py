@@ -145,8 +145,8 @@ def recent_results(folder, now, provider, days=14, confirmed_by=None):
     """Results already stored from one provider, for cross-matching a second origin.
 
     Matches already confirmed by `confirmed_by` are left out, so a second origin
-    is not re-sent every day. A match confirmed before card counts were read
-    (tactical rows without "cards") is read once more to backfill them."""
+    is not re-sent every day. A match confirmed with statistics lacking cards or fouls is
+    read once more to backfill them."""
     path = folder/"shadow.sqlite3"
     if not path.exists():
         return []
@@ -160,7 +160,10 @@ def recent_results(folder, now, provider, days=14, confirmed_by=None):
             carded = defaultdict(bool)
             for i, body in db.execute("SELECT id, body FROM evidence WHERE kind='tactical' AND provider=?",
                                       (confirmed_by,)):
-                carded[i] |= "cards" in json.loads(body).get("metrics", {})
+                metrics = json.loads(body).get("metrics", {})
+                carded[i] |= "cards" in metrics and "fouls" in metrics
+            # Read again once: a match whose statistics lack cards or fouls (fouls feed the cards
+            # model; they were not an admitted metric until 2026-12-10). No statistics at all: done.
             done -= {i for i, has in carded.items() if not has}
     finally:
         db.close()
@@ -300,8 +303,9 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
             try:
                 found, cups = bsd.collect_cups(folder, config["bsd"], clock, os.environ.get(bsd.TOKEN_ENV),
                                                fetch=bsd_fetch, **({"sleep": sleep} if sleep else {}))
-                for kind in ("fixture", "result", "coverage"):
-                    rows[kind].extend(found[kind])
+                for kind in ("fixture", "result", "coverage", "tactical"):
+                    if kind != "tactical" or "tactical" in sources[bsd.PROVIDER][0]:  # Stats: reviewed use only.
+                        rows[kind].extend(found.get(kind, []))
             except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):
                 cups = {"status": "not_ready_or_unavailable"}
             status[bsd.PROVIDER] = {**cups}

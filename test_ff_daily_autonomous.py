@@ -196,7 +196,7 @@ class CardBackfill(unittest.TestCase):
                 put("result", f"m{i}", "fd", {"match_id": f"m{i}", "competition": "SA", "season": "2026",
                                               "home": "h", "away": "a", "kickoff": dt(T-timedelta(days=40+i))}, dt(T))
             put("result", "m0", "csv", {}, dt(T))  # Confirmed with cards: done.
-            put("tactical", "m0", "csv", {"metrics": {"corners": [1, 2], "cards": [1, 1]}}, dt(T))
+            put("tactical", "m0", "csv", {"metrics": {"corners": [1, 2], "cards": [1, 1], "fouls": [9, 12]}}, dt(T))
             put("result", "m1", "csv", {}, dt(T))  # Confirmed before cards were read: once more.
             put("tactical", "m1", "csv", {"metrics": {"corners": [1, 2]}}, dt(T))
             put("result", "m2", "csv", {}, dt(T))  # Confirmed, file had no statistics: done.

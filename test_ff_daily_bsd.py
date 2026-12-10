@@ -209,6 +209,13 @@ class BsdCups(Bsd):
                 {"team": {"id": 10}, "global_rating": 1800.0, "global_rating_status": "ok", "global_matches": 300},
                 {"team": {"id": 77}, "global_rating": 1550.5, "global_rating_status": "ok", "global_matches": 40},
                 {"team": {"id": 99}, "global_rating": None, "global_rating_status": "not_linked"}]}).encode()
+        if parts.path == "/api/v2/events/790/stats/":
+            self.calls.append((parts.path, query))
+            side = lambda shots, corners, y, r: {"ball_possession": 55, "total_shots": shots, "shots_on_target": 5,
+                                                 "corner_kicks": corners, "fouls": 11, "yellow_cards": y,
+                                                 "red_cards": r, "offsides": 2}
+            return json.dumps({"event_id": 790, "stats": {"home": side(14, 6, 2, None),
+                                                          "away": side(9, None, 3, 1)}}).encode()
         if parts.path.startswith("/api/v2/events/800/"):
             self.calls.append((parts.path, query))
             if parts.path.endswith("odds/"):
@@ -231,7 +238,8 @@ class BsdCups(Bsd):
         self.assertEqual((result["match_id"], result["home"], result["score"]), ("bsd-790", "fd-2", [2, 1]))
         self.assertEqual(rows["coverage"][0]["status"], "COMPLETE")
         sources = {bsd.PROVIDER: ({"fixture", "result"}, bsd.PROVIDER, T - timedelta(days=1))}
-        out, rejected = ff_daily.snapshot({**rows, "generated_at": dt(self.now)}, sources, self.now)
+        # Statistics are passed on only with a reviewed tactical use (ff_daily_autonomous).
+        out, rejected = ff_daily.snapshot({**rows, "tactical": [], "generated_at": dt(self.now)}, sources, self.now)
         self.assertEqual((len(out["fixture"]), len(out["result"]), len(out["coverage"]), rejected), (1, 1, 1, {}))
         state = json.loads((self.root / bsd.STATE).read_text())
         self.assertEqual(state["cup_ids"]["77"], "bsd-77")
@@ -243,6 +251,20 @@ class BsdCups(Bsd):
         rows2, _ = self.cups()  # Same day: ratings are not read again.
         self.assertEqual(sum(p == "/api/v2/ratings/" for p, _ in self.calls), 1)
         self.assertEqual(state["names"]["bsd-77"], "T77")
+
+    def test_finished_cup_matches_get_their_statistics_once(self):
+        rows, status = self.cups()
+        (t,) = rows["tactical"]
+        self.assertEqual((t["match_id"], t["home"], t["competition"]), ("bsd-790", "fd-2", "EL"))
+        self.assertEqual(t["metrics"]["shots"], [14.0, 9.0])
+        self.assertNotIn("corners", t["metrics"])  # One side unknown: not a count.
+        self.assertEqual(t["metrics"]["cards"], [2, 4])
+        sources = {bsd.PROVIDER: ({"fixture", "result", "tactical"}, bsd.PROVIDER, T - timedelta(days=1))}
+        out, rejected = ff_daily.snapshot({**rows, "generated_at": dt(self.now)}, sources, self.now)
+        self.assertEqual((len(out["tactical"]), rejected), (1, {}))
+        self.calls.clear()
+        rows, _ = self.cups()
+        self.assertEqual((rows["tactical"], [p for p, _ in self.calls if p.endswith("/stats/")]), ([], []))
 
     def test_season_read_once_and_club_ids_frozen(self):
         self.cups()
