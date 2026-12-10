@@ -22,7 +22,7 @@ main{padding:16px 0 60px}section{display:none}section.on{display:block}
 .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:12px}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}.kpi b{display:block;font-size:22px}.kpi span{color:var(--mute);font-size:12px}
 .chip{display:inline-block;background:var(--chip);border-radius:999px;padding:1px 8px;font-size:12px;color:var(--mute);margin:0 4px 4px 0}
-.chip.live{color:var(--acc)}.chip.play{color:var(--ok);font-weight:600}
+.live-now{margin-top:6px}.chip.live{color:var(--acc)}.chip.play{color:var(--ok);font-weight:600}
 .m-h{display:flex;justify-content:space-between;gap:8px;color:var(--mute);font-size:12px}
 .teams{font-weight:700;font-size:16px;margin:4px 0}
 .bar{display:flex;height:22px;border-radius:6px;overflow:hidden;font-size:11px;font-weight:600;margin:6px 0}
@@ -142,7 +142,7 @@ function matchCard(r) {
   return `<div class="card">
     <div class="m-h"><span>${esc(r.competition)} · ${esc(r.time)}</span><span class="chip ${r.origin === "live" ? "live" : ""}">${ORIGIN[r.origin] || r.origin}</span></div>
     <div class="teams">${esc(r.home)} – ${esc(r.away)}</div>${bar}${pick}
-    <div>${outcome(r)}</div>${st}
+    <div>${outcome(r)}</div>${r.origin === "live" && r.hit == null ? `<div class="live-now" data-live="${esc(r.id)}"></div>` : ""}${st}
     ${txt || r.source ? `<details${r.origin === "live" ? " open" : ""}><summary>Analisi</summary><p class="small">${esc(txt)}</p>
       ${r.alternatives ? `<p class="small">Alternative: ${esc(r.alternatives)}</p>` : ""}${prof}<p class="small">${esc(r.source)}</p></details>` : ""}
   </div>`;
@@ -356,6 +356,39 @@ function reliability(bins, bins2) {
       <tr><td>presi (sulle giocate cambiate)</td><td class="n">${pct(RV.first_hit)}</td><td class="n">${pct(RV.revised_hit)}</td></tr>
       <tr><td>probabilità dichiarata</td><td class="n">${pct(RV.first_p)}</td><td class="n">${pct(RV.revised_p)}</td></tr></table>` : ""}</div>`;
   el.innerHTML = h;
+})();
+
+// ---------------- Risultato live (Bzzoiro, aggiornato dal workflow ogni ~10 minuti)
+function pickNow(key, side, s, t) {
+  // Would the pick win if the match ended now? null when the score cannot tell (corners, cards...).
+  const m = key.match(/^(home|away|goals)_over_(\d+\.5)$/), g = key.match(/^(home|away)?_?multigol_(\d+)-(\d+)$/);
+  let yes = null;
+  if (key === "home") yes = s > t; else if (key === "draw") yes = s === t; else if (key === "away") yes = s < t;
+  else if (key === "btts") yes = s > 0 && t > 0;
+  else if (m) yes = (m[1] === "home" ? s : m[1] === "away" ? t : s + t) > +m[2];
+  else if (g) { const n = g[1] === "home" ? s : g[1] === "away" ? t : s + t; yes = n >= +g[2] && n <= +g[3]; }
+  return yes == null ? null : side === "yes" ? yes : !yes;
+}
+(function () {
+  const byId = Object.fromEntries(rows.map(r => [r.id, r]));
+  function paint(L) {
+    document.querySelectorAll(".live-now[data-live]").forEach(el => {
+      const x = (L.matches || {})[el.dataset.live], r = byId[el.dataset.live];
+      if (!x || !r) { el.innerHTML = ""; return; }
+      const [s, t] = x.score, now = r.pick_key ? pickNow(r.pick_key, r.pick_side, s, t) : null;
+      const when = x.state === "live" ? `🔴 ${x.minute != null ? x.minute + "'" : "in corso"}` : "⏹ finita (risultato provvisorio)";
+      const age = Math.round((Date.now() - new Date(x.at)) / 60000);
+      el.innerHTML = `<span class="res">${s}-${t}</span> <span class="small">${when}</span>` +
+        (now == null ? "" : ` <span class="${now ? "ok" : "ko"}">${x.state === "live" ? (now ? "✓ ora entra" : "✗ ora non entra") : (now ? "✓ presa" : "✗ mancata")}</span>`) +
+        `<div class="small">aggiornato ${age < 1 ? "ora" : age + " min fa"} · dati Bzzoiro</div>`;
+    });
+  }
+  function load() {
+    if (document.hidden) return;
+    fetch("live.json?t=" + Date.now(), {cache: "no-store"}).then(r => r.ok ? r.json() : null).then(L => L && paint(L)).catch(() => {});
+  }
+  load(); setInterval(load, 60 * 1000);
+  document.addEventListener("visibilitychange", load);
 })();
 
 // ---------------- Nuova versione: ricarica da sola

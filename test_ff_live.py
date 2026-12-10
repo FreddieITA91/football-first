@@ -1,0 +1,78 @@
+import json
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+import ff_live as live
+
+NOW = datetime(2026, 12, 10, 20, 30, tzinfo=timezone.utc)
+
+
+def row(rid, mid, kickoff="2026-12-10T20:00:00+00:00", **kw):
+    return {"id": rid, "match_id": mid, "origin": "live", "kickoff": kickoff, "date": "2026-12-10", "hit": None, **kw}
+
+
+class Live(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name)
+        (self.root / "state" / "checkpoint").mkdir(parents=True)
+        (self.root / "state" / "config").mkdir()
+        (self.root / "site").mkdir()
+        (self.root / "state" / "config" / "autonomous.json").write_text(json.dumps({"bsd": {"daily_budget": 600}}))
+        self.engine(100)
+        rows = [row("cup", "bsd-77"), row("sa", "fd-5"), row("later", "bsd-90", kickoff="2026-12-10T23:00:00+00:00"),
+                row("done", "bsd-91", hit=1)]
+        (self.root / "site" / "data.json").write_text(json.dumps({"rows": rows}))
+        self.urls = []
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def engine(self, used):
+        (self.root / "state" / "checkpoint" / "bsd-state.json").write_text(
+            json.dumps({"day": "2026-12-10", "used": used, "fixtures": {"fd-5": 55}}))
+
+    def fetch(self, url, token):
+        self.urls.append(url)
+        return json.dumps({"results": [{"id": 77, "home_score": 1, "away_score": 0, "current_minute": 31,
+                                        "period": "1st half"},
+                                       {"id": 999, "home_score": 3, "away_score": 3}]}).encode()
+
+    def run_(self, published=None, now=NOW):
+        status = live.run(self.root / "state", self.root / "site", published, now, "t" * 40, fetch=self.fetch)
+        return status, json.loads((self.root / "site" / "live.json").read_text())
+
+    def test_one_call_for_the_matches_in_play_and_count_carried(self):
+        status, out = self.run_()
+        self.assertEqual(status, "ok 1/2")
+        self.assertEqual(len(self.urls), 1)
+        self.assertEqual(out["matches"]["cup"], {"score": [1, 0], "minute": 31, "period": "1st half",
+                                                 "at": NOW.isoformat(), "state": "live"})
+        self.assertEqual(out["calls"], 1)
+        pub = self.root / "published.json"
+        pub.write_text(json.dumps(out))
+        self.fetch = lambda url, token: (self.urls.append(url), b'{"results": []}')[1]
+        _, out = self.run_(pub)
+        self.assertEqual(out["calls"], 2)
+        self.assertEqual(out["matches"]["cup"]["state"], "ended")  # Left the live list.
+        self.assertEqual(out["matches"]["cup"]["score"], [1, 0])
+
+    def test_engine_budget_comes_first(self):
+        self.engine(600 - live.RESERVE)
+        status, out = self.run_()
+        self.assertEqual((status, self.urls, out["calls"]), ("budget_reserved_for_engine", [], 0))
+        self.engine(10)
+        pub = self.root / "published.json"
+        pub.write_text(json.dumps({"day": "2026-12-10", "calls": live.LIVE_MAX, "matches": {}}))
+        self.assertEqual(self.run_(pub)[0], "budget_reserved_for_engine")
+
+    def test_no_call_when_nothing_is_in_play(self):
+        status, out = self.run_(now=datetime(2026, 12, 10, 12, tzinfo=timezone.utc))
+        self.assertEqual((status, self.urls), ("idle", []))
+        self.assertEqual(out["matches"], {})
+
+
+if __name__ == "__main__":
+    unittest.main()

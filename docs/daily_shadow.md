@@ -909,3 +909,16 @@ read, about two per match a day. The engine does not use them for forecasts; the
 closing-line value now covers corner picks (`corners_over_<line>`, both sides) like goals and
 1X2. Double chance needs no quote of its own: its value is already read from the 1X2 price
 (1X = not away). Team goals, multigol, cards and shots stay unpriced on the free plan.
+
+## Live score on the page (from 2026-12-10)
+
+`ff_live.py` runs in the dashboard job after the build: while a forecast match is in play
+(5 minutes before kickoff to 150 minutes after) it makes one call to Bzzoiro's
+`/events/live/` and writes `live.json` (score, minute, state per dashboard row). The engine
+comes first: no call when its count for the day plus the live calls would come within 250 of
+the daily budget, and never more than 60 live calls a day; the count is carried in the
+published `live.json`. The page reads it every minute and shows the score next to the
+forecast, with whether the pick would win if the match ended now (goal and result markets
+only). The score lags 5-15 minutes (the workflow runs about every 10 minutes); settled
+results still come from the engine. Bzzoiro's licence allows displaying its data on our own
+site; we show only the day's forecast matches.
