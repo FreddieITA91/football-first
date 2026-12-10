@@ -874,3 +874,28 @@ to win at home to Inter Club d'Escaldes while the goal markets, priced from the 
 the de-margined price (`market_only`) or, without one, the club profile.
 
 Alternatives are listed like the pick: sides stated above their base rate first.
+
+## Value test against Pinnacle (2026-12-10, research only)
+
+Seven league seasons 2019-20 to 2025-26, six leagues, football-data.co.uk opening and closing
+prices; about 13,400 matches. Script `value_test.py` (session scratchpad); nothing changed in
+the engine.
+
+- Brier 1X2: Pinnacle close 0.573, open 0.575; our models strength 0.599, blend 0.603,
+  base 0.615.
+- Independent models betting where their EV against the price exceeds 5/10/20%: ROI -3% to
+  -10% per bet, every confidence interval below zero, larger "edges" lose more.
+- The engine's picks on priced markets (1X2 sides and over/under 2.5, 26% of picks): ROI
+  -3.3% at the average price (CI -5.7% to -0.7%), -0.3% at the best price; expected value
+  at Pinnacle's closing fair price -4.2% and -1.3%.
+- Best price against Pinnacle's opening fair price, no model: ROI about zero (CI includes
+  zero) but closing-line value +2% to +8%, the only positive CLV in the test.
+
+Reading: the price is the right probability source; on these markets the engine forecasts,
+it does not find value. Any edge has to come from line shopping (needs per-bookmaker prices)
+or from secondary markets, which the files do not price.
+
+Bzzoiro's free odds feed (`/odds/?event_id=`, consensus rows) also prices double chance, draw
+no bet, Asian handicap, total goals 0.5-4.5, total corners 7.5-11.5, clean sheet and win to
+nil, with opening and closing prices; not team totals over 0.5, multigol, cards or shots.
+Per-bookmaker rows (Pinnacle, best price) need the paid plan.
