@@ -8,6 +8,7 @@ without them, or without a previous page, it sends nothing. Never prints message
 import json
 import os
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, timedelta
@@ -86,6 +87,18 @@ def main(argv=None, post=None):
     token, chat = os.environ.get("FF_TELEGRAM_TOKEN"), os.environ.get("FF_TELEGRAM_CHAT")
     if not token or not chat:
         print("Notifications not configured.")
+        return 0
+    if argv[:1] == ["--test"]:
+        try:
+            send(token, chat, "✅ FootballFirst: notifiche attive. Riceverai nuovi pronostici, "
+                              "giocate cambiate alla revisione ed esiti.", post)
+            print("Test notification sent.")
+        except urllib.error.HTTPError as exc:  # 401: token wrong; 400: chat id wrong or bot never started.
+            print(f"Test notification failed: HTTP {exc.code}.")
+            return 1
+        except OSError:
+            print("Test notification failed: Telegram not reachable.")
+            return 1
         return 0
     try:
         old = json.loads(open(argv[0], encoding="utf-8").read())
