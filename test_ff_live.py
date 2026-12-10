@@ -60,13 +60,21 @@ class Live(unittest.TestCase):
         self.assertEqual(out["matches"]["cup"]["score"], [1, 0])
 
     def test_engine_budget_comes_first(self):
-        self.engine(600 - live.RESERVE)
+        self.engine(600 - live.MARGIN - live.PER_MATCH)  # One match ("later") still to come.
         status, out = self.run_()
         self.assertEqual((status, self.urls, out["calls"]), ("budget_reserved_for_engine", [], 0))
         self.engine(10)
         pub = self.root / "published.json"
         pub.write_text(json.dumps({"day": "2026-12-10", "calls": live.LIVE_MAX, "matches": {}}))
         self.assertEqual(self.run_(pub)[0], "budget_reserved_for_engine")
+
+    def test_pages_on_until_every_match_is_found(self):
+        pages = [{"next": "x", "results": [{"id": 77, "home_score": 0, "away_score": 0}]},
+                 {"next": None, "results": [{"id": 55, "home_score": 2, "away_score": 1}]}]
+        self.fetch = lambda url, token: (self.urls.append(url), json.dumps(pages[len(self.urls) - 1]).encode())[1]
+        status, out = self.run_()
+        self.assertEqual((status, out["calls"]), ("ok 2/2", 2))
+        self.assertIn("offset=200", self.urls[1])
 
     def test_no_call_when_nothing_is_in_play(self):
         status, out = self.run_(now=datetime(2026, 12, 10, 12, tzinfo=timezone.utc))

@@ -18,7 +18,10 @@ from urllib.parse import urlencode
 import ff_daily_bsd as bsd
 
 LIVE_MAX = 60
-RESERVE = 250  # Calls kept free for the engine (its busiest day so far used 170).
+# Calls kept free for the engine: what it may still need today (about 6 a match still to play:
+# lineup tries, odds, corners, squad reads) plus a fixed margin for lists and results.
+PER_MATCH, MARGIN = 6, 60
+PAGES = 3  # /events/live/ lists every live match in the world, 200 a page.
 BEFORE, AFTER = timedelta(minutes=5), timedelta(minutes=150)
 
 
@@ -70,6 +73,18 @@ def parse(payload, wanted, at):
     return found
 
 
+def reserve(rows, now):
+    """Calls the engine may still need today: its matches not yet kicked off, plus a margin."""
+    later = 0
+    for r in rows:
+        try:
+            later += r.get("origin") == "live" and datetime.fromisoformat(r["kickoff"]) > now \
+                and r.get("date") == now.date().isoformat()
+        except (KeyError, TypeError, ValueError):
+            continue
+    return PER_MATCH * later + MARGIN
+
+
 def run(state_dir, site_dir, published, now, token, fetch=bsd.get):
     data = load(Path(site_dir) / "data.json", {})
     old = load(published, {}) if published else {}
@@ -89,15 +104,22 @@ def run(state_dir, site_dir, published, now, token, fetch=bsd.get):
         wanted = event_ids(rows, state)
         if not wanted:
             status = "unlinked"
-        elif calls >= LIVE_MAX or engine + calls + RESERVE >= budget:
+        elif calls >= LIVE_MAX or engine + calls + reserve(data.get("rows") or [], now) >= budget:
             status = "budget_reserved_for_engine"
         else:
-            out["calls"] = calls + 1
             try:
-                raw = fetch(f"{bsd.HOST}{bsd.BASE}/events/live/?" + urlencode({"limit": 200}), token)
-                payload = json.loads(raw)
-                at = now.isoformat()
-                found = parse(payload if isinstance(payload, dict) else {}, wanted, at)
+                at, found = now.isoformat(), {}
+                for page in range(PAGES):  # A busy Saturday can have more than 200 matches live.
+                    if out["calls"] >= LIVE_MAX:
+                        break
+                    out["calls"] += 1
+                    raw = fetch(f"{bsd.HOST}{bsd.BASE}/events/live/?" + urlencode({"limit": 200, "offset": page * 200}),
+                                token)
+                    payload = json.loads(raw)
+                    payload = payload if isinstance(payload, dict) else {}
+                    found.update(parse(payload, wanted, at))
+                    if len(found) == len(wanted) or not payload.get("next"):
+                        break
                 for api, rid in wanted.items():  # Gone from the live list: over (or not started).
                     if rid not in found and rid in matches and matches[rid]["state"] == "live":
                         matches[rid] = {**matches[rid], "state": "ended"}
