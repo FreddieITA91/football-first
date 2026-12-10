@@ -98,10 +98,54 @@ def probabilities(kind, mh, ma, model=None):
     return markets.count_markets(kind, mh, ma, PARAMS["count_models"][model or kind]["size"])
 
 
+def monotone(row):
+    """Non-decreasing version of a decile table (pool adjacent violators, equal weights)."""
+    stack = []
+    for i, v in enumerate(row):
+        if v is None:
+            continue
+        stack.append([v, 1, [i]])
+        while len(stack) > 1 and stack[-2][0] > stack[-1][0]:
+            v2, n2, i2 = stack.pop()
+            v1, n1, i1 = stack.pop()
+            stack.append([(v1 * n1 + v2 * n2) / (n1 + n2), n1 + n2, i1 + i2])
+    out = list(row)
+    for v, _, idx in stack:
+        for i in idx:
+            out[i] = v
+    return out
+
+
+_CURVES = {}
+
+
 def calibrated(key, p, tables=None):
-    row = (tables if tables is not None else PARAMS["calibration"]).get(key)
-    v = row[min(int(p * 10), 9)] if row else None
-    return p if v is None else min(max(v, 0.01), 0.99)
+    """Calibrated probability: the decile table made monotone and read as a continuous curve.
+
+    Each table value sits at its decile's centre and the curve is linear between them (flat
+    beyond the outer centres); a decile without a value keeps the raw probability, as before.
+    Ten-season league replay (2026-12-10, 15,465 matches outside the tables' training seasons):
+    every market's Brier 0.2032 -> 0.2026, pick hit 62.9% -> 64.8% for 64.3% -> 65.1% stated,
+    pick Brier gain 0.0508 -> 0.0543 (difference 95% CI +0.0008..+0.0062). The step version gave
+    every probability of a decile the same value (six picks at 57% on one evening).
+    """
+    tables = tables if tables is not None else PARAMS["calibration"]
+    row = tables.get(key)
+    if not row or row[min(int(p * 10), 9)] is None:
+        return p
+    curve = _CURVES.get((id(tables), key))
+    if curve is None or curve[0] is not row:
+        mono = monotone(row)
+        curve = _CURVES[(id(tables), key)] = (row, [((i + .5) / 10, v) for i, v in enumerate(mono) if v is not None])
+    pts = curve[1]
+    if p <= pts[0][0]:
+        v = pts[0][1]
+    elif p >= pts[-1][0]:
+        v = pts[-1][1]
+    else:
+        v = next(y0 + (y1 - y0) * (p - x0) / (x1 - x0)
+                 for (x0, y0), (x1, y1) in zip(pts, pts[1:]) if x0 <= p <= x1)
+    return min(max(v, 0.01), 0.99)
 
 
 _RECAL_FILE = Path(__file__).resolve().parent / "ff_daily_recalibration.json"

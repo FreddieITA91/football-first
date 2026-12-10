@@ -235,6 +235,25 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ContinuousCalibration(unittest.TestCase):
+    TABLES = {"k": [None, .2, .3, .25, .5, .6, .7, .8, .9, None]}
+
+    def test_decile_centres_match_the_monotone_table_and_values_between_are_linear(self):
+        self.assertAlmostEqual(select.calibrated("k", .15, self.TABLES), .2)
+        self.assertAlmostEqual(select.calibrated("k", .25, self.TABLES), .275)  # .3/.25 pooled.
+        self.assertAlmostEqual(select.calibrated("k", .45, self.TABLES), .5)
+        self.assertAlmostEqual(select.calibrated("k", .50, self.TABLES), .55)
+        self.assertNotEqual(select.calibrated("k", .51, self.TABLES), select.calibrated("k", .58, self.TABLES))
+
+    def test_missing_decile_and_unknown_market_keep_the_raw_probability(self):
+        self.assertEqual(select.calibrated("k", .05, self.TABLES), .05)
+        self.assertEqual(select.calibrated("k", .95, self.TABLES), .95)
+        self.assertEqual(select.calibrated("other", .42, self.TABLES), .42)
+
+    def test_monotone(self):
+        self.assertEqual(select.monotone([.1, None, .4, .3, .5]), [.1, None, .35, .35, .5])
+
+
 class LiveRecalibration(unittest.TestCase):
     RECAL = {"version": "t", "a": 0.1, "b": 0.7, "family_shift": {"1X2": -0.5}}
 
