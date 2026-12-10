@@ -917,7 +917,8 @@ closing-line value now covers corner picks (`corners_over_<line>`, both sides) l
 `/events/live/` and writes `live.json` (score, minute, state per dashboard row). The engine
 comes first: no call when its count for the day plus the live calls would come within what it
 may still need of the daily budget (6 calls per forecast match not yet kicked off, plus 60),
-and never more than 60 live calls a day; the list holds every live match in the world, 200 a
+and never more than 60 live calls a day, or 80 when the engine's count, what it still needs
+and the live calls stay within half the daily budget; the list holds every live match in the world, 200 a
 page, so on busy days a run may read up to three pages; the count is carried in the
 published `live.json`. The page reads it every minute and shows the score next to the
 forecast, with whether the pick would win if the match ended now (goal and result markets
