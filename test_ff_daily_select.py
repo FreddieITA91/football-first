@@ -239,6 +239,16 @@ class PageText(unittest.TestCase):
         self.assertIn("non presente nei feed", text)
 
 
+
+class AlternativesAboveBase(unittest.TestCase):
+    def test_alternatives_put_sides_above_their_base_first(self):
+        rates = dict(select.PARAMS["base_rates"]["SA"])
+        out = select.choose("SA", {"draw": .30, "home": .62, "goals_over_2.5": .40, "btts": .60})
+        alts = out["alternatives"]
+        self.assertTrue(all(a["probability"] >= a["base_rate"] for a in alts[:1]))
+        firsts = [a["probability"] >= a["base_rate"] for a in alts]
+        self.assertEqual(firsts, sorted(firsts, reverse=True))
+
 if __name__ == "__main__":
     unittest.main()
 
