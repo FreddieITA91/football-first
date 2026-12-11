@@ -54,10 +54,11 @@ def card(r, head=True):
     star = " ⭐" if r.get("strong") else ""
     base = f" <i>(base {pct(r['pick_base'])})</i>" if r.get("pick_base") is not None else ""
     lines.append(f"🎯 <b>{esc(r['pick'])}</b> · {pct(r.get('pick_p'))}{base}{star}")
-    if r.get("companion"):
-        lines.append(f"🎯 anche tiri in porta: <b>{esc(r['companion'])}</b>")
-    if isinstance(r.get("book_line"), dict) and r["book_line"].get("text"):
-        lines.append(f"📏 linea bookmaker: {esc(r['book_line']['text'])}")
+    w = r.get("why")
+    if isinstance(w, dict) and w.get("reliability") is not None:
+        lines.append(f"🔎 attendibilità {esc(w.get('family', ''))} {pct(w['reliability'])} · punteggio {w.get('score', 0):.3f}")
+    if r.get("top_scores"):
+        lines.append("🔢 " + " · ".join(f"{esc(s)} {pct(q)}" for s, q in r["top_scores"]))
     if stake(r):
         lines.append(stake(r))
     if all(isinstance(r.get(k), (int, float)) for k in ("p1", "px", "p2")):

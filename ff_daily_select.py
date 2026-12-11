@@ -208,6 +208,12 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None)
         fam = family(key)
         score = (pc - base) ** 2 * PARAMS["reliability"].get(fam, 0.0)
         yes = pc >= 0.5
+        if fam == "Tiri":
+            # Total shots are no longer picked (owner 2026-12-11): bookmakers offer one high line
+            # (team 15.5-18.5) where the engine's lines stop at 13.5, and the engine runs about two
+            # shots below this season's counts. Ten-season replay: hit 64.5% -> 64.1%, mean fair
+            # odds 1.59 -> 1.67; shots on target, 1X2 and team goals take their place.
+            continue
         if not yes and "multigol" in key:
             # "Not 2-3 goals" is no bet anyone offers: a multigol is played only on its range
             # (owner 2026-12-10). Ten-season replay: 0.3% of picks, gain 0.0543 -> 0.0542.
@@ -247,16 +253,7 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None)
             pc = calibrated(key, p, calibration)
             sides[(key, "yes")], sides[(key, "no")] = pc, 1 - pc
     recal = RECALIBRATION if recalibration is None else recalibration
-    # Bookmakers offer one high line for shots (Udinese over 15.5) and lower ones for shots on
-    # target: a shots pick comes with the best shots-on-target read, under the same rules.
-    companion = None
-    if best["family"] == "Tiri":
-        for r in ranked:
-            if r["family"] == "Tiri in porta" and r["probability"] <= MAX_PICK and r["probability"] >= r["base_rate"]:
-                companion = {**r, "raw_probability": r["probability"],
-                             "probability": recalibrate(r["probability"], r["family"], recalibration)}
-                break
-    return {"chosen": best, "strong": readable, "companion": companion,
+    return {"chosen": best, "strong": readable,
             "alternatives": ranked[1:4], "threshold": PARAMS["strong_score"], "probabilities": sides,
             "recalibration": recal.get("version") if recal else None}
 

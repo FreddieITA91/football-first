@@ -67,42 +67,27 @@ def blank(f, names):
             "exp_cards": None, "exp_shots": None, "exp_sot": None, "exp_split": None, "pick": None, "pick_key": None,
             "pick_side": None, "pick_family": None, "pick_p": None, "pick_base": None, "strong": None,
             "score": None, "verdict": "no_price", "odds": None, "min_odds": None, "patterns": "",
-            "alternatives": "", "companion": None, "book_line": None, "applied": None, "issued": None, "first_pick": None, "market_p": None,
+            "alternatives": "", "why": None, "alt": None, "top_scores": None, "applied": None, "issued": None, "first_pick": None, "market_p": None,
             "market_disagree": None, "score_ft": None, "corners": None, "cards": None, "shots": None,
             "sot": None, "hit": None, "pick_return": None, "play_return": None, "source": "", "analysis": None}
 
 
-def book_line(markets, key):
-    """Shots and shots on target: the engine's read at the line a bookmaker would offer.
+def why(c, threshold=None):
+    """Why this market: probability, base rate, the market family's reliability and the score."""
+    fam = c.get("family") or select.family(c["key"])
+    return {"label": page.side_label(c["key"], c["side"]), "family": fam, "p": round(c["probability"], 3),
+            "base": round(c["base_rate"], 3), "reliability": select.PARAMS["reliability"].get(fam, 0.0),
+            "score": round(c["score"], 4), "threshold": threshold}
 
-    Bookmakers quote one line near the middle of the distribution (team shots 15.5 where the
-    engine's lines stop at 13.5): the half line nearest the expected count, read with the
-    same count distribution. None for other markets."""
-    m = re.fullmatch(r"(?:(home|away)_)?(shots|sot)_over_[0-9.]+", key or "")
-    info = markets.get(m.group(2)) if m else None
-    if not isinstance(info, dict) or not info.get("expected"):
-        return None
-    kind, side = m.group(2), m.group(1)
-    model = info.get("model")
-    size = (select.PARAMS["count_models"][kind]["size"] if model == "v2"
-            else ff_markets.COUNT_MODEL[kind]["size"])
+
+def top_scores(lh, la, n=3):
+    """The n most likely final scores from the expected goals (Dixon-Coles, as the engine)."""
     try:
-        dists = [ff_markets.negative_binomial(v, size) for v in info["expected"]]
-    except ValueError:
+        m = ff_markets.score_matrix(lh, la, -0.05)
+    except (ValueError, TypeError):
         return None
-    if side:
-        dist, mean = dists[0 if side == "home" else 1], info["expected"][0 if side == "home" else 1]
-    else:
-        dist, mean = [0.0] * (len(dists[0]) * 2), sum(info["expected"])
-        for x, p in enumerate(dists[0]):
-            for y, q in enumerate(dists[1]):
-                dist[x + y] += p * q
-    line = math.floor(mean) + 0.5  # The half line nearest the mean.
-    over = sum(dist[int(line) + 1:])
-    who = {"home": "Casa ", "away": "Ospite "}.get(side, "")
-    word = page.COUNT_WORD[kind] + ("" if side else " partita")
-    return {"line": line, "over": round(over, 3),
-            "text": f"{who}{'over' if over >= .5 else 'under'} {line} {word} {max(over, 1 - over):.0%}"}
+    cells = sorted(((q, x, y) for x, row in enumerate(m) for y, q in enumerate(row)), reverse=True)[:n]
+    return [[f"{x}-{y}", round(q, 3)] for q, x, y in cells]
 
 
 def chosen(markets, prof):
@@ -127,6 +112,10 @@ def fill(row, p):
                patterns=", ".join(page.PATTERN_LABEL.get(t, t) for t in sel.get("patterns", [])))
     key, side, ch = chosen(markets, prof)
     row.update(pick_key=key, pick_side=side)
+    if row["xg_home"] and row["xg_away"]:
+        row["top_scores"] = top_scores(row["xg_home"], row["xg_away"])
+    # One alternative only, never a total-shots read (no longer picked, see ff_daily_select).
+    alts = [a for a in sel.get("alternatives", []) if (a.get("family") or select.family(a["key"])) != "Tiri"]
     if ch:
         pr = sel.get("price") or {}
         row.update(pick=page.side_label(key, side), pick_family=ch["family"], pick_p=round(ch["probability"], 3),
@@ -135,11 +124,9 @@ def fill(row, p):
                    score=round(ch["score"], 4), verdict=pr.get("verdict", "no_price"), odds=pr.get("odds"),
                    min_odds=round(pr["min_odds"], 2) if pr.get("min_odds") else None,
                    alternatives=" · ".join(f"{page.side_label(a['key'], a['side'])} {a['probability']:.0%}"
-                                           for a in sel.get("alternatives", [])[:3]))
-        cp = sel.get("companion")
-        if cp:
-            row["companion"] = f"{page.side_label(cp['key'], cp['side'])} {cp['probability']:.0%}"
-        row["book_line"] = book_line(markets, key)
+                                           for a in alts[:1]))
+        row["why"] = why(ch, sel.get("threshold"))
+        row["alt"] = why(alts[0]) if alts else None
         mv = sel.get("market_view")
         if mv:
             row.update(market_p=round(mv["probability"], 3), market_disagree=int(bool(mv["disagree"])))
