@@ -948,3 +948,16 @@ match over (kick-off + 130 min) with no final score in `live.json` is now read f
 competition's finished results on Bzzoiro: one call per competition, at most every 30
 minutes, within the same budget rule as the live calls. Cause: on 2026-12-10 the 18:45
 matches ran while the live parser still expected `results` instead of `events`.
+
+## Shots: shots-on-target companion and the bookmaker line (2026-12-11)
+
+Bookmakers quote one, high line for team shots (e.g. 15.5 / 18.5) where the engine's team
+lines stop at 13.5, so a shots pick is rarely on offer. When the pick is a shots market,
+`choose()` also returns the best shots-on-target read under the same rules (cap 75%, above
+base) as `companion`, and the page reads the pick at the half line nearest the expected
+count (`book_line`), with the same count distribution. That reading sits near 50% by
+construction and is information, not a pick. Note: the engine's expected shots run about
+two below this season's actual counts (Serie A 25.7 vs 29.0), and below bookmaker lines.
+
+The header has two buttons: page rebuild (mode `dashboard`) and engine cycle (mode `cycle`).
+The page holds no token: both open GitHub's own Run workflow page with the steps.
