@@ -72,6 +72,9 @@ select,input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-ra
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
 .note{font-size:13px;color:var(--mute);border-left:3px solid var(--line);padding-left:10px}
 .ai{white-space:pre-wrap}svg text{fill:var(--mute);font-size:11px}
+.step{display:grid;grid-template-columns:34px 1fr;gap:12px}.step h3{margin:2px 0 8px}
+.sn{width:30px;height:30px;border-radius:50%;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
+.st{margin-top:8px;line-height:1.55}.st b{color:var(--ink)}ol.ex li{margin:4px 0}
 .empty-state{padding:22px;text-align:center;color:var(--mute)}
 .yes{color:var(--ok);font-weight:600}.no{color:var(--ko);font-weight:600}td.src{font-size:12px}
 </style>
@@ -85,6 +88,7 @@ select,input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-ra
     <button data-s="ricalibrazione">Ricalibrazione</button>
     <button data-s="copertura">Copertura</button>
     <button data-s="salute">Strategia e salute</button>
+    <button data-s="presentazione">Presentazione</button>
   </nav>
 </div></header>
 <main class="wrap">
@@ -93,6 +97,7 @@ select,input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-ra
   <section id="ricalibrazione"></section>
   <section id="copertura"></section>
   <section id="salute"></section>
+  <section id="presentazione"></section>
   <p class="note">Registro di ricerca in modalità ombra: probabilità del modello, non consigli di gioco. La pagina si rigenera a ogni ciclo del motore su GitHub Actions.</p>
 </main>
 <script id="ffdata" type="application/json">/*__DATA__*/null</script>
@@ -481,6 +486,126 @@ function pickNow(key, side, s, t) {
   window.ffLiveLoad = () => last ? paint(last) : load();
   load(); setInterval(load, 60 * 1000);
   document.addEventListener("visibilitychange", load);
+})();
+
+// ---------------- Presentazione: il motore passo per passo
+(function () {
+  const el = $("#presentazione");
+  const box = (x, y, w, h, t, s, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="${c || "var(--chip)"}" stroke="var(--line)"/><text x="${x + w / 2}" y="${y + h / 2 - (s ? 3 : -4)}" text-anchor="middle" style="fill:var(--ink);font-size:12px;font-weight:600">${t}</text>${s ? `<text x="${x + w / 2}" y="${y + h / 2 + 12}" text-anchor="middle">${s}</text>` : ""}`;
+  const arrow = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--mute)" stroke-width="1.5" marker-end="url(#ah)"/>`;
+  const svg = (w, h, body) => `<svg viewBox="0 0 ${w} ${h}" width="100%" style="max-width:${w}px"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--mute)"/></marker></defs>${body}</svg>`;
+  const step = (n, title, img, text) => `<div class="card step"><div class="sn">${n}</div><div><h3>${title}</h3>${img}<div class="small st">${text}</div></div></div>`;
+
+  // 1. The day's rhythm.
+  const T = h => 30 + (h / 24) * 640;
+  let tl = `<line x1="30" y1="60" x2="670" y2="60" stroke="var(--line)" stroke-width="6" stroke-linecap="round"/>`;
+  [0, 6, 12, 18, 24].forEach(h => tl += `<text x="${T(h)}" y="84" text-anchor="middle">${String(h % 24).padStart(2, "0")}:00</text>`);
+  tl += `<rect x="${T(8)}" y="54" width="${T(23.9) - T(8)}" height="12" rx="6" fill="var(--acc)" opacity=".18"/>`;
+  [[8, "08:00 mattino", "calendario, quote, notizie → pronostici del giorno", "var(--acc)"], [14, "−55′ da ogni partita", "formazioni, assenze, quote → revisione", "var(--warn)"], [23.9, "23:55 notte", "risultati e statistiche", "var(--ok)"]].forEach(([h, a, b, c], i) =>
+    tl += `<circle cx="${T(h)}" cy="60" r="9" fill="${c}"/><text x="${T(h)}" y="${i === 1 ? 112 : 30}" text-anchor="${i === 2 ? "end" : "middle"}" style="fill:var(--ink);font-weight:600;font-size:12px">${a}</text><text x="${T(h)}" y="${i === 1 ? 127 : 44}" text-anchor="${i === 2 ? "end" : "middle"}">${b}</text>`);
+  tl += `<text x="690" y="112" text-anchor="end">🔴 punteggi live ogni 10′</text><text x="690" y="127" text-anchor="end">durante le partite</text>`;
+  const s1 = step(1, "Il ritmo della giornata", svg(700, 140, tl),
+    `GitHub avvia il motore <b>ogni 10 minuti</b>; quasi sempre non c'è nulla da fare ed esce senza chiamate. Tre momenti contano:
+     <b>08:00</b> (ora italiana) emette i pronostici di tutte le partite del giorno, mai il giorno prima;
+     <b>55 minuti prima</b> di ogni partita li rivede <b>una sola volta</b> con formazioni, assenze e quote fresche (senza formazioni, a −25′ rivede comunque);
+     <b>23:55</b> raccoglie risultati e statistiche e chiude i pronostici. Nel frattempo la pagina legge i punteggi live.`);
+
+  // 2. Sources.
+  let src = "";
+  [["Football-Data.org", "calendario e risultati", 10], ["football-data.co.uk", "storico, statistiche, quote", 70], ["Bzzoiro (BSD)", "formazioni, assenze, quote", 130], ["Bzzoiro coppe", "EL/ECL, statistiche, live", 190]].forEach(([a, b, y]) => src += box(10, y, 210, 48, a, b) + arrow(222, y + 24, 318, 128));
+  src += box(320, 98, 150, 60, "Archivio privato", "prove con impronta", "var(--card)") + arrow(472, 128, 528, 128) + box(530, 98, 160, 60, "Motore", "solo dati verificati", "var(--card)");
+  const s2 = step(2, "Le fonti dei dati", svg(700, 250, src),
+    `Ogni dato entra come <b>prova</b> con fonte, orario e impronta (hash), conservata in un archivio privato: un dato senza fonte autorizzata viene scartato.
+     Campionati: Serie A, Premier, Liga, Bundesliga, Ligue 1, Eredivisie, Primeira Liga, Championship, Champions; coppe: Europa e Conference League.
+     Bzzoiro ha <b>600 richieste al giorno</b> (il cerchio in alto): prima il motore, poi i punteggi live, e solo se avanza molto.
+     Le quote di Bzzoiro sono una <b>media dei bookmaker</b> (1X2, Over/Under 1.5–3.5, Gol/NoGol, angoli totali).`);
+
+  // 3. 1X2 profiles.
+  let pf = "";
+  [["base", "gol fatti/subiti casa-trasferta"], ["xG", "65% gol + 35% xG"], ["forza", "rating con decadimento"], ["mercato", "quote senza margine"]].forEach(([a, b], i) => pf += box(10 + i * 172, 10, 160, 48, a, b) + arrow(90 + i * 172, 60, 350, 104));
+  pf += box(230, 106, 240, 46, "1X2 applicato", "mercato, se c'è una quota", "var(--card)");
+  pf += `<text x="350" y="178" text-anchor="middle">coppe: solo quota (market_only) o profilo del club (cup_only), mai l'adattamento da campionato</text>`;
+  const s3 = step(3, "Le probabilità 1-X-2", svg(700, 190, pf),
+    `Il motore calcola più <b>profili</b> indipendenti: <b>base</b> (Poisson sui gol fatti e subiti in casa e in trasferta), <b>xG</b>, <b>forza</b> (rating con decadimento 0.01 e prior 4), <b>blend</b> (base+forza), <b>mercato</b> (quota media senza il margine del bookmaker) e <b>combinato</b> (80% mercato + 20% modello).
+     Se c'è una quota si usa il <b>mercato</b>: sulla stagione il suo errore (Brier 0.581) batte ogni modello (blend 0.607). Gli altri profili restano come confronto («accordo tra i modelli») e vengono valutati ogni giorno.`);
+
+  // 4. Score matrix.
+  let mx = "";
+  const lh = 1.7, la = 1.0, ps = l => { const p = []; let f = Math.exp(-l); for (let n = 0; n < 6; n++) { p.push(f); f *= l / (n + 1); } return p; };
+  const PH = ps(lh), PA = ps(la);
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) { const q = PH[i] * PA[j]; mx += `<rect x="${60 + j * 34}" y="${30 + i * 26}" width="32" height="24" rx="3" fill="${i > j ? "#2f81f7" : i === j ? "#8b949e" : "#d1242f"}" opacity="${.12 + Math.min(.85, q * 7)}"/><text x="${76 + j * 34}" y="${46 + i * 26}" text-anchor="middle" style="font-size:10px;fill:var(--ink)">${(q * 100).toFixed(0)}</text>`; }
+  for (let k = 0; k < 6; k++) mx += `<text x="${76 + k * 34}" y="22" text-anchor="middle">${k}</text><text x="48" y="${46 + k * 26}" text-anchor="end">${k}</text>`;
+  mx += `<text x="162" y="10" text-anchor="middle">gol ospite</text><text x="14" y="110" transform="rotate(-90 14 110)" text-anchor="middle">gol casa</text>`;
+  mx += arrow(275, 105, 345, 105);
+  [["Over/Under 0.5–4.5", "somma delle celle sopra/sotto la linea"], ["Multigol 1-3, 2-4…", "celle con totale nell'intervallo"], ["Gol squadra", "righe o colonne della squadra"], ["Gol/NoGol", "celle con entrambe ≥ 1"]].forEach(([a, b], i) => mx += box(350, 14 + i * 46, 340, 40, a, b));
+  const s4 = step(4, "Dai gol attesi a tutti i mercati del gol", svg(700, 200, mx),
+    `Dal 1X2 e dall'Over 2.5 quotati il motore ricava i <b>gol attesi impliciti</b> di ciascuna squadra (ricerca deterministica che riproduce le quote), poi costruisce la <b>matrice dei risultati</b> (Poisson con correzione Dixon-Coles ρ = −0.05). Esempio qui sopra: casa 1.7, ospite 1.0 (numeri = % di ogni risultato; blu vince la casa, grigio pareggio, rosso ospite).
+     Ogni mercato del gol è una somma di celle: così Over, multigol, gol squadra e Gol/NoGol sono <b>coerenti tra loro</b>.
+     <b>Angoli, cartellini, tiri e tiri in porta</b> hanno modelli a parte (regressione di Poisson sullo storico in casa/trasferta dei due club, un segnale incrociato — tiri per gli angoli, falli per i cartellini — e la forza ricavata dalla quota).`);
+
+  // 5. Selection.
+  const REL = {"1X2": .814, "Tiri": .591, "Gol squadra": .513, "Tiri in porta": .449, "Angoli": .409, "BTTS": .355, "Over/Under gol": .212, "Cartellini": .141, "Multigol": 0};
+  let rl = "";
+  Object.entries(REL).forEach(([k, v], i) => rl += `<text x="130" y="${22 + i * 22}" text-anchor="end" style="fill:var(--ink)">${k}</text><rect x="138" y="${10 + i * 22}" width="${v * 300}" height="16" rx="3" fill="var(--acc)" opacity=".75"/><text x="${144 + v * 300}" y="${22 + i * 22}">${v.toFixed(2)}</text>`);
+  rl += `<rect x="470" y="20" width="220" height="150" rx="8" fill="var(--chip)" stroke="var(--line)"/><text x="580" y="44" text-anchor="middle" style="fill:var(--ink);font-weight:600">punteggio di ogni esito</text><text x="580" y="74" text-anchor="middle" style="fill:var(--ink);font-size:14px">(p − base)² × affidabilità</text><text x="580" y="104" text-anchor="middle">p = probabilità calibrata</text><text x="580" y="122" text-anchor="middle">base = frequenza storica</text><text x="580" y="152" text-anchor="middle">⭐ se il migliore ≥ 0.068</text>`;
+  const s5 = step(5, "La scelta del pronostico", svg(700, 210, rl),
+    `Per ogni partita il motore valuta <b>tutti gli esiti</b> (1X2, doppie, gol, multigol, angoli, cartellini, tiri…). Ogni probabilità viene prima <b>calibrata</b> (tabelle per decili apprese su 4.116 partite di sei campionati), poi riceve un punteggio: quanto si allontana dalla <b>frequenza storica</b> dell'esito, pesato per l'<b>affidabilità</b> che quella famiglia di mercato ha dimostrato fuori campione (barre a sinistra).
+     Il pronostico è l'esito col punteggio più alto che rispetta tre regole: <b>probabilità ≤ 75%</b> (un 86% paga troppo poco), <b>sopra la sua frequenza storica</b> (un 1X al 54% dove di solito esce al 72% è una lettura <i>contro</i>), <b>mai «multigol NO»</b>. Le alternative sono le successive, prima quelle sopra la base.
+     <b>⭐ segnale forte</b> quando il punteggio migliore supera 0.068: partita leggibile.`);
+
+  // 6. Recalibration.
+  const lg = p => Math.log(p / (1 - p)), sg = x => 1 / (1 + Math.exp(-x)), X = p => 60 + (p - .4) / .5 * 300, Y = p => 190 - (p - .4) / .5 * 170;
+  let rc = `<line x1="${X(.4)}" y1="${Y(.4)}" x2="${X(.9)}" y2="${Y(.9)}" stroke="var(--mute)" stroke-dasharray="4 4"/>`;
+  [.4, .5, .6, .7, .8, .9].forEach(t => rc += `<text x="${X(t)}" y="206" text-anchor="middle">${t * 100}%</text><text x="52" y="${Y(t) + 4}" text-anchor="end">${t * 100}%</text>`);
+  const pts = []; for (let p = .4; p <= .9; p += .01) pts.push(`${X(p)},${Y(sg(.1018 + .6966 * lg(p)))}`);
+  rc += `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--acc)" stroke-width="2.5"/>`;
+  rc += `<text x="380" y="40" style="fill:var(--ink);font-weight:600">stimato → mostrato</text><text x="380" y="60">p' = σ(0.10 + 0.70 · logit p + spostamento famiglia)</text><text x="380" y="84">Over/Under gol −0.35 · Tiri in porta −0.30</text><text x="380" y="102">Cartellini −0.10 · Gol/NoGol −0.06 · 1X2 −0.03</text><text x="380" y="120">Gol squadra +0.02 · Tiri +0.10 · Angoli +0.11</text><text x="380" y="150">appresa su 806 pronostici chiusi,</text><text x="380" y="166">tirata verso «nessuna correzione»</text>`;
+  const s6 = step(6, "La ricalibrazione continua", svg(700, 215, rc),
+    `La probabilità che vedi è <b>ricalibrata</b> sui pronostici già verificati: se il motore dice 75% ma quegli esiti escono il 70% delle volte, la curva lo riporta giù (linea blu sotto la diagonale). Il metodo (Platt + spostamento per famiglia) è <b>prudente</b>: tira i parametri verso «nessuna correzione», così una sola serata non li sposta. La scheda «Ricalibrazione» mostra ogni giorno cosa cambierebbe con i nuovi risultati.`);
+
+  // 7. Price.
+  let pr = box(10, 40, 170, 56, "probabilità 62%", "quota equa 1/0.62 = 1.61") + arrow(182, 68, 238, 68) + box(240, 40, 200, 56, "quota minima", "max(1.61 × 1.07, 1.30) = 1.73") + arrow(442, 68, 498, 68);
+  pr += box(500, 8, 190, 50, "quota ≥ 1.73", "💶 GIOCATA", "rgba(26,127,55,.18)") + box(500, 78, 190, 50, "quota più bassa", "senza valore", "rgba(207,34,46,.14)");
+  const s7 = step(7, "Il controllo del prezzo", svg(700, 140, pr),
+    `Un pronostico probabile non è per forza una buona giocata. È <b>giocata</b> solo se la quota trovata è almeno la <b>quota equa × 1.07</b> (margine di sicurezza per l'errore del modello) e almeno <b>1.30</b> (sotto, nel test su 10 stagioni, si perdeva il 3.3%).
+     Senza quota per quel mercato il motore indica la <b>quota minima</b> da cercare. Nota onesta: il test contro Pinnacle mostra che battere le quote di chiusura è molto difficile; il registro serve a misurarlo.`);
+
+  // 8. Revision and checks.
+  let rv = "";
+  [["−55′", "formazioni ufficiali"], ["assenze", "infortuni, squalifiche"], ["quote", "movimento ≥ 3 punti"]].forEach(([a, b], i) => rv += box(10 + i * 150, 20, 140, 50, a, b) + arrow(80 + i * 150, 72, 340, 116));
+  rv += box(240, 118, 200, 46, "revisione unica", "prima stima conservata", "var(--card)") + arrow(442, 141, 498, 141) + box(500, 118, 190, 46, "23:55 verifica", "preso / mancato, Brier, CLV");
+  const s8 = step(8, "Revisione prepartita e verifica", svg(700, 175, rv),
+    `A 55 minuti dal via il motore rilegge formazioni, assenze e quote e <b>rivede il pronostico una volta</b>; la prima stima resta visibile («prima stima: …»). Un profilo «assenze» (attacco −30% per i titolari mancanti) viene calcolato e valutato ma non ancora applicato.
+     Dopo la partita: <b>preso/mancato</b>, errore di Brier, <b>CLV</b> (se la quota presa batteva quella di chiusura). Questi numeri alimentano «Esito vs pronostico», la ricalibrazione e la scheda «Strategia e salute». Le notifiche Telegram mandano le stesse schede.`);
+
+  // 9. Patterns.
+  const s9 = step(9, "Le icone e il tipo di partita", `<div class="legend" style="font-size:14px;margin:6px 0"><span>⭐ forte</span><span>💪 favorito netto</span><span>⚽ da gol</span><span>🟨 tesa</span></div>`,
+    `Etichette con soglie fisse (quinto più alto o più basso delle partite di allenamento): <b>favorito netto</b> se casa o ospite ≥ 60%; <b>equilibrata</b> se casa e ospite distano meno di 12 punti; <b>da gol</b> con almeno 3.2 gol attesi, <b>bloccata</b> sotto 2.5; <b>nervosa</b> con almeno 4.45 cartellini attesi, <b>tranquilla</b> sotto 3.55; <b>fallosa</b> con almeno 25 falli; <b>tanti angoli</b> da 10.1; <b>una squadra domina nei tiri</b> se ne fa oltre il 63%. Descrivono la partita, non decidono il pronostico.`);
+
+  // Worked example on a real forecast.
+  const ex = rows.filter(r => r.origin === "live" && r.pick && r.p1 != null).slice(-40).reverse();
+  const opts = ex.map((r, i) => `<option value="${i}">${esc(r.date)} ${esc(r.time)} · ${esc(r.home)} – ${esc(r.away)}</option>`).join("");
+  el.innerHTML = `<h2>Presentazione: come ragiona il motore</h2>
+    <p class="small">Il percorso completo, dal dato grezzo alla giocata. Valori in vigore all'11 dicembre 2026; in fondo lo stesso percorso su una partita vera.</p>
+    ${s1}${s2}${s3}${s4}${s5}${s6}${s7}${s8}${s9}
+    <div class="card"><h3>Esempio su una partita vera</h3>${ex.length ? `<label class="small">Partita <select id="exSel">${opts}</select></label><div id="exBody"></div>` : '<p class="small">Nessun pronostico live ancora.</p>'}</div>`;
+  function example() {
+    const r = ex[+$("#exSel", el).value]; if (!r) return;
+    const edge = r.pick_base != null ? r.pick_p - r.pick_base : null, fair = 1 / r.pick_p;
+    const li = [
+      `<b>Dati</b>: ${esc(r.competition)}, ${esc(fmtDate(r.date))} ore ${esc(r.time)} · origine ${ORIGIN[r.origin]}${r.analysis && r.analysis.lineups ? ` · formazioni: ${esc(r.analysis.lineups)}` : ""}.`,
+      `<b>1X2</b> (profilo ${esc(r.applied || "–")}): 1 ${pct(r.p1)} · X ${pct(r.px)} · 2 ${pct(r.p2)}.`,
+      r.xg_home != null ? `<b>Gol attesi</b>: ${num(r.xg_home, 1)} – ${num(r.xg_away, 1)} (totale ${num(r.xg_home + r.xg_away, 1)}).` : "",
+      r.exp_corners != null ? `<b>Conteggi attesi</b>: angoli ${num(r.exp_corners, 1)}, cartellini ${num(r.exp_cards, 1)}, tiri ${num(r.exp_shots, 1)}.` : `<b>Conteggi attesi</b>: non disponibili per questa partita.`,
+      r.patterns ? `<b>Tipo di partita</b>: ${esc(r.patterns)}.` : "",
+      `<b>Scelta</b>: «${esc(r.pick)}» (${esc(r.pick_family || "")}) al ${pct(r.pick_p)}${r.pick_base != null ? ` contro una frequenza storica del ${pct(r.pick_base)} → ${edge >= 0 ? "+" : ""}${(edge * 100).toFixed(0)} punti` : ""}${r.strong ? ", ⭐ segnale forte" : ""}.`,
+      r.alternatives ? `<b>Alternative scartate</b>: ${esc(r.alternatives)}.` : "",
+      `<b>Prezzo</b>: quota equa ${num(fair)}, minima per giocarla ${num(r.min_odds)}${r.odds ? `; trovata ${num(r.odds)} → ${VERD[r.verdict] || esc(r.verdict)}` : "; nessuna quota per questo mercato"}.`,
+      r.first_pick ? `<b>Revisione</b>: prima stima «${esc(r.first_pick)}».` : "",
+      `<b>Esito</b>: ${outcome(r)}`];
+    $("#exBody", el).innerHTML = `<ol class="ex">${li.filter(Boolean).map(x => `<li>${x}</li>`).join("")}</ol>`;
+  }
+  if (ex.length) { $("#exSel", el).onchange = example; example(); }
 })();
 
 // ---------------- Nuova versione: ricarica da sola
