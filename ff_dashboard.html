@@ -202,7 +202,9 @@ function poisson(lam, top) {
   return p;
 }
 function pickRange(r, subject) {
-  const key = r.pick_key || "", who = (key.match(/^(home|away)_/) || [])[1] || "total";
+  const key = r.pick_key || "";
+  if (!/^((home|away)_)?(over|multigol)_|^goals_over_|^multigol_/.test(key)) return null;  // Goals markets only.
+  const who = (key.match(/^(home|away)_/) || [])[1] || "total";
   if (who !== subject || !(r.strong || r.pick_p >= .65)) return null;
   const over = key.match(/(?:^|_)over_(\d+\.5)$/), mg = key.match(/multigol_(\d+)-(\d+)$/), yes = r.pick_side === "yes";
   if (over) return n => (n > +over[1]) === yes;
@@ -223,11 +225,20 @@ function goalBar(r) {
   const home = pH.map((q, n) => cell(n, q, n === kH, "home", inH)).join("");
   const away = pA.map((q, n) => cell(n, q, n === kA, "away", inA)).reverse().join("").replace("<div ", '<div data-sep="1" ');
   const xH = (Math.min(r.xg_home, kH) + .5) / C * 100, xA = (kH + 1 + kA - Math.min(r.xg_away, kA) + .5) / C * 100;
-  const tag = (side, inR) => inR ? ` · 🟩 ${esc(r.pick)} ${pct(r.pick_p)}` : "";
+  const tag = (side, inR) => inR ? ` · 🟩 ${esc(r.pick)} ${pct(r.pick_p)} · ` : "";
   const teamBar = `<div class="gcap"><span><span class="dot" style="background:#2f81f7"></span>${esc(r.home)} <b>${num(r.xg_home, 1)}</b>${tag("home", inH)}</span>
       <span>${tag("away", inA)}<b>${num(r.xg_away, 1)}</b> ${esc(r.away)} <span class="dot" style="background:#d1242f"></span></span></div>
     <div class="gbar teams2" style="grid-template-columns:repeat(${C},1fr)"><span class="mk" style="left:${xH}%;border-top-color:#2f81f7" title="${esc(r.home)}: attesi ${num(r.xg_home, 1)}"></span><span class="mk" style="left:${xA}%;border-top-color:#d1242f" title="${esc(r.away)}: attesi ${num(r.xg_away, 1)}"></span>${home}${away}</div>`;
   return totalBar + teamBar;
+}
+
+// Why a market: its edge over the base rate, weighted by how reliable that market family proved.
+function whyText(w) {
+  const e = (w.p - w.base) * 100;
+  return `frequenza storica ${pct(w.base)} (${e >= 0 ? "+" : ""}${e.toFixed(0)} pt) · attendibilità ${esc(w.family)} ${pct(w.reliability)} · punteggio ${num(w.score, 3)}${w.threshold ? (w.score >= w.threshold ? " ⭐" : ` (⭐ da ${num(w.threshold, 3)})`) : ""}`;
+}
+function scoresLine(r) {
+  return r.top_scores ? `<p class="small">🔢 Risultati più probabili: ${r.top_scores.map(([s, q]) => `<b>${esc(s)}</b> ${pct(q)}`).join(" · ")}</p>` : "";
 }
 
 function matchBody(r) {
@@ -239,8 +250,8 @@ function matchBody(r) {
         `<div><b>${num(v, 1)}</b>${n}${r.exp_split && r.exp_split[k] ? `<div class="small">${num(r.exp_split[k][0], 1)} + ${num(r.exp_split[k][1], 1)}</div>` : ""}</div>`).join("")}</div>`
     : `<p class="small">Angoli, cartellini e tiri attesi: non disponibili${/Europa|Conference|Champions/.test(r.competition || "") ? " per le coppe europee (statistiche delle loro partite in raccolta)" : " (storico statistiche insufficiente)"}.</p>`;
   const pickBox = r.pick ? `<div class="pick"><b>${esc(r.pick)}</b> · ${pct(r.pick_p)} <span class="small">${esc(r.pick_family || "")}${r.pick_base != null ? ` · base ${pct(r.pick_base)}` : ""}</span>
-      ${r.companion ? `<div class="small">🎯 anche tiri in porta: <b>${esc(r.companion)}</b></div>` : ""}
-      ${r.book_line ? `<div class="small">📏 alla linea tipica dei bookmaker (${num(r.book_line.line, 1)}): ${esc(r.book_line.text)}, lettura vicina al 50%</div>` : ""}
+      ${r.why ? `<div class="small">perché: ${whyText(r.why)}</div>` : ""}
+      ${r.alt ? `<div class="small" style="margin-top:4px">↪️ alternativa: <b>${esc(r.alt.label)}</b> ${pct(r.alt.p)} · ${whyText(r.alt)}</div>` : ""}
       ${r.first_pick ? `<div class="small">prima stima: ${esc(r.first_pick)}</div>` : ""}</div>` : "";
   let prof = "";
   if (r.analysis && r.analysis.profiles) {
@@ -248,9 +259,9 @@ function matchBody(r) {
       Object.entries(r.analysis.profiles).map(([n, p]) => `<tr><td>${esc(n)}${n === r.applied ? " ★" : ""}</td><td class="n">${pct(p.home)}</td><td class="n">${pct(p.draw)}</td><td class="n">${pct(p.away)}</td><td class="n">${pct(p.total_ge_3)}</td><td class="n">${pct(p.both_score)}</td></tr>`).join("") + "</table></div>";
   }
   const txt = analysis(r);
-  return `<div class="body">${bar}${goalBar(r)}${pickBox}${st}
+  return `<div class="body">${bar}${goalBar(r)}${scoresLine(r)}${pickBox}${st}
       ${txt ? `<p class="small">${esc(txt)}</p>` : ""}
-      ${r.alternatives ? `<p class="small">Alternative: ${esc(r.alternatives)}</p>` : ""}${prof}
+      ${r.alternatives && !r.alt ? `<p class="small">Alternativa: ${esc(r.alternatives)}</p>` : ""}${prof}
       ${r.source ? `<p class="small">${esc(r.source)} · origine: ${ORIGIN[r.origin] || esc(r.origin)}</p>` : `<p class="small">origine: ${ORIGIN[r.origin] || esc(r.origin)}</p>`}</div>`;
 }
 
@@ -570,13 +581,14 @@ function pickNow(key, side, s, t) {
      <b>Angoli, cartellini, tiri e tiri in porta</b> hanno modelli a parte (regressione di Poisson sullo storico in casa/trasferta dei due club, un segnale incrociato — tiri per gli angoli, falli per i cartellini — e la forza ricavata dalla quota).`);
 
   // 5. Selection.
-  const REL = {"1X2": .814, "Tiri": .591, "Gol squadra": .513, "Tiri in porta": .449, "Angoli": .409, "BTTS": .355, "Over/Under gol": .212, "Cartellini": .141, "Multigol": 0};
+  const REL = {"1X2": .814, "Tiri (esclusi)": .591, "Gol squadra": .513, "Tiri in porta": .449, "Angoli": .409, "BTTS": .355, "Over/Under gol": .212, "Cartellini": .141, "Multigol": 0};
   let rl = "";
   Object.entries(REL).forEach(([k, v], i) => rl += `<text x="130" y="${22 + i * 22}" text-anchor="end" style="fill:var(--ink)">${k}</text><rect x="138" y="${10 + i * 22}" width="${v * 300}" height="16" rx="3" fill="var(--acc)" opacity=".75"/><text x="${144 + v * 300}" y="${22 + i * 22}">${v.toFixed(2)}</text>`);
   rl += `<rect x="470" y="20" width="220" height="150" rx="8" fill="var(--chip)" stroke="var(--line)"/><text x="580" y="44" text-anchor="middle" style="fill:var(--ink);font-weight:600">punteggio di ogni esito</text><text x="580" y="74" text-anchor="middle" style="fill:var(--ink);font-size:14px">(p − base)² × affidabilità</text><text x="580" y="104" text-anchor="middle">p = probabilità calibrata</text><text x="580" y="122" text-anchor="middle">base = frequenza storica</text><text x="580" y="152" text-anchor="middle">⭐ se il migliore ≥ 0.068</text>`;
   const s5 = step(5, "La scelta del pronostico", svg(700, 210, rl),
     `Per ogni partita il motore valuta <b>tutti gli esiti</b> (1X2, doppie, gol, multigol, angoli, cartellini, tiri…). Ogni probabilità viene prima <b>calibrata</b> (tabelle per decili apprese su 4.116 partite di sei campionati), poi riceve un punteggio: quanto si allontana dalla <b>frequenza storica</b> dell'esito, pesato per l'<b>affidabilità</b> che quella famiglia di mercato ha dimostrato fuori campione (barre a sinistra).
-     Il pronostico è l'esito col punteggio più alto che rispetta tre regole: <b>probabilità ≤ 75%</b> (un 86% paga troppo poco), <b>sopra la sua frequenza storica</b> (un 1X al 54% dove di solito esce al 72% è una lettura <i>contro</i>), <b>mai «multigol NO»</b>. Le alternative sono le successive, prima quelle sopra la base.
+     L'<b>attendibilità</b> è quanto, nel test fuori campione, lo scostamento dalla frequenza storica di quella famiglia si è rivelato reale: 81% per l'1X2, 51% per i gol di squadra, 45% per i tiri in porta, 0 per il multigol. Per questo un 1X2 con +10 punti batte un angoli con +12. Ogni scheda mostra attendibilità e punteggio del pronostico e dell'unica alternativa.
+     Il pronostico è l'esito col punteggio più alto che rispetta queste regole: <b>probabilità ≤ 75%</b> (un 86% paga troppo poco), <b>sopra la sua frequenza storica</b> (un 1X al 54% dove di solito esce al 72% è una lettura <i>contro</i>), <b>mai «multigol NO»</b>, <b>mai i tiri totali</b> (i bookmaker offrono una sola linea alta, 15.5–18.5 per squadra, e il motore stima circa 2 tiri meno del reale: restano solo come informazione). L'alternativa è la successiva, prima quelle sopra la base.
      <b>⭐ segnale forte</b> quando il punteggio migliore supera 0.068: partita leggibile.`);
 
   // 6. Recalibration.
@@ -625,7 +637,9 @@ function pickNow(key, side, s, t) {
       r.exp_corners != null ? `<b>Conteggi attesi</b>: angoli ${num(r.exp_corners, 1)}, cartellini ${num(r.exp_cards, 1)}, tiri ${num(r.exp_shots, 1)}.` : `<b>Conteggi attesi</b>: non disponibili per questa partita.`,
       r.patterns ? `<b>Tipo di partita</b>: ${esc(r.patterns)}.` : "",
       `<b>Scelta</b>: «${esc(r.pick)}» (${esc(r.pick_family || "")}) al ${pct(r.pick_p)}${r.pick_base != null ? ` contro una frequenza storica del ${pct(r.pick_base)} → ${edge >= 0 ? "+" : ""}${(edge * 100).toFixed(0)} punti` : ""}${r.strong ? ", ⭐ segnale forte" : ""}.`,
-      r.alternatives ? `<b>Alternative scartate</b>: ${esc(r.alternatives)}.` : "",
+      r.why ? `<b>Perché questo mercato</b>: ${whyText(r.why)}.` : "",
+      r.alt ? `<b>Alternativa</b>: «${esc(r.alt.label)}» ${pct(r.alt.p)} · ${whyText(r.alt)}.` : (r.alternatives ? `<b>Alternativa</b>: ${esc(r.alternatives)}.` : ""),
+      r.top_scores ? `<b>Risultati più probabili</b>: ${r.top_scores.map(([s, q]) => `${esc(s)} ${pct(q)}`).join(" · ")}.` : "",
       `<b>Prezzo</b>: quota equa ${num(fair)}, minima per giocarla ${num(r.min_odds)}${r.odds ? `; trovata ${num(r.odds)} → ${VERD[r.verdict] || esc(r.verdict)}` : "; nessuna quota per questo mercato"}.`,
       r.first_pick ? `<b>Revisione</b>: prima stima «${esc(r.first_pick)}».` : "",
       `<b>Esito</b>: ${outcome(r)}`];
