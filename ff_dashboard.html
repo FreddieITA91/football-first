@@ -212,7 +212,9 @@ function matchBody(r) {
   const bar = r.p1 == null ? "" : `<div class="bar"><div class="b1" style="flex:${r.p1}">1 ${pct(r.p1)}</div><div class="bx" style="flex:${r.px}">X ${pct(r.px)}</div><div class="b2" style="flex:${r.p2}">2 ${pct(r.p2)}</div></div>`;
   const counts = [r.exp_corners, r.exp_cards, r.exp_shots, r.exp_sot];
   const st = r.p1 == null ? "" : counts.some(v => v != null)
-    ? `<div class="stats"><div><b>${num(r.exp_corners, 1)}</b>angoli</div><div><b>${num(r.exp_cards, 1)}</b>cartellini</div><div><b>${num(r.exp_shots, 1)}</b>tiri</div><div><b>${num(r.exp_sot, 1)}</b>in porta</div></div>`
+    ? `<p class="small" style="margin:8px 0 0">Attesi nella partita (somma delle due squadre${r.exp_split ? ": casa + ospite" : ""}). I tiri totali comprendono quelli in porta.</p>
+      <div class="stats">${[["corners", r.exp_corners, "angoli"], ["cards", r.exp_cards, "cartellini"], ["shots", r.exp_shots, "tiri totali"], ["sot", r.exp_sot, "tiri in porta"]].map(([k, v, n]) =>
+        `<div><b>${num(v, 1)}</b>${n}${r.exp_split && r.exp_split[k] ? `<div class="small">${num(r.exp_split[k][0], 1)} + ${num(r.exp_split[k][1], 1)}</div>` : ""}</div>`).join("")}</div>`
     : `<p class="small">Angoli, cartellini e tiri attesi: non disponibili${/Europa|Conference|Champions/.test(r.competition || "") ? " per le coppe europee (statistiche delle loro partite in raccolta)" : " (storico statistiche insufficiente)"}.</p>`;
   const pickBox = r.pick ? `<div class="pick"><b>${esc(r.pick)}</b> · ${pct(r.pick_p)} <span class="small">${esc(r.pick_family || "")}${r.pick_base != null ? ` · base ${pct(r.pick_base)}` : ""}</span>
       ${r.first_pick ? `<div class="small">prima stima: ${esc(r.first_pick)}</div>` : ""}</div>` : "";

@@ -76,7 +76,7 @@ def match_name(p, names):
     return f"{names.get(p.get('home'), p.get('home', '?'))} – {names.get(p.get('away'), p.get('away', '?'))}"
 
 
-COUNT_WORD = {"corners": "angoli", "cards": "cartellini", "shots": "tiri", "sot": "tiri in porta"}
+COUNT_WORD = {"corners": "angoli", "cards": "cartellini", "shots": "tiri totali", "sot": "tiri in porta"}
 PATTERN_LABEL = {"balanced": "equilibrata", "clear_favourite": "favorito netto", "open": "da gol",
                  "locked": "bloccata", "nervous": "nervosa (molti cartellini attesi)",
                  "calm": "tranquilla (pochi cartellini attesi)", "foul_heavy": "fallosa",
@@ -99,7 +99,7 @@ def market_label(key):
     if parts[0] in side and parts[1] == "multigol":
         return f"{side[parts[0]]} multigol {parts[2]}"
     if parts[0] in COUNT_WORD:
-        return f"Over {parts[-1]} {COUNT_WORD[parts[0]]}"
+        return f"Over {parts[-1]} {COUNT_WORD[parts[0]]} partita"
     if parts[0] in side and parts[1] in COUNT_WORD:
         return f"{side[parts[0]]} over {parts[-1]} {COUNT_WORD[parts[1]]}"
     return key
