@@ -62,7 +62,7 @@ def blank(f, names):
             "date": f"{ko:%Y-%m-%d}", "time": f"{ko:%H:%M}", "kickoff": f["kickoff"],
             "competition": COMP.get(f["competition"], f["competition"]), "home": home, "away": away,
             "p1": None, "px": None, "p2": None, "xg_home": None, "xg_away": None, "exp_corners": None,
-            "exp_cards": None, "exp_shots": None, "exp_sot": None, "pick": None, "pick_key": None,
+            "exp_cards": None, "exp_shots": None, "exp_sot": None, "exp_split": None, "pick": None, "pick_key": None,
             "pick_side": None, "pick_family": None, "pick_p": None, "pick_base": None, "strong": None,
             "score": None, "verdict": "no_price", "odds": None, "min_odds": None, "patterns": "",
             "alternatives": "", "applied": None, "issued": None, "first_pick": None, "market_p": None,
@@ -87,6 +87,8 @@ def fill(row, p):
     row.update(p1=round(prof["home"], 3), px=round(prof["draw"], 3), p2=round(prof["away"], 3),
                xg_home=lam("home_over_0.5"), xg_away=lam("away_over_0.5"), exp_corners=tot("corners"),
                exp_cards=tot("cards"), exp_shots=tot("shots"), exp_sot=tot("sot"), applied=applied,
+               exp_split={k: [round(v, 1) for v in markets[k]["expected"]] for k in ("corners", "cards", "shots", "sot")
+                          if isinstance(markets.get(k), dict) and markets[k].get("expected")} or None,
                patterns=", ".join(page.PATTERN_LABEL.get(t, t) for t in sel.get("patterns", [])))
     key, side, ch = chosen(markets, prof)
     row.update(pick_key=key, pick_side=side)

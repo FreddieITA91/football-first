@@ -221,7 +221,7 @@ class PageText(unittest.TestCase):
     def test_side_labels(self):
         self.assertEqual(page.side_label("home", "no"), "X2")
         self.assertEqual(page.side_label("btts", "no"), "No goal")
-        self.assertEqual(page.side_label("shots_over_24.5", "no"), "Under 24.5 tiri")
+        self.assertEqual(page.side_label("shots_over_24.5", "no"), "Under 24.5 tiri totali partita")
         self.assertEqual(page.side_label("home_sot_over_3.5", "yes"), "Casa over 3.5 tiri in porta")
 
     def test_selection_lines_say_when_not_to_play(self):
