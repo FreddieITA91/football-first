@@ -247,7 +247,16 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None)
             pc = calibrated(key, p, calibration)
             sides[(key, "yes")], sides[(key, "no")] = pc, 1 - pc
     recal = RECALIBRATION if recalibration is None else recalibration
-    return {"chosen": best, "strong": readable,
+    # Bookmakers offer one high line for shots (Udinese over 15.5) and lower ones for shots on
+    # target: a shots pick comes with the best shots-on-target read, under the same rules.
+    companion = None
+    if best["family"] == "Tiri":
+        for r in ranked:
+            if r["family"] == "Tiri in porta" and r["probability"] <= MAX_PICK and r["probability"] >= r["base_rate"]:
+                companion = {**r, "raw_probability": r["probability"],
+                             "probability": recalibrate(r["probability"], r["family"], recalibration)}
+                break
+    return {"chosen": best, "strong": readable, "companion": companion,
             "alternatives": ranked[1:4], "threshold": PARAMS["strong_score"], "probabilities": sides,
             "recalibration": recal.get("version") if recal else None}
 

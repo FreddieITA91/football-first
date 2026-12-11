@@ -15,6 +15,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import sqlite3
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -22,6 +23,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import ff_daily
+import ff_daily_markets as ff_markets
 import ff_daily_page as page
 import ff_daily_select as select
 
@@ -65,9 +67,42 @@ def blank(f, names):
             "exp_cards": None, "exp_shots": None, "exp_sot": None, "exp_split": None, "pick": None, "pick_key": None,
             "pick_side": None, "pick_family": None, "pick_p": None, "pick_base": None, "strong": None,
             "score": None, "verdict": "no_price", "odds": None, "min_odds": None, "patterns": "",
-            "alternatives": "", "applied": None, "issued": None, "first_pick": None, "market_p": None,
+            "alternatives": "", "companion": None, "book_line": None, "applied": None, "issued": None, "first_pick": None, "market_p": None,
             "market_disagree": None, "score_ft": None, "corners": None, "cards": None, "shots": None,
             "sot": None, "hit": None, "pick_return": None, "play_return": None, "source": "", "analysis": None}
+
+
+def book_line(markets, key):
+    """Shots and shots on target: the engine's read at the line a bookmaker would offer.
+
+    Bookmakers quote one line near the middle of the distribution (team shots 15.5 where the
+    engine's lines stop at 13.5): the half line nearest the expected count, read with the
+    same count distribution. None for other markets."""
+    m = re.fullmatch(r"(?:(home|away)_)?(shots|sot)_over_[0-9.]+", key or "")
+    info = markets.get(m.group(2)) if m else None
+    if not isinstance(info, dict) or not info.get("expected"):
+        return None
+    kind, side = m.group(2), m.group(1)
+    model = info.get("model")
+    size = (select.PARAMS["count_models"][kind]["size"] if model == "v2"
+            else ff_markets.COUNT_MODEL[kind]["size"])
+    try:
+        dists = [ff_markets.negative_binomial(v, size) for v in info["expected"]]
+    except ValueError:
+        return None
+    if side:
+        dist, mean = dists[0 if side == "home" else 1], info["expected"][0 if side == "home" else 1]
+    else:
+        dist, mean = [0.0] * (len(dists[0]) * 2), sum(info["expected"])
+        for x, p in enumerate(dists[0]):
+            for y, q in enumerate(dists[1]):
+                dist[x + y] += p * q
+    line = math.floor(mean) + 0.5  # The half line nearest the mean.
+    over = sum(dist[int(line) + 1:])
+    who = {"home": "Casa ", "away": "Ospite "}.get(side, "")
+    word = page.COUNT_WORD[kind] + ("" if side else " partita")
+    return {"line": line, "over": round(over, 3),
+            "text": f"{who}{'over' if over >= .5 else 'under'} {line} {word} {max(over, 1 - over):.0%}"}
 
 
 def chosen(markets, prof):
@@ -101,6 +136,10 @@ def fill(row, p):
                    min_odds=round(pr["min_odds"], 2) if pr.get("min_odds") else None,
                    alternatives=" · ".join(f"{page.side_label(a['key'], a['side'])} {a['probability']:.0%}"
                                            for a in sel.get("alternatives", [])[:3]))
+        cp = sel.get("companion")
+        if cp:
+            row["companion"] = f"{page.side_label(cp['key'], cp['side'])} {cp['probability']:.0%}"
+        row["book_line"] = book_line(markets, key)
         mv = sel.get("market_view")
         if mv:
             row.update(market_p=round(mv["probability"], 3), market_disagree=int(bool(mv["disagree"])))

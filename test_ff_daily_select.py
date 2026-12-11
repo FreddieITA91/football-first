@@ -115,6 +115,14 @@ class Choice(unittest.TestCase):
         self.assertFalse([r for r in shown if "multigol" in r["key"] and r["side"] == "no"])
         self.assertIn(("away_multigol_1-3", "yes"), [(r["key"], r["side"]) for r in shown])
 
+    def test_a_shots_pick_comes_with_the_best_shots_on_target_read(self):
+        probs = {"home": .45, "draw": .28, "away": .27, "away_shots_over_11.5": .68, "away_sot_over_3.5": .62,
+                 "away_sot_over_2.5": .66}
+        out = select.choose("SA", probs)
+        self.assertEqual(out["chosen"]["family"], "Tiri")
+        self.assertEqual((out["companion"]["key"], out["companion"]["side"]), ("away_sot_over_3.5", "yes"))
+        self.assertIsNone(select.choose("SA", {"home": .7, "draw": .2, "away": .1})["companion"])
+
     def test_balanced_match_without_signal_is_weak(self):
         out = select.choose("SA", {"home": .36, "draw": .29, "away": .35, "btts": .52})
         self.assertFalse(out["strong"])

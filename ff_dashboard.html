@@ -39,6 +39,9 @@ main{padding:16px 0 60px}section{display:none}section.on{display:block}
  .mrow .t{grid-area:t}.mrow .tm{grid-area:tm}.mrow .ic{grid-area:ic;justify-self:end}.mrow .cp{grid-area:c}.mrow .pk{grid-area:pk}.mrow .pr{grid-area:pr}.mrow .oc{grid-area:oc}.mrow .more{display:none}}
 .gbar{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin:4px 0 2px;position:relative}
 .gbar div[data-sep]{margin-left:6px}.gbar.teams2 .mk{top:-7px}
+.acts{display:inline-flex;gap:6px}.acts button{width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:16px;cursor:pointer}
+.acts button:hover{border-color:var(--acc)}.actpop{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:8px 0;font-size:14px}
+.actpop ol{margin:6px 0 8px 18px;padding:0}.actpop a.go{display:inline-block;background:var(--acc);color:#fff;border-radius:6px;padding:5px 12px;text-decoration:none;font-weight:600}
 .quota{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);cursor:help}
 .quota i{display:inline-block;width:22px;height:22px;border-radius:50%;border:1px solid var(--line)}
 .gbar div{height:30px;border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;line-height:1.1;color:var(--ink)}
@@ -81,7 +84,9 @@ select,input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-ra
 </head>
 <body>
 <header><div class="wrap">
-  <div class="top"><h1>⚽ FootballFirst</h1><span class="upd" id="upd"></span><span class="quota" id="quota" hidden></span></div>
+  <div class="top"><h1>⚽ FootballFirst</h1><span class="upd" id="upd"></span><span class="quota" id="quota" hidden></span>
+    <span class="acts"><button data-act="dashboard" title="Aggiorna solo la pagina">↻</button><button data-act="cycle" title="Rileggi le fonti e aggiorna i pronostici">⚡</button></span></div>
+  <div class="actpop" id="actpop" hidden></div>
   <nav id="nav">
     <button data-s="calendario" class="on">Calendario</button>
     <button data-s="confronto">Esito vs pronostico</button>
@@ -118,6 +123,23 @@ const rows = D.rows;
 const settled = rows.filter(r => r.hit != null && r.pick_p != null);
 $("#upd").textContent = "Aggiornato " + new Date(D.generated_at).toLocaleString("it-IT", {dateStyle:"short", timeStyle:"short"}) +
   (D.engine_generated_at ? " · ultimo giro motore " + new Date(D.engine_generated_at).toLocaleString("it-IT", {dateStyle:"short", timeStyle:"short"}) : "");
+
+// Run the workflow by hand: the page holds no GitHub token, so it opens GitHub's own "Run workflow".
+(function () {
+  const WF = "https://github.com/FreddieITA91/football-first/actions/workflows/autonomous-shadow.yml";
+  const ACT = {
+    dashboard: ["↻ Aggiorna la pagina", "Ricostruisce la pagina con i dati già salvati: pronostici, risultati, punteggi live, statistiche. Nessuna richiesta a Bzzoiro. Circa 2 minuti.", "dashboard"],
+    cycle: ["⚡ Aggiorna i pronostici", "Il motore rilegge calendario, quote, formazioni e notizie ed emette i pronostici del giorno che mancano, poi ricostruisce la pagina. Un pronostico già emesso cambia solo nella sua revisione a 55 minuti dal via (una volta sola, per non riscriverlo a piacere). Usa richieste Bzzoiro (il cerchio accanto). Circa 5 minuti.", "cycle"]};
+  const pop = document.getElementById("actpop");
+  document.querySelector(".acts").addEventListener("click", e => {
+    const b = e.target.closest("button[data-act]"); if (!b) return;
+    const [t, d, mode] = ACT[b.dataset.act];
+    if (!pop.hidden && pop.dataset.act === b.dataset.act) { pop.hidden = true; return; }
+    pop.dataset.act = b.dataset.act; pop.hidden = false;
+    pop.innerHTML = `<b>${t}</b><p class="small" style="margin:4px 0">${d}</p><ol class="small"><li>apri GitHub (pulsante sotto) e accedi se richiesto;</li><li>premi <b>Run workflow</b>;</li><li>in «mode» scegli <b>${mode}</b> e conferma con <b>Run workflow</b>.</li></ol>
+      <a class="go" href="${WF}" target="_blank" rel="noopener">Apri GitHub</a> <span class="small">Al termine la pagina si ricarica da sola.</span>`;
+  });
+})();
 
 document.getElementById("nav").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
@@ -217,6 +239,8 @@ function matchBody(r) {
         `<div><b>${num(v, 1)}</b>${n}${r.exp_split && r.exp_split[k] ? `<div class="small">${num(r.exp_split[k][0], 1)} + ${num(r.exp_split[k][1], 1)}</div>` : ""}</div>`).join("")}</div>`
     : `<p class="small">Angoli, cartellini e tiri attesi: non disponibili${/Europa|Conference|Champions/.test(r.competition || "") ? " per le coppe europee (statistiche delle loro partite in raccolta)" : " (storico statistiche insufficiente)"}.</p>`;
   const pickBox = r.pick ? `<div class="pick"><b>${esc(r.pick)}</b> · ${pct(r.pick_p)} <span class="small">${esc(r.pick_family || "")}${r.pick_base != null ? ` · base ${pct(r.pick_base)}` : ""}</span>
+      ${r.companion ? `<div class="small">🎯 anche tiri in porta: <b>${esc(r.companion)}</b></div>` : ""}
+      ${r.book_line ? `<div class="small">📏 alla linea tipica dei bookmaker (${num(r.book_line.line, 1)}): ${esc(r.book_line.text)}, lettura vicina al 50%</div>` : ""}
       ${r.first_pick ? `<div class="small">prima stima: ${esc(r.first_pick)}</div>` : ""}</div>` : "";
   let prof = "";
   if (r.analysis && r.analysis.profiles) {
