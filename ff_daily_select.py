@@ -166,6 +166,12 @@ def recalibrate(p, fam, recal=None):
 
 
 MAX_PICK = 0.75  # Highest probability a pick may have; see choose().
+# A straight 1, X or 2 is picked only from MIN_STRAIGHT up; below, the next read takes its place
+# (a double chance, team goals...). Owner approval 2026-12-13. Ten-season league replay: hit
+# 64.1% -> 66.6% (better in 10 of 10 seasons and 6 of 6 leagues), hit x fair odds 1.070 -> 1.080.
+# Live 9-13 Dec: straight "2" under 60% hit 5 of 12.
+MIN_STRAIGHT = 0.58
+STRAIGHT = ("home", "draw", "away")
 DERIVED_PRIOR = 20  # Pseudo-matches of the six-league mean behind a derived base rate.
 DERIVED_MIN = 10
 
@@ -232,8 +238,10 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None)
     # A side stated below its own base rate is a read *against* it (1X at 54% where it usually
     # lands 72%): the pick skips it (owner approval 2026-12-10, docs/daily_shadow.md "Pick above
     # base rate"). Live: 31 such picks hit 45% for 55% stated. Without any, the rule is as before.
-    best = next((r for r in ranked if r["probability"] <= MAX_PICK and r["probability"] >= r["base_rate"]),
-                next((r for r in ranked if r["probability"] <= MAX_PICK), ranked[0]))
+    ok = [r for r in ranked if not (r["key"] in STRAIGHT and r["side"] == "yes" and r["probability"] < MIN_STRAIGHT)]
+    ok = ok or ranked
+    best = next((r for r in ok if r["probability"] <= MAX_PICK and r["probability"] >= r["base_rate"]),
+                next((r for r in ok if r["probability"] <= MAX_PICK), ok[0]))
     ranked.remove(best)
     # Alternatives read the same way as the pick: sides stated above their base rate first
     # ("12 67%" where 12 lands 79% is a read for the draw, not for 12).
