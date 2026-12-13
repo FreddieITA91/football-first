@@ -973,17 +973,24 @@ ranking takes its place (a double chance, team goals...). Owner approval 2026-12
 Live 9-13 December: straight "2" picks under 60% hit 5 of 12; away-side 1X2 picks 13 of 26 for
 61.5% stated. Ten-season league replay (19,581 matches, `raw.json` as above):
 
-| Rule | Hit | Stated | Hit x fair odds |
-|---|---|---|---|
-| Before | 64.1% | 60.4% | 1.070 |
-| Straight 1X2 >= 58% | 66.6% | 62.4% | 1.080 |
-| Straight 1X2 >= 62% | 69.0% | 64.2% | 1.092 |
-| **Straight 1X2 >= 68% (adopted)** | 70.4% | | 1.098 |
-| Straight 1X2 >= 72% | 70.6% | | 1.099 |
+Corrected 2026-12-13 (the first tables above this note came from a filter that did not
+reproduce the engine's ranking and priced picks at fair odds). Rerun through `select.choose`
+itself (recalibration and the 75% cap included), real prices from the CSV, thresholds checked
+on two separate halves:
 
-Raised to 68% the same day (owner: "the strongest return"): above 62% in 10 of 10 seasons; the
-gain is flat beyond. A probability floor of 60% for every pick (hit 73.7%, odds 1.48, 1.088) was
-not adopted: safer picks, lower return.
+| Straight 1X2 minimum | Hit | Priced picks | Return at average odds | At bet365 | 2017-22 / 2022-27 (avg) |
+|---|---|---|---|---|---|
+| none | 64.1% | 51% | -2.3% | -2.9% | -1.4% / -3.1% |
+| 58% | 65.0% | 41% | -2.3% | | -1.6% / -2.9% |
+| 62% | 65.3% | 33% | -1.7% | -2.2% | -0.7% / -2.8% |
+| **68% (kept)** | 65.2% | 25% | -2.1% | -2.6% | -2.1% / -2.2% |
+
+The threshold barely matters; no priced segment (1, X, 2, double chance, over/under 2.5 by
+odds band) returns above zero in both halves. Reason: on priced markets the engine's
+probabilities ARE the de-margined price, so it cannot beat the book there. The page now marks
+each pick as a market read (1X2, over/under, BTTS), a derived read (team goals, multigol: from
+the price, not quoted the same way by the book) or a model read (corners, cards, shots: the
+engine's own estimate, the only place an edge over the bookmaker can exist).
 
 Better in 10 of 10 seasons and in 6 of 6 leagues. Checked and not adopted: blocking "under"
 on shots on target. Ten seasons show those markets calibrated (team over-side stated 60.1%,

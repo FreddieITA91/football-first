@@ -120,6 +120,15 @@ const VERD = {play:"giocata", no_value:"senza valore", no_price:"senza quota"};
 
 if (!D) { document.querySelector("main").innerHTML = '<div class="empty-state">Dati non disponibili.</div>'; throw 0; }
 const rows = D.rows;
+// Where a pick's probability comes from (owner 2026-12-13). Ten-season replay at bet365 prices:
+// market reads return about -2.6% a pick (they ARE the price); model reads are the engine's own.
+const READ = {"1X2": "mercato", "Over/Under gol": "mercato", "BTTS": "mercato",
+  "Gol squadra": "derivata", "Multigol": "derivata",
+  "Angoli": "modello", "Cartellini": "modello", "Tiri": "modello", "Tiri in porta": "modello"};
+const READ_TXT = {mercato: "📊 lettura di mercato: probabilità dalle quote, utile per prendere ma non batte il bookmaker (−2,6% a giocata a quote bet365 su 10 stagioni)",
+  derivata: "🧮 lettura derivata: gol per squadra ricavati dalle quote 1X2 e gol; bet365 li prezza a modo suo, il vantaggio non è misurabile senza quota",
+  modello: "🔬 lettura del modello: stima propria da statistiche di squadra, qui un vantaggio sul bookmaker è possibile"};
+rows.forEach(r => r.read_kind = READ[r.pick_family] || "–");
 const settled = rows.filter(r => r.hit != null && r.pick_p != null);
 $("#upd").textContent = "Aggiornato " + new Date(D.generated_at).toLocaleString("it-IT", {dateStyle:"short", timeStyle:"short"}) +
   (D.engine_generated_at ? " · ultimo giro motore " + new Date(D.engine_generated_at).toLocaleString("it-IT", {dateStyle:"short", timeStyle:"short"}) : "");
@@ -249,7 +258,7 @@ function matchBody(r) {
       <div class="stats">${[["corners", r.exp_corners, "angoli"], ["cards", r.exp_cards, "cartellini"], ["shots", r.exp_shots, "tiri totali"], ["sot", r.exp_sot, "tiri in porta"]].map(([k, v, n]) =>
         `<div><b>${num(v, 1)}</b>${n}${r.exp_split && r.exp_split[k] ? `<div class="small">${num(r.exp_split[k][0], 1)} + ${num(r.exp_split[k][1], 1)}</div>` : ""}</div>`).join("")}</div>`
     : `<p class="small">Angoli, cartellini e tiri attesi: non disponibili${/Europa|Conference|Champions/.test(r.competition || "") ? " per le coppe europee (statistiche delle loro partite in raccolta)" : " (storico statistiche insufficiente)"}.</p>`;
-  const pickBox = r.pick ? `<div class="pick"><b>${esc(r.pick)}</b> · ${pct(r.pick_p)} <span class="small">${esc(r.pick_family || "")}${r.pick_base != null ? ` · base ${pct(r.pick_base)}` : ""}</span>
+  const pickBox = r.pick ? `<div class="pick"><b>${esc(r.pick)}</b> · ${pct(r.pick_p)} <span class="small" title="${esc(READ_TXT[r.read_kind] || "")}">${esc(r.pick_family || "")}${READ_TXT[r.read_kind] ? " · " + READ_TXT[r.read_kind].split(":")[0] : ""}${r.pick_base != null ? ` · base ${pct(r.pick_base)}` : ""}</span>
       ${r.why ? `<div class="small">perché: ${whyText(r.why)}</div>` : ""}
       ${r.alt ? `<div class="small" style="margin-top:4px">↪️ alternativa: <b>${esc(r.alt.label)}</b> ${pct(r.alt.p)} · ${whyText(r.alt)}</div>` : ""}
       ${r.first_pick ? `<div class="small">prima stima: ${esc(r.first_pick)}</div>` : ""}</div>` : "";
@@ -388,7 +397,7 @@ function reliability(bins, bins2) {
       <div class="card"><h3>Per distacco dalla frequenza storica</h3><div class="tbl"><table>${hdrB("distacco")}${byE}</table></div>
         <p class="small">Quanto il pick è stimato sopra la frequenza abituale dell'esito. Un distacco grande indica una lettura insolita, non più sicura.</p></div></div>
       <div class="grid"><div class="card"><h3>Per competizione</h3><table>${hdr("competizione")}${grp("competition")}</table></div>
-      <div class="card"><h3>Per famiglia di mercato</h3><table>${hdr("famiglia")}${grp("pick_family")}</table></div></div>
+      <div class="card"><h3>Per famiglia di mercato</h3><table>${hdr("famiglia")}${grp("pick_family")}</table></div><div class="card"><h3>Per tipo di lettura</h3><table>${hdr("lettura")}${grp("read_kind")}</table><p class="small">📊 mercato: dalle quote, non batte il bookmaker (10 stagioni a quote bet365: −2,6% a giocata). 🧮 derivata: gol squadra dalle quote. 🔬 modello: stima propria (angoli, cartellini, tiri).</p></div></div>
       <h3>Dettaglio (più recenti prima)</h3><div class="tbl"><table><tr><th>data</th><th>partita</th><th>pick</th><th class="n">prob.</th><th class="n">quota</th><th>esito</th><th>origine</th></tr>
       ${srt.slice().reverse().slice(0, 400).map(r => `<tr><td>${esc(r.date)}</td><td>${esc(r.home)} – ${esc(r.away)}<div class="small">${esc(r.competition)}</div></td><td>${esc(r.pick)}</td><td class="n">${pct(r.pick_p)}</td><td class="n">${num(r.odds)}</td><td>${outcome(r)}</td><td><span class="chip">${ORIGIN[r.origin] || r.origin}</span></td></tr>`).join("")}</table></div>`;
   }
