@@ -434,6 +434,46 @@ def evaluate(db, results, conflicts, active, since, now, zone):
     return settled, dict(pending), checks, chosen
 
 
+KEEP_MOVE = 0.02  # See keep_morning_pick().
+
+
+def side_probability(body, key, side):
+    """Raw probability of one market side in a stored forecast (1X2 from the price when there is one)."""
+    profiles, markets = body.get("profiles") or {}, body.get("markets") or {}
+    p = None
+    if key in OUTCOMES:
+        prof = next((profiles[n] for n in ("market_only", "market") if n in profiles), profiles.get(body.get("applied")))
+        p = (prof or {}).get(key)
+    else:
+        p = (markets.get("goals") or {}).get(key)
+        for kind in ("corners", "cards", "shots", "sot"):
+            if p is None and isinstance(markets.get(kind), dict):
+                p = markets[kind].get("probabilities", {}).get(key)
+    if p is None:
+        return None
+    return p if side == "yes" else 1 - p
+
+
+def keep_morning_pick(early, revised):
+    """The pre-match revision keeps the morning pick unless its price moved against it by more than
+    KEEP_MOVE (owner 2026-12-13). Ten-season replay, 2017-22 / 2022-27: picks whose price moved
+    against them hit 66.1% / 67.2% (re-chosen at the close: 69.1% / 71.6%); with the price for them
+    75.1% / 76.3% (re-chosen: 73.3% / 73.4%). Mixed rule: hit 71.1% -> 71.5%, 72.4% -> 73.1%."""
+    before = ((early.get("markets") or {}).get("selection") or {}).get("chosen")
+    after = ((revised.get("markets") or {}).get("selection") or {}).get("chosen")
+    if not before or not after or (before["key"], before["side"]) == (after["key"], after["side"]):
+        return None
+    p0 = side_probability(early, before["key"], before["side"])
+    p1 = side_probability(revised, before["key"], before["side"])
+    if p0 is None or p1 is None or p1 - p0 < -KEEP_MOVE:
+        return None  # Moved against the morning pick (or unknown): the revision's pick stands.
+    kept = dict(revised["markets"]["selection"])
+    kept.update({k: early["markets"]["selection"][k] for k in ("chosen", "alternatives", "strong", "price")
+                 if k in early["markets"]["selection"]})
+    kept["kept_morning"] = {"move": round(p1 - p0, 4), "revision_pick": after}
+    return kept
+
+
 def prematch_check(early, revised, fixture):
     """What changed between the morning forecast and the pre-match revision."""
     before = (early.get("market") or {}).get("fair_1x2")
@@ -568,6 +608,9 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
         if early is not None:
             # One revision with fresher data; the first forecast is kept and scored on its own.
             p["early"] = {k:early[k] for k in ("issued","applied","pick","profiles","markets","market") if k in early}
+            kept = keep_morning_pick(early, p)
+            if kept is not None:
+                p["markets"]["selection"] = kept
             if plan is not None:
                 p["prematch"] = prematch_check(early, p, f)
             db.execute("UPDATE forecasts SET issued=?, body=? WHERE id=?",(now.isoformat(),j(p),key))
