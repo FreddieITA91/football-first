@@ -54,7 +54,11 @@ def fit(rows, fixture, now, field, stamp, window=8):
                         values[metrics["provider"]].append(metrics["metrics"][field])
             by_provider.append(values)
         names = set(by_provider[0]) & set(by_provider[1])
-        providers = sorted(names, key=lambda p: (-min(len(s[p]) for s in by_provider), p))
+        # The source the count models were fitted on first, when it has enough games (2026-12-13:
+        # BSD league stats arrive sooner but may count differently).
+        enough = {p for p in names if min(len(s[p]) for s in by_provider) >= min_n}
+        providers = sorted(names, key=lambda p: (not (p == "football-data-co-uk" and p in enough),
+                                                 -min(len(s[p]) for s in by_provider), p))
         if not providers:
             return None
         name = providers[0]
@@ -257,10 +261,10 @@ def league_counts(rows, fixture, now, stamp, field):
                 or not stamp(r["final_at"]) < now or not stamp(r["observed_at"]) <= now
                 or r["match_id"] == fixture["match_id"]):
             continue
-        values = [m["metrics"][field] for m in r.get("tactical", [])
-                  if field in m["metrics"] and stamp(m["observed_at"]) <= now]
+        values = sorted((m for m in r.get("tactical", []) if field in m["metrics"] and stamp(m["observed_at"]) <= now),
+                        key=lambda m: m.get("provider") != "football-data-co-uk")  # As fit(): the models' source first.
         if values:
-            seen.append(values[0])
+            seen.append(values[0]["metrics"][field])
     if len(seen) < 20:
         prior = markets.COUNT_MODEL[field]["prior"] if field in markets.COUNT_MODEL else select.prior(field)
         return prior, len(seen)

@@ -1075,3 +1075,19 @@ part of the move is still to come, so the live gain should be smaller.
 
 Not adopted (no stable sign in both halves): rest under 5 days, April-May, table distance. The
 🌱 early-season flag was removed: with the 85% cap its edge fell to +1.2 / +0.4 points.
+
+## League match stats and xG from Bzzoiro (from 2026-12-13)
+
+Owner approval 2026-12-13, phase 1 of the xG study: collect, no effect on forecasts yet.
+`queue_league_stats` lists each covered league's finished BSD events once a day (the season so
+far the first time), links them to the Football-Data.org match by mapped clubs and kickoff, and
+queues them for `/events/{id}/stats/`. Reads: cups first, then leagues newest first, at most
+`LEAGUE_STATS_PER_DAY` = 80 league reads a day inside the existing budget rules. Rows carry xG,
+shots, shots on target, corners, fouls and cards. About 10 days to backfill the season.
+
+Two sources for one league match: `stat_value` settles a count on the shared value, else on
+football-data.co.uk (the count models' source), else on BSD. Before, any disagreement left the
+outcome unsettled. Count models (`fit`, `league_counts`) also take football-data.co.uk first when
+it has enough games, so their inputs do not change. BSD settles league count picks the same
+evening until the CSV arrives. Phase 2 (after the backfill): test an xG team-strength model
+against the price, match by match on information available before kickoff.

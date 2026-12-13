@@ -329,6 +329,10 @@ CORNER_LINES = (7.5, 8.5, 9.5, 10.5, 11.5)
 # Post-match statistics of cup matches (corners, cards, shots: the count models' history).
 # Recent matches first; the season's older ones only while half the day's budget is unused.
 STATS_PER_RUN, STATS_RECENT = 25, timedelta(days=RESULT_DAYS)
+# League match stats (xG, shots, corners, cards) from the same endpoint, owner 2026-12-13: the
+# season so far once, then the last days; at most LEAGUE_STATS_PER_DAY reads a day, after the
+# cups, so forecasts and live scores keep their budget. Football-data.co.uk stays the other source.
+LEAGUE_STATS_PER_DAY = 80
 
 
 def stat_sides(payload):
@@ -364,26 +368,67 @@ def stat_metrics(payload):
     return out
 
 
+def queue_league_stats(client, state, folder, comps, day, now, counts):
+    """Queue finished league matches (Football-Data.org ids) for their BSD stats, one listing per
+    league a day: the season so far the first time, then the last RESULT_DAYS days."""
+    listed, seeded = state.setdefault("league_listed", {}), state.setdefault("league_seeded", [])
+    known = None
+    queue, done = state.setdefault("stats_queue", {}), set(state.get("stats_done", []))
+    for code in comps:
+        if code not in LEAGUES or listed.get(code) == day.isoformat():
+            continue
+        mapping = (state.get("teams", {}).get(code) or {}).get("map") or {}
+        if not mapping:
+            continue
+        season = season_of(now)
+        start = datetime(int(season), 7, 1).date() if code not in seeded else day - timedelta(days=RESULT_DAYS)
+        past, _ = events(client, {"league_id": LEAGUES[code], "status": "finished",
+                                  "date_from": start.isoformat(), "date_to": day.isoformat()})
+        listed[code] = day.isoformat()
+        if code not in seeded:
+            seeded.append(code)
+        known = known if known is not None else known_matches(folder)
+        slots = {(m["home"], m["away"], stamp(m["kickoff"])): m for m in known if m["competition"] == code}
+        for e in past:
+            m = slots.get((mapping.get(e["home"]), mapping.get(e["away"]), e["kickoff"]))
+            if m is None or m["match_id"] in done or m["match_id"] in queue:
+                continue
+            final = e["kickoff"] + ESTIMATED_DURATION
+            if final > now:
+                continue
+            queue[m["match_id"]] = {"competition": code, "season": season_of(e["kickoff"]), "match_id": m["match_id"],
+                                    "home": m["home"], "away": m["away"], "kickoff": e["kickoff"].isoformat(),
+                                    "final_at": final.isoformat(), "api": e["id"]}
+            counts["league_stats_queued"] += 1
+
+
 def cup_stats(client, state, budget, now, counts):
     """Tactical rows for queued finished cup matches, within the run and budget limits."""
     queue, done = state.setdefault("stats_queue", {}), set(state.setdefault("stats_done", []))
     out = []
-    for mid, r in sorted(queue.items(), key=lambda kv: kv[1]["kickoff"], reverse=True):
+    # Cups first (they have no other stats source), then leagues; newest first within each.
+    for mid, r in sorted(queue.items(), key=lambda kv: ("api" not in kv[1], kv[1]["kickoff"]), reverse=True):
         if mid in done:
             continue
         recent = now - stamp(r["kickoff"]) <= STATS_RECENT
         room = state.get("used", 0) < budget * (0.75 if recent else 0.5)
-        if counts["stat_reads"] >= STATS_PER_RUN or not room:
+        league = "api" in r
+        daily = state.setdefault("league_stats", {})
+        if daily.get("day") != now.astimezone(ROME).date().isoformat():
+            daily.update(day=now.astimezone(ROME).date().isoformat(), reads=0)
+        if counts["stat_reads"] >= STATS_PER_RUN or not room or league and daily["reads"] >= LEAGUE_STATS_PER_DAY:
             counts["stats_waiting"] += 1
             continue
         counts["stat_reads"] += 1
-        payload, digest, observed = client.call(f"/events/{mid[4:]}/stats/")
+        daily["reads"] += league
+        api = r["api"] if league else mid[4:]
+        payload, digest, observed = client.call(f"/events/{api}/stats/")
         metrics = stat_metrics(payload)
         if metrics:
             out.append({**{k: r[k] for k in ("competition", "season", "match_id", "home", "away", "kickoff",
                                              "final_at")},
                         "provider": PROVIDER, "observed_at": observed.isoformat(), "payload_hash": digest,
-                        "source_ref": f"{HOST}{BASE}/events/{mid[4:]}/stats/", "metrics": metrics})
+                        "source_ref": f"{HOST}{BASE}/events/{api}/stats/", "metrics": metrics})
         if metrics or now - stamp(r["kickoff"]) > timedelta(hours=12):
             done.add(mid)
     state["stats_done"] = sorted(done)[-5000:]
@@ -530,6 +575,7 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
                                      "competition": code, "day": day.isoformat(),
                                      "status": "PARTIAL" if rejected else "COMPLETE",
                                      "source_ref": f"{HOST}{BASE}/events/"})
+        queue_league_stats(client, state, folder, comps, day, now, counts)
         rows["tactical"] = cup_stats(client, state, budget, now, counts)
         counts["stat_rows"] = len(rows["tactical"])
         # Cross-league Elo of the cups' clubs, once a day (challenger profile, ff_daily_cup.elo_profile).
