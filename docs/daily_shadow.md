@@ -1115,3 +1115,21 @@ results in any competition, next listed match, confirmed line-up and reported ab
 (`team_context`, `teamsheet`). Context only: the engine does not use the table, the next match or
 motivation; form enters through recency (last 8 games by venue, strength decay 0.01 a day) and
 mostly through the price, which leads on priced matches.
+
+## Serie B (from 2026-12-14)
+
+Owner 2026-12-14. Football-Data.org's free plan has no Serie B, so its calendar and results come
+from BSD (league 100) through the `cups` path, and football-data.co.uk's I2 file adds odds, a
+second result origin and match stats. Clubs keep BSD ids (`bsd-<id>`); the reviewed CSV aliases
+are in `config/autonomous.json` (19 of 20 at start: Sudtirol to add once BSD lists its id). The
+engine treats SB as a league (score model, all markets) and ranks markets with Serie A's base
+rates (`RATES_AS`). Ten seasons of I2 (3,615 matches), 2017-22 / 2022-27, current rules:
+
+| Base rates | No bet | Hit at 68%+ | Return at bet365 |
+|---|---|---|---|
+| Serie A (adopted) | 21.3% / 17.8% | 77.3% / 76.5% | -2.6% / -3.9% |
+| Serie B, fitted 2017-22 | 38.7% / 35.2% | 73.6% / 73.5% | -2.2% / -7.5% |
+
+Serie B has more draws (32% against 27%) and fewer goals (over 2.5 at 45%). With its own rates
+about half of the picks were shots on target; with Serie A's the engine prefers double chances.
+Each season, update the aliases for promoted and relegated clubs.
