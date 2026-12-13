@@ -167,10 +167,10 @@ def recalibrate(p, fam, recal=None):
 
 MAX_PICK = 0.75  # Highest probability a pick may have; see choose().
 # A straight 1, X or 2 is picked only from MIN_STRAIGHT up; below, the next read takes its place
-# (a double chance, team goals...). Owner approval 2026-12-13. Ten-season league replay: hit
-# 64.1% -> 66.6% (better in 10 of 10 seasons and 6 of 6 leagues), hit x fair odds 1.070 -> 1.080.
-# Live 9-13 Dec: straight "2" under 60% hit 5 of 12.
-MIN_STRAIGHT = 0.58
+# (a double chance, team goals...). Owner 2026-12-13: the threshold with the strongest return.
+# Ten-season league replay, hit x fair odds: none 1.070, 58% 1.080, 62% 1.092, 65% 1.096,
+# 68% 1.098 (above 62% in 10 of 10 seasons), 72% 1.099 (flat). Hit 64.1% -> 70.4%.
+MIN_STRAIGHT = 0.68
 STRAIGHT = ("home", "draw", "away")
 DERIVED_PRIOR = 20  # Pseudo-matches of the six-league mean behind a derived base rate.
 DERIVED_MIN = 10
