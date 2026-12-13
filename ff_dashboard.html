@@ -152,7 +152,7 @@ window.addEventListener("hashchange", fromHash); fromHash();
 
 function outcome(r) {
   if (!r.pick && !r.score_ft) return r.date < D.today ? '<span class="small">nessun pronostico</span>' : r.date > D.today ? `<span class="small">pronostico il ${esc(fmtDate(r.date))} alle 8:00</span>` : '<span class="small">da giocare · nessun pronostico</span>';
-  if (r.hit == null) return r.score_ft ? `<span class="res">${esc(r.score_ft)}</span> <span class="wt">· in attesa statistiche</span>` : '<span class="small">da giocare</span>';
+  if (r.hit == null) return r.score_ft ? `<span class="res">${esc(r.score_ft)}</span> <span class="wt" title="${/League/.test(r.competition) ? "Statistiche di coppa: arrivano in serata da Bzzoiro." : "Statistiche di campionato: la fonte (football-data.co.uk) le pubblica con 2–5 giorni di ritardo; l'esito si chiude da solo."}">· in attesa statistiche${/League/.test(r.competition) ? "" : " (2–5 gg)"}</span>` : '<span class="small">da giocare</span>';
   return `<span class="res">${esc(r.score_ft)}</span> <span class="${r.hit ? "ok" : "ko"}">${r.hit ? "✓ preso" : "✗ mancato"}</span>` +
     (r.pick_return != null ? ` <span class="small">(${r.pick_return >= 0 ? "+" : ""}${num(r.pick_return)} u)</span>` : "");
 }

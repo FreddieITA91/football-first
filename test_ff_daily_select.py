@@ -122,6 +122,13 @@ class Choice(unittest.TestCase):
         self.assertFalse([r for r in shown if r["family"] == "Tiri"])
         self.assertEqual(out["chosen"]["key"], "away_sot_over_3.5")
 
+    def test_straight_1x2_below_minimum_is_not_picked(self):
+        probs = {"home": .22, "draw": .25, "away": .53, "away_goals_over_0.5": .74}
+        out = select.choose("PD", probs)
+        self.assertNotEqual((out["chosen"]["key"], out["chosen"]["side"]), ("away", "yes"))
+        strong = select.choose("PD", {"home": .15, "draw": .2, "away": .65, "away_goals_over_0.5": .74})
+        self.assertEqual(strong["chosen"]["key"], "away")
+
     def test_balanced_match_without_signal_is_weak(self):
         out = select.choose("SA", {"home": .36, "draw": .29, "away": .35, "btts": .52})
         self.assertFalse(out["strong"])
