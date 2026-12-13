@@ -99,6 +99,9 @@ def chosen(markets, prof):
 
 def fill(row, p):
     profiles, applied, markets = p["profiles"], p["applied"], p["markets"]
+    # The 1X2 shown is the one the pick and the goal markets use: the de-margined price when the
+    # match has one (the frozen champion profile "base" stays in the profile table).
+    applied = next((n for n in ("market_only", "market") if n in profiles), applied)
     prof = profiles[applied]
     sel = markets.get("selection") or {}
     goals = markets.get("goals") if isinstance(markets.get("goals"), dict) else {}
