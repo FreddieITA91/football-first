@@ -1,19 +1,25 @@
 # Scheduled AI analysis session
 
-Twice a week a Claude session studies the engine's settled forecasts and proposes how to
+Once a week (Tuesday) a Claude session studies the engine's settled forecasts and proposes how to
 improve strategy, parameters, dashboard and engine. It **proposes**; it never applies a
 change to the engine, its parameters or `main` on its own. The owner picks proposals; an
 interactive session implements them.
 
 ## Inputs
-- Public site data: `https://freddieita91.github.io/football-first/data.json` (rows with
-  pick, probabilities, base rate, family, expected counts, actual counts, outcome, origin)
-  and `live.json` (live scores, Bzzoiro budget use).
-- Private state repo `FreddieITA91/football-first-state`: `checkpoint/shadow.sqlite3`
-  (evidence and forecasts), `dashboard/ai-review.json` (the previous review),
-  `checkpoint/autonomous-health.json`, `analysis/` (previous reports).
-- This repo: engine code (`ff_daily_*.py`), frozen parameters (`ff_daily_selection.json`,
-  `ff_daily_recalibration.json`), method notes (`docs/daily_shadow.md`).
+- Build the page data yourself (the public site is not reachable from the cloud sandbox):
+  `cd football-first && python ff_dashboard.py ../football-first-state /tmp/site`, then read
+  `/tmp/site/data.json`. Each row is one forecast: `pick` (the chosen selection), `pick_family`,
+  `pick_p` (stated probability), `pick_base`, `strong`, `hit` (1/0, null = not settled yet),
+  `origin` (`replay` = season reconstruction, `live` = issued before kickoff), expected
+  `exp_*` and actual `corners/cards/shots/sot`, `play_return`.
+  The forecast body's own `pick` field is only the 1X2 lean, NOT the chosen selection: never
+  score that.
+- Private state repo `football-first-state`: `checkpoint/shadow.sqlite3` (evidence and forecasts),
+  `dashboard/ai-review.json` (the previous review), `checkpoint/autonomous-health.json`,
+  `checkpoint/bsd-state.json` (Bzzoiro budget), `analysis/` (previous reports).
+- This repo: engine code (`ff_daily_*.py`), frozen parameters, method notes (`docs/daily_shadow.md`).
+- League match stats come from the football-data.co.uk CSV, published with a 2-5 day delay;
+  count picks of the last days may still be unsettled for that reason (not a loss).
 
 ## Checks (each with numbers; settled live rows first, season replay as context)
 1. Hit rate vs stated probability: overall, by family, competition, probability band,
