@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
-from ff_daily import SCHEMA, evaluate, run
+from ff_daily import SCHEMA, evaluate, run, keep_morning_pick
 
 T = datetime(2026, 12, 3, 10, tzinfo=timezone.utc)
 SOURCES = {"fixtures": ["fixture"], "alpha": ["result"], "beta": ["result"],
@@ -208,6 +208,17 @@ class Daily(unittest.TestCase):
         self.write("snapshot.json",rows)
         with self.assertRaisesRegex(ValueError,"result_min_origins"):
             run(self.root,T)
+
+    def test_revision_keeps_morning_pick_unless_price_moved_against_it(self):
+        def body(p_home, chosen):
+            return {"applied": "base", "profiles": {"base": {"home": .4, "draw": .3, "away": .3},
+                    "market": {"home": p_home, "draw": .25, "away": .75 - p_home}},
+                    "markets": {"goals": {"goals_over_2.5": .55},
+                                "selection": {"chosen": {"key": chosen, "side": "yes"}, "strong": False, "alternatives": []}}}
+        early = body(.60, "home")
+        self.assertEqual(keep_morning_pick(early, body(.61, "goals_over_2.5"))["chosen"]["key"], "home")
+        self.assertIsNone(keep_morning_pick(early, body(.55, "goals_over_2.5")))  # Moved 5 points against.
+        self.assertIsNone(keep_morning_pick(early, body(.50, "home")))  # Same pick: nothing to keep.
 
     def test_prematch_window_covers_today_and_tomorrow(self):
         # T is 11:00 in Rome: 10 h is tonight, 30 h tomorrow afternoon, 36.5 h tomorrow at 23:30

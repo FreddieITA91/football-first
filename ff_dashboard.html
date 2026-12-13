@@ -24,18 +24,18 @@ main{padding:16px 0 60px}section{display:none}section.on{display:block}
 .chip{display:inline-block;background:var(--chip);border-radius:999px;padding:1px 8px;font-size:12px;color:var(--mute);margin:0 4px 4px 0}
 .live-now:empty{display:none}.oc .live-now:not(:empty)+.static{display:none}
 .mlist{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
-.mlist .mh,.mrow>summary{display:grid;grid-template-columns:44px 96px minmax(0,1fr) 132px minmax(0,190px) 42px 140px 60px;gap:10px;align-items:center;padding:0 12px;min-height:46px}
+.mlist .mh,.mrow>summary{display:grid;grid-template-columns:44px 96px minmax(0,1fr) 110px minmax(0,190px) 42px 140px 60px;gap:10px;align-items:center;padding:0 12px;min-height:46px}
 .mlist .mh{min-height:32px;font-size:12px;color:var(--mute);font-weight:600;border-bottom:1px solid var(--line)}
 .mrow{border-bottom:1px solid var(--line)}.mrow:last-child{border-bottom:0}.mrow[open]{background:var(--chip)}
 .mrow>summary{list-style:none;cursor:pointer;color:inherit;font-size:14px;margin:0}.mrow>summary::-webkit-details-marker{display:none}
 .mrow>summary:hover{background:var(--chip)}.mrow>summary>*{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mrow .tm{font-weight:700}.mrow .cp{font-size:12px;color:var(--mute)}.mrow .pr{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
-.mrow .ic{display:grid;grid-template-columns:repeat(6,20px);gap:2px;font-size:15px;text-align:center}
+.mrow .ic{display:grid;grid-template-columns:repeat(5,20px);gap:2px;font-size:15px;text-align:center}
 .mrow .more{font-size:12px;color:var(--acc);text-align:right}.mrow[open] .more{opacity:.6}
 .mrow .body{padding:4px 14px 14px;background:var(--card);border-top:1px solid var(--line)}
 .legend{font-size:12px;color:var(--mute)}.legend span{margin-right:12px}
 @media (max-width:760px){.mlist .mh{display:none}
- .mrow>summary{grid-template-columns:40px minmax(0,1fr) 132px;grid-template-areas:"t tm ic" "c pk pr" "c oc oc";row-gap:2px;padding:8px 10px}
+ .mrow>summary{grid-template-columns:40px minmax(0,1fr) 110px;grid-template-areas:"t tm ic" "c pk pr" "c oc oc";row-gap:2px;padding:8px 10px}
  .mrow .t{grid-area:t}.mrow .tm{grid-area:tm}.mrow .ic{grid-area:ic;justify-self:end}.mrow .cp{grid-area:c}.mrow .pk{grid-area:pk}.mrow .pr{grid-area:pr}.mrow .oc{grid-area:oc}.mrow .more{display:none}}
 .gbar{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin:4px 0 2px;position:relative}
 .gbar div[data-sep]{margin-left:6px}.gbar.teams2 .mk{top:-7px}
@@ -190,7 +190,6 @@ function analysis(r) {
 
 // Icons in fixed slots, always the same order so they line up from row to row.
 const unclear = r => r.p1 != null && Math.max(r.p1, r.p2) >= .45 && Math.max(r.p1, r.p2) < .6;
-const earlySeason = r => /-(08|09)-/.test(r.date || "");
 function matchIcons(r) {
   const pat = r.patterns || "", xg = r.xg_home != null ? r.xg_home + r.xg_away : null;
   const goalPick = /^(goals_over_|multigol_|btts$)/.test(r.pick_key || "") && r.pick_side === "yes" && r.pick_p >= .6;
@@ -201,9 +200,7 @@ function matchIcons(r) {
     [/da gol/.test(pat) || goalPick || (xg != null && xg >= 3), "⚽", "partita da tanti gol"],
     [/nervosa|fallosa/.test(pat), "🟨", "partita tesa / nervosa"],
     // Owner 2026-12-13, ten seasons: favourite at 45-60% hit ~1 pt under stated, -3/-5% at real odds;
-    // August-September hit 2-2.6 pts over stated, the only months with a positive return.
-    [unclear(r), "🌀", "partita poco leggibile (favorito tra 45% e 60%): storicamente il motore rende meno"],
-    [earlySeason(r), "🌱", "inizio stagione (agosto-settembre): storicamente il motore rende meglio"]
+    [unclear(r), "🌀", "partita poco leggibile (favorito tra 45% e 60%): storicamente il motore rende meno"]
   ].map(([on, i, t]) => on ? `<span title="${t}">${i}</span>` : "<span></span>").join("");
 }
 
@@ -292,7 +289,7 @@ function matchRow(r) {
       <span class="more">📊 Analisi</span></summary>${matchBody(r)}</details>`;
 }
 const LIST_HEAD = '<div class="mh"><span>ora</span><span>competizione</span><span>partita</span><span>segnali</span><span>pronostico</span><span style="text-align:right">prob.</span><span>esito</span><span></span></div>';
-const LEGEND = '<div class="legend"><span>⭐ pronostico forte</span><span>💪 favorito netto</span><span>⚽ partita da gol</span><span>🟨 partita tesa</span><span>🌀 poco leggibile</span><span>🌱 inizio stagione</span></div>';
+const LEGEND = '<div class="legend"><span>⭐ pronostico forte</span><span>💪 favorito netto</span><span>⚽ partita da gol</span><span>🟨 partita tesa</span><span>🌀 poco leggibile</span></div>';
 
 // ---------------- Calendario
 (function () {
@@ -632,7 +629,7 @@ function pickNow(key, side, s, t) {
      Dopo la partita: <b>preso/mancato</b>, errore di Brier, <b>CLV</b> (se la quota presa batteva quella di chiusura). Questi numeri alimentano «Esito vs pronostico», la ricalibrazione e la scheda «Strategia e salute». Le notifiche Telegram mandano le stesse schede.`);
 
   // 9. Patterns.
-  const s9 = step(9, "Le icone e il tipo di partita", `<div class="legend" style="font-size:14px;margin:6px 0"><span>⭐ forte</span><span>💪 favorito netto</span><span>⚽ da gol</span><span>🟨 tesa</span><span>🌀 poco leggibile</span><span>🌱 inizio stagione</span></div>`,
+  const s9 = step(9, "Le icone e il tipo di partita", `<div class="legend" style="font-size:14px;margin:6px 0"><span>⭐ forte</span><span>💪 favorito netto</span><span>⚽ da gol</span><span>🟨 tesa</span><span>🌀 poco leggibile</span></div>`,
     `Etichette con soglie fisse (quinto più alto o più basso delle partite di allenamento): <b>favorito netto</b> se casa o ospite ≥ 60%; <b>equilibrata</b> se casa e ospite distano meno di 12 punti; <b>da gol</b> con almeno 3.2 gol attesi, <b>bloccata</b> sotto 2.5; <b>nervosa</b> con almeno 4.45 cartellini attesi, <b>tranquilla</b> sotto 3.55; <b>fallosa</b> con almeno 25 falli; <b>tanti angoli</b> da 10.1; <b>una squadra domina nei tiri</b> se ne fa oltre il 63%. Descrivono la partita, non decidono il pronostico.`);
 
   // Worked example on a real forecast.

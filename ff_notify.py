@@ -57,8 +57,6 @@ def card(r, head=True):
     fav = max(r.get("p1") or 0, r.get("p2") or 0)
     if r.get("p1") is not None and .45 <= fav < .6:  # Ten seasons: these matches return the least.
         lines.append("🌀 partita poco leggibile (favorito tra 45% e 60%)")
-    if str(r.get("date", ""))[5:7] in ("08", "09"):  # Ten seasons: the engine does best early on.
-        lines.append("🌱 inizio stagione: storicamente il motore rende meglio")
     w = r.get("why")
     if isinstance(w, dict) and w.get("reliability") is not None:
         lines.append(f"🔎 attendibilità {esc(w.get('family', ''))} {pct(w['reliability'])} · punteggio {w.get('score', 0):.3f}")

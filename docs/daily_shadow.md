@@ -1055,3 +1055,23 @@ stay in the analysis. Two flags on the page and in Telegram, information only (t
 unchanged): 🌀 favourite between 45% and 60% (hit about 1 point under stated, -4.7% / -3.2% at
 real odds) and 🌱 August-September (hit 2-2.6 points over stated, +1.3% / +0.3%).
 The recalibration file keeps the page's holdout format ([before, after]).
+
+## Pre-match revision keeps the morning pick unless its price moved against it (from 2026-12-13)
+
+The revision 55 minutes before kickoff re-runs the forecast with fresher data. Before, its pick
+replaced the morning one in every case. Now (`keep_morning_pick`, owner 2026-12-13) the morning
+pick stays unless its own raw probability fell by more than 2 points (`KEEP_MOVE`); the revision's
+choice is then kept in `selection.kept_morning.revision_pick`. Ten-season replay with the CSV's
+opening and closing prices, 2017-22 / 2022-27:
+
+| Price of the morning pick | Picks | Morning pick kept | Re-chosen at the close |
+|---|---|---|---|
+| moved against (> 2 pt) | 1,394 / 1,366 | 66.1% / 67.2% | 69.1% / 71.6% |
+| moved for it (> 2 pt) | 2,111 / 1,746 | 75.1% / 76.3% | 73.3% / 73.4% |
+| stable | 6,974 / 5,985 | 70.9% / 72.5% | 71.3% / 72.2% |
+
+Mixed rule: hit 71.1% -> 71.5% and 72.4% -> 73.1%. The replay used closing prices; at 55 minutes
+part of the move is still to come, so the live gain should be smaller.
+
+Not adopted (no stable sign in both halves): rest under 5 days, April-May, table distance. The
+🌱 early-season flag was removed: with the 85% cap its edge fell to +1.2 / +0.4 points.
