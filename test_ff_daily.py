@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
-from ff_daily import SCHEMA, evaluate, run, keep_morning_pick
+from ff_daily import SCHEMA, evaluate, run, keep_morning_pick, stat_value
 
 T = datetime(2026, 12, 3, 10, tzinfo=timezone.utc)
 SOURCES = {"fixtures": ["fixture"], "alpha": ["result"], "beta": ["result"],
@@ -219,6 +219,13 @@ class Daily(unittest.TestCase):
         self.assertEqual(keep_morning_pick(early, body(.61, "goals_over_2.5"))["chosen"]["key"], "home")
         self.assertIsNone(keep_morning_pick(early, body(.55, "goals_over_2.5")))  # Moved 5 points against.
         self.assertIsNone(keep_morning_pick(early, body(.50, "home")))  # Same pick: nothing to keep.
+
+    def test_disagreeing_stat_sources_settle_on_the_preferred_one(self):
+        couk = {"provider": "football-data-co-uk", "metrics": {"shots": [12, 9]}}
+        bsd = {"provider": "bzzoiro-sports-data", "metrics": {"shots": [13, 9], "xg": [1.2, 0.8]}}
+        self.assertEqual(stat_value([bsd], "shots"), [13, 9])
+        self.assertEqual(stat_value([bsd, couk], "shots"), [12, 9])
+        self.assertEqual(stat_value([bsd, dict(bsd, metrics={"shots": [14, 9]})], "shots"), None)
 
     def test_prematch_window_covers_today_and_tomorrow(self):
         # T is 11:00 in Rome: 10 h is tonight, 30 h tomorrow afternoon, 36.5 h tomorrow at 23:30

@@ -290,12 +290,29 @@ def known_results(db, sources, now, history_min=2):
     return results, conflicts
 
 
+# Post-match counts: when sources disagree, the first of these settles (football-data.co.uk is
+# what the count models were fitted on; BSD settles until its file arrives, and alone for cups).
+STAT_PREFERENCE = ("football-data-co-uk", "bzzoiro-sports-data")
+
+
+def stat_value(tactical, field):
+    """One source's [home, away] for a post-match count: the shared value, else the preferred
+    source's (None if that source itself disagrees or no listed source has it)."""
+    values = [m for m in tactical if field in m["metrics"]]
+    if len({tuple(m["metrics"][field]) for m in values}) == 1:
+        return values[0]["metrics"][field]
+    for provider in STAT_PREFERENCE:
+        mine = {tuple(m["metrics"][field]) for m in values if m.get("provider") == provider}
+        if mine:
+            return list(mine.pop()) if len(mine) == 1 else None
+    return None
+
+
 def settled_truth(score, tactical):
-    """0/1 outcome of every market; a post-match count is used only when every source agrees."""
+    """0/1 outcome of every market; post-match counts as stat_value() reads them."""
     counts = {}
     for kind, field in (("corners", "corners"), ("cards", "cards"), ("shots", "shots"), ("sot", "shots_on_target")):
-        values = [m["metrics"][field] for m in tactical if field in m["metrics"]]
-        counts[kind] = values[0] if len({tuple(v) for v in values}) == 1 else None
+        counts[kind] = stat_value(tactical, field)
     hit = ff_daily_markets.truth(score, counts["corners"], counts["cards"], counts["shots"], counts["sot"])
     s, t = score
     hit.update(home=int(s > t), draw=int(s == t), away=int(t > s))

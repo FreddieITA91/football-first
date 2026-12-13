@@ -164,9 +164,9 @@ def settle(row, results):
     row["score_ft"] = f"{s}-{t}"
     truth = ff_daily.settled_truth(r["score"], r.get("tactical", []))
     for kind, field in (("corners", "corners"), ("cards", "cards"), ("shots", "shots"), ("sot", "shots_on_target")):
-        vals = [m["metrics"][field] for m in r.get("tactical", []) if field in m["metrics"]]
-        if vals and len({tuple(v) for v in vals}) == 1:
-            row[kind] = sum(vals[0])
+        v = ff_daily.stat_value(r.get("tactical", []), field)
+        if v is not None:
+            row[kind] = sum(v)
     if not row.get("pick_key") or row["pick_key"] not in truth:
         return  # Count market: waits for post-match statistics.
     y = truth[row["pick_key"]]

@@ -4,6 +4,7 @@ import hashlib
 import json
 from urllib.parse import parse_qs, urlsplit
 import unittest
+from unittest.mock import patch
 
 import ff_daily
 import ff_daily_autonomous as auto
@@ -216,6 +217,11 @@ class BsdCups(Bsd):
                                                  "red_cards": r, "offsides": 2}
             return json.dumps({"event_id": 790, "stats": {"home": side(14, 6, 2, None),
                                                           "away": side(9, None, 3, 1)}}).encode()
+        if parts.path.endswith("/stats/"):  # A finished Serie A match (league stats, 2026-12-13).
+            self.calls.append((parts.path, query))
+            side = {"total_shots": 12, "shots_on_target": 4, "corner_kicks": 5, "fouls": 10,
+                    "yellow_cards": 1, "red_cards": 0, "expected_goals": 1.4}
+            return json.dumps({"stats": {"home": side, "away": {**side, "expected_goals": 0.7}}}).encode()
         if parts.path.startswith("/api/v2/events/800/"):
             self.calls.append((parts.path, query))
             if parts.path.endswith("odds/"):
@@ -254,17 +260,27 @@ class BsdCups(Bsd):
 
     def test_finished_cup_matches_get_their_statistics_once(self):
         rows, status = self.cups()
-        (t,) = rows["tactical"]
+        (t,) = [r for r in rows["tactical"] if r["competition"] == "EL"]
         self.assertEqual((t["match_id"], t["home"], t["competition"]), ("bsd-790", "fd-2", "EL"))
         self.assertEqual(t["metrics"]["shots"], [14.0, 9.0])
         self.assertNotIn("corners", t["metrics"])  # One side unknown: not a count.
         self.assertEqual(t["metrics"]["cards"], [2, 4])
         sources = {bsd.PROVIDER: ({"fixture", "result", "tactical"}, bsd.PROVIDER, T - timedelta(days=1))}
         out, rejected = ff_daily.snapshot({**rows, "generated_at": dt(self.now)}, sources, self.now)
-        self.assertEqual((len(out["tactical"]), rejected), (1, {}))
+        self.assertEqual((len(out["tactical"]), rejected), (len(rows["tactical"]), {}))
+        # Finished league matches get theirs too, under their Football-Data.org ids, with xG.
+        league = [r for r in rows["tactical"] if r["competition"] == "SA"]
+        self.assertTrue(league and all(r["match_id"].startswith("fd-") for r in league))
+        self.assertEqual(league[0]["metrics"]["xg"], [1.4, 0.7])
         self.calls.clear()
         rows, _ = self.cups()
         self.assertEqual((rows["tactical"], [p for p, _ in self.calls if p.endswith("/stats/")]), ([], []))
+
+    def test_league_stats_respect_their_daily_cap(self):
+        with patch.object(bsd, "LEAGUE_STATS_PER_DAY", 0):
+            rows, _ = self.cups()
+        self.assertEqual([r for r in rows["tactical"] if r["competition"] == "SA"], [])
+        self.assertTrue([r for r in rows["tactical"] if r["competition"] == "EL"])  # Cups unaffected.
 
     def test_season_read_once_and_club_ids_frozen(self):
         self.cups()
