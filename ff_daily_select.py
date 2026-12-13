@@ -165,7 +165,10 @@ def recalibrate(p, fam, recal=None):
     return min(max(1 / (1 + math.exp(-x)), 0.01), 0.99)
 
 
-MAX_PICK = 0.75  # Highest probability a pick may have; see choose().
+# Highest probability a pick may have. 0.75 until 2026-12-13; raised to 0.85 (owner): ten-season
+# replay through choose(), 2017-22 / 2022-27: hit 65.6% / 65.7% -> 71.0% / 72.2%, gain over base
+# rates 0.0500 / 0.0388 -> 0.0549 / 0.0463, return at average odds -2.2% / -2.0% -> -3.4% / -2.1%.
+MAX_PICK = 0.85
 # A straight 1, X or 2 is picked only from MIN_STRAIGHT up; below, the next read takes its place
 # (a double chance, team goals...). Owner 2026-12-13: the threshold with the strongest return.
 # Ten-season league replay, hit x fair odds: none 1.070, 58% 1.080, 62% 1.092, 65% 1.096,
@@ -220,6 +223,11 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None)
             # (team 15.5-18.5) where the engine's lines stop at 13.5, and the engine runs about two
             # shots below this season's counts. Ten-season replay: hit 64.5% -> 64.1%, mean fair
             # odds 1.59 -> 1.67; shots on target, 1X2 and team goals take their place.
+            continue
+        if fam == "Cartellini":
+            # Cards are no longer picked (owner 2026-12-13): ten seasons, picks landed 3-5 points
+            # below their stated probability in both halves; without them hit 71.0% -> 71.1% and
+            # 72.2% -> 72.4% (cap 85%), gain over base rates unchanged. Expected cards stay shown.
             continue
         if fam == "Angoli":
             # Corners are no longer picked (owner 2026-12-13): ten-season replay, picks landed 58.6%
