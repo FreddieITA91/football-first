@@ -1091,3 +1091,27 @@ outcome unsettled. Count models (`fit`, `league_counts`) also take football-data
 it has enough games, so their inputs do not change. BSD settles league count picks the same
 evening until the CSV arrives. Phase 2 (after the backfill): test an xG team-strength model
 against the price, match by match on information available before kickoff.
+
+## No bet under 68% (from 2026-12-14)
+
+Owner 2026-12-14, after Crystal Palace - Manchester United (X2 at 66%, lost 1-0). `NO_BET` = 0.68 in
+`ff_daily_select`: the page keeps every pick and marks those below it "no bet" (`row.no_bet`, card
+"Bet / no bet"); Telegram sends only the others, and a sent pick that a revision turns no bet is
+announced as withdrawn. Ten-season replay through `choose()`, 2017-22 / 2022-27:
+
+| Filter | Left out | Hit of the rest | Hit minus stated |
+|---|---|---|---|
+| none | 0% | 70.7% / 72.4% | -0.8 / 0.0 |
+| favourite under 45% | 34.6% / 34.4% | 72.8% / 75.0% | -1.2 / +0.3 |
+| pick under 65% | 23.5% / 21.2% | 74.1% / 75.8% | -1.0 / +0.1 |
+| **pick under 68%** | 33.3% / 29.4% | **74.9% / 77.0%** | -1.4 / +0.2 |
+| model-market split 10+ pt (Elo proxy) | 20.0% / 10.9% | 70.1% / 72.3% | -1.1 / -0.1 |
+
+The filter raises the hit rate, not the return: the picks left out are riskier, not mispriced.
+Model-market disagreement did not predict misses (10-15 pt: +0.5 / +1.5 over stated).
+
+Details panel: domestic table before kickoff (position, played, points, goal difference), last five
+results in any competition, next listed match, confirmed line-up and reported absences of each side
+(`team_context`, `teamsheet`). Context only: the engine does not use the table, the next match or
+motivation; form enters through recency (last 8 games by venue, strength decay 0.01 a day) and
+mostly through the price, which leads on priced matches.

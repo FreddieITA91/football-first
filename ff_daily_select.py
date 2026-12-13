@@ -169,6 +169,13 @@ def recalibrate(p, fam, recal=None):
 # replay through choose(), 2017-22 / 2022-27: hit 65.6% / 65.7% -> 71.0% / 72.2%, gain over base
 # rates 0.0500 / 0.0388 -> 0.0549 / 0.0463, return at average odds -2.2% / -2.0% -> -3.4% / -2.1%.
 MAX_PICK = 0.85
+# No bet (owner 2026-12-14): a pick under this probability stays on the page marked no bet and is not
+# sent on Telegram. Ten seasons with choose(): it leaves out about 31% of the picks; the rest hit
+# 74.9% / 77.0% (2017-22 / 2022-27) instead of 70.7% / 72.4%. Returns stay as the price allows: the
+# picks left out were riskier, not miscalibrated. A weak favourite (<45%) or a model-market split
+# of 10+ points did no better as a filter.
+NO_BET = 0.68
+
 # A straight 1, X or 2 is picked only from MIN_STRAIGHT up; below, the next read takes its place
 # (a double chance, team goals...). Owner 2026-12-13: the threshold with the strongest return.
 # Ten-season league replay, hit x fair odds: none 1.070, 58% 1.080, 62% 1.092, 65% 1.096,

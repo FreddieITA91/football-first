@@ -170,5 +170,23 @@ class DashboardTest(unittest.TestCase):
         self.assertIn("/*__DATA__*/null", Path(dash.TEMPLATE).read_text(encoding="utf-8"))
 
 
+
+class TeamContext(unittest.TestCase):
+    def test_table_form_and_next_match_before_kickoff(self):
+        import ff_dashboard as dash
+        from datetime import datetime, timezone
+        res = lambda i, h, a, sc, day, comp="SA": {"match_id": i, "competition": comp, "season": "2026", "home": h,
+                                                    "away": a, "score": sc, "kickoff": f"2026-12-{day:02d}T18:00:00+00:00"}
+        results = {r["match_id"]: r for r in (res("1", "fd-1", "fd-2", [2, 0], 1), res("2", "fd-3", "fd-1", [1, 1], 5),
+                                               res("3", "fd-2", "fd-3", [0, 3], 6), res("4", "bsd-9", "fd-1", [2, 1], 8, "EL"),
+                                               res("5", "fd-1", "fd-3", [5, 0], 20))}  # After kickoff: left out.
+        fixtures = [{"home": "fd-2", "away": "fd-1", "kickoff": "2026-12-17T18:00:00+00:00", "competition": "SA"}]
+        ko = datetime(2026, 12, 13, 18, tzinfo=timezone.utc)
+        c = dash.team_context("fd-1", ko, results, fixtures, {"fd-2": "Due"})
+        self.assertEqual(c["form"], "VNP")
+        self.assertEqual({k: c["table"][k] for k in ("pos", "played", "points", "gd")}, {"pos": 2, "played": 2, "points": 4, "gd": 2})
+        self.assertEqual((c["next"]["opponent"], c["next"]["days"], c["next"]["home"]), ("Due", 4, False))
+
+
 if __name__ == "__main__":
     unittest.main()
