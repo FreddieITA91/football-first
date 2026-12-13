@@ -40,6 +40,24 @@ class Notify(unittest.TestCase):
         self.assertIn("🩹 Assenti: Rossi\n", text + "\n")
         self.assertEqual(notify.messages(new, new, self.TODAY), [])
 
+    def test_results_wait_for_the_evening_digest(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        rome = lambda h, m: datetime(2026, 12, 10, h, m, tzinfo=ZoneInfo("Europe/Rome"))
+        old = {"rows": [row("a", pick="1", pick_p=.6), row("b", pick="2", pick_p=.6)]}
+        new = {"rows": [row("a", pick="1", pick_p=.6, hit=1, score_ft="2-0"),
+                        row("b", pick="2", pick_p=.6, hit=0, score_ft="1-1")]}
+        state = {"announced": []}
+        self.assertEqual(notify.messages(old, new, self.TODAY, state, rome(15, 3)), [])
+        self.assertEqual(state["announced"], [])
+        texts = notify.messages(old, new, self.TODAY, state, rome(23, 53))
+        self.assertEqual(len(texts), 1)
+        self.assertIn("1/2 presi", texts[0])
+        self.assertEqual(sorted(state["announced"]), ["a", "b"])
+        self.assertEqual(notify.messages(old, new, self.TODAY, state, rome(23, 53)), [])  # Not repeated.
+        late = {"announced": []}  # A missed evening: sent in the next run.
+        self.assertEqual(len(notify.messages(old, new, date(2026, 12, 11), late, rome(8, 3))), 1)
+
     def test_long_messages_are_split_on_lines(self):
         text = "\n".join("x" * 100 for _ in range(100))
         parts = list(notify.chunks(text))

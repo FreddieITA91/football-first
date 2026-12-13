@@ -1,8 +1,8 @@
 """Telegram notifications of the dashboard: new forecasts, changed picks, settled picks.
 
-Usage: python3 ff_notify.py <published data.json> <new data.json>
-Compares the page that is live with the one about to be published, so it needs no state of
-its own. Secrets FF_TELEGRAM_TOKEN and FF_TELEGRAM_CHAT (environment footballfirst-shadow);
+Usage: python3 ff_notify.py <published data.json> <new data.json> [state.json]
+Compares the page that is live with the one about to be published, so new picks and revisions need no
+state. Results are held for one evening message (state.json lists the ones already announced). Secrets FF_TELEGRAM_TOKEN and FF_TELEGRAM_CHAT (environment footballfirst-shadow);
 without them, or without a previous page, it sends nothing. Never prints message contents.
 """
 import html
@@ -12,8 +12,10 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
+DIGEST_FROM = (23, 50)  # Rome time: the daily results message goes out in the first run after this.
 LIMIT = 3800  # Telegram allows 4096 characters per message.
 
 
@@ -93,9 +95,14 @@ def grouped(rows, render, gap="\n\n"):
     return "\n\n".join(b[0] + "\n" + gap.join(b[1:]) for b in blocks)
 
 
-def messages(old, new, today=None):
-    """Texts to send (Telegram HTML): at most one per kind, oldest information first."""
-    today = today or date.fromisoformat(new.get("today") or date.today().isoformat())
+def messages(old, new, today=None, state=None, now=None):
+    """Texts to send (Telegram HTML): at most one per kind, oldest information first.
+
+    With `state` ({"announced": [ids]}), results are held back and sent as one message in the
+    first run after 23:50 Rome time (or the next run, if a day was missed); `state` is updated
+    in place. Without it, results go out as soon as they are settled."""
+    now = now or datetime.now(ZoneInfo("Europe/Rome"))
+    today = today or date.fromisoformat(new.get("today") or now.date().isoformat())
     since = (today - timedelta(days=1)).isoformat()
     before, after = live_rows(old), live_rows(new)
     fresh, changed, settled = [], [], []
@@ -108,8 +115,17 @@ def messages(old, new, today=None):
             fresh.append(r)
         elif o and r.get("pick") and o.get("pick") and r["pick"] != o["pick"]:
             changed.append((o, r))
-        if r.get("hit") is not None and (o is None or o.get("hit") is None):
+        if state is None:
+            if r.get("hit") is not None and (o is None or o.get("hit") is None):
+                settled.append(r)
+        elif r.get("hit") is not None and rid not in state["announced"]:
             settled.append(r)
+    if state is not None and settled:
+        late = any(r["date"] < today.isoformat() for r in settled)
+        if (now.hour, now.minute) >= DIGEST_FROM or late:
+            state["announced"] = sorted(set(state["announced"]) | {r["id"] for r in settled})
+        else:
+            settled = []  # Held back until the evening digest.
     out = []
     if fresh:
         strong = sum(1 for r in fresh if r.get("strong"))
@@ -130,7 +146,9 @@ def messages(old, new, today=None):
     if settled:
         hits = sum(r["hit"] for r in settled)
         strong = [r for r in settled if r.get("strong")]
-        lines = [f"📋 <b>ESITI</b> · {hits}/{len(settled)} presi ({pct(hits / len(settled))})"]
+        days = sorted({r["date"] for r in settled})
+        lines = [f"📋 <b>ESITI</b> · {', '.join(day_label(d) for d in days)} · "
+                 f"{hits}/{len(settled)} presi ({pct(hits / len(settled))})"]
         if strong:
             lines.append(f"⭐ forti: {sum(r['hit'] for r in strong)}/{len(strong)}")
         played = [r for r in settled if r.get("play_return") is not None]
@@ -188,8 +206,17 @@ def main(argv=None, post=None):
     except (OSError, ValueError, IndexError):
         print("No previous page: nothing sent.")
         return 0
+    state, state_path = None, argv[2] if len(argv) > 2 else None
+    if state_path:
+        try:
+            state = json.loads(open(state_path, encoding="utf-8").read())
+            state["announced"] = list(state.get("announced", []))
+        except (OSError, ValueError):
+            # First run: results already settled are not announced retroactively.
+            state = {"announced": sorted(r["id"] for r in live_rows(new).values() if r.get("hit") is not None)}
+    texts = messages(old, new, state=state)
     sent = 0
-    for text in messages(old, new):
+    for text in texts:
         for part in chunks(text):
             try:
                 send(token, chat, part, post)
@@ -197,6 +224,9 @@ def main(argv=None, post=None):
             except OSError:
                 print("Notification failed.")
                 return 0
+    if state_path and state is not None:
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump(state, f)
     print(f"{sent} notification(s) sent.")
     return 0
 
