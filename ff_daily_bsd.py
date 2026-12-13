@@ -44,7 +44,9 @@ BOOK = "bsd-consensus"
 # BSD league ids (sports.bzzoiro.com/leagues/) for the Football-Data.org codes.
 LEAGUES = {"PL": 1, "PPL": 2, "PD": 3, "SA": 4, "BL1": 5, "FL1": 6, "CL": 7, "DED": 10, "ELC": 12}
 # Cups whose calendar and results come from BSD itself (no Football-Data.org fixture to link to).
-CUP_LEAGUES = {"EL": 8, "ECL": 83}
+# Competitions whose calendar and results come from BSD (config "cups"). Serie B (owner 2026-12-14)
+# is a league: it follows this path only because Football-Data.org's free plan does not list it.
+CUP_LEAGUES = {"EL": 8, "ECL": 83, "SB": 100}
 ESTIMATED_DURATION = timedelta(minutes=115)  # As Football-Data.org: BSD lists no final whistle.
 RESULT_DAYS = 3
 RATING_PAGES = 6

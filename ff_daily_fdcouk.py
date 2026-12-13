@@ -28,7 +28,7 @@ LONDON, ROME = ZoneInfo("Europe/London"), ZoneInfo("Europe/Rome")
 BOOKS = ("B365", "BFD", "BV", "BW", "PP", "SKB", "BFE")
 TOTAL_BOOKS = ("B365", "BFE")  # The only individual books with over/under 2.5 prices.
 DIVISIONS = {"SA": "I1", "PL": "E0", "BL1": "D1", "DED": "N1", "PD": "SP1", "FL1": "F1",
-             "PPL": "P1", "ELC": "E1"}
+             "PPL": "P1", "ELC": "E1", "SB": "I2"}
 
 
 def get(url):

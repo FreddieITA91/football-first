@@ -272,6 +272,18 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                                        "unavailable_competitions":native["unavailable"]}
             except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
                 status[fd.PROVIDER]={"status":"not_ready_or_unavailable"}
+        cups = {}
+        if (config.get("bsd") or {}).get("cups"):
+            # Europa and Conference League calendar and results (not in the Football-Data.org plan).
+            try:
+                found, cups = bsd.collect_cups(folder, config["bsd"], clock, os.environ.get(bsd.TOKEN_ENV),
+                                               fetch=bsd_fetch, **({"sleep": sleep} if sleep else {}))
+                for kind in ("fixture", "result", "coverage", "tactical"):
+                    if kind != "tactical" or "tactical" in sources[bsd.PROVIDER][0]:  # Stats: reviewed use only.
+                        rows[kind].extend(found.get(kind, []))
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):
+                cups = {"status": "not_ready_or_unavailable"}
+            status[bsd.PROVIDER] = {**cups}
         if config.get("odds") is not None:
             try:
                 market, status[odds.PROVIDER]=odds.collect(
@@ -289,6 +301,9 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                 try:
                     known = recent_results(folder, clock(), fd.PROVIDER, days=fdcouk.season_days(clock()),
                                            confirmed_by=fdcouk.PROVIDER)
+                    # Serie B: calendar and results from BSD, the CSV is their second origin.
+                    known += [k for k in recent_results(folder, clock(), bsd.PROVIDER, days=fdcouk.season_days(clock()),
+                                                        confirmed_by=fdcouk.PROVIDER) if k["competition"] in bsd.CUP_LEAGUES]
                     found, extra, outcome = fdcouk.collect_results(folder, config["fdcouk_odds"], known, clock)
                     rows["result"].extend(found)
                     rows["tactical"].extend(extra)
@@ -297,18 +312,6 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                         status[fdcouk.PROVIDER]["status"] = "partial"
                 except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):
                     status.setdefault(fdcouk.PROVIDER, {})["season_results"] = {"status": "not_ready_or_unavailable"}
-        cups = {}
-        if (config.get("bsd") or {}).get("cups"):
-            # Europa and Conference League calendar and results (not in the Football-Data.org plan).
-            try:
-                found, cups = bsd.collect_cups(folder, config["bsd"], clock, os.environ.get(bsd.TOKEN_ENV),
-                                               fetch=bsd_fetch, **({"sleep": sleep} if sleep else {}))
-                for kind in ("fixture", "result", "coverage", "tactical"):
-                    if kind != "tactical" or "tactical" in sources[bsd.PROVIDER][0]:  # Stats: reviewed use only.
-                        rows[kind].extend(found.get(kind, []))
-            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):
-                cups = {"status": "not_ready_or_unavailable"}
-            status[bsd.PROVIDER] = {**cups}
         lineup_ok = False
         for key, module, hook in (("api_football", apif, apif_fetch), ("bsd", bsd, bsd_fetch)):
             if config.get(key) is None or plan is None or not plan["issue"]:

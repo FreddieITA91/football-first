@@ -22,7 +22,7 @@ MARGIN = (-0.02, 0.25)
 # for the two-book minimum, but it is not a price anyone can take.
 CONSENSUS = {"bsd-consensus"}
 GOAL_SOURCE = "market_implied"  # Score matrix for goal markets when a price exists; see docs.  # Accepted bookmaker overround; exchanges sit near zero.
-COMPETITIONS = ("PL", "PD", "SA", "BL1", "FL1", "CL", "EL", "ECL", "DED", "PPL", "ELC", "WC", "EC")
+COMPETITIONS = ("PL", "PD", "SA", "BL1", "FL1", "CL", "EL", "ECL", "DED", "PPL", "ELC", "WC", "EC", "SB")
 
 
 def bounded_number(x, low, high):
@@ -365,7 +365,7 @@ def selection(fixture, extra, one_x_two, fair, prices, history=(), now=None, sta
         if extra.get(kind):
             probs.update(extra[kind]["probabilities"])
     derived = None
-    if fixture["competition"] not in select.PARAMS["base_rates"] and now is not None:
+    if select.frozen_rates(fixture["competition"]) is None and now is not None:
         scores = [tuple(h["score"]) for h in history if h["competition"] == fixture["competition"]
                   and stamp(h["final_at"]) <= now]
         derived = select.derived_rates(scores)

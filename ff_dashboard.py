@@ -28,7 +28,7 @@ import ff_daily_page as page
 import ff_daily_select as select
 
 ROME = ZoneInfo("Europe/Rome")
-COMP = {"CL": "Champions League", "EL": "Europa League", "ECL": "Conference League", "ELC": "Championship",
+COMP = {"CL": "Champions League", "EL": "Europa League", "ECL": "Conference League", "ELC": "Championship", "SB": "Serie B",
         "PD": "LaLiga", "SA": "Serie A", "PL": "Premier League", "BL1": "Bundesliga", "FL1": "Ligue 1",
         "DED": "Eredivisie", "PPL": "Primeira Liga", "WC": "Mondiali", "EC": "Europei"}
 SIDE = {"home": "1", "draw": "X", "away": "2"}
@@ -803,6 +803,8 @@ def coverage(state, daily, rows):
         done = [r for r in picks if r.get("hit") is not None]
         if code in select.PARAMS["base_rates"]:
             model = "completo: tutti i mercati, parametri stimati su 2024-25 e 2025-26"
+        elif select.frozen_rates(code):
+            model = "completo: calendario da Bzzoiro, frequenze storiche della Serie A (test su 10 stagioni)"
         elif code in ("CL", "EL", "ECL"):
             model = "profilo di coppa: forza dei club dai loro campionati (dalle quote se il club non è coperto); mercati gol e 1X2"
         elif fixture(code):

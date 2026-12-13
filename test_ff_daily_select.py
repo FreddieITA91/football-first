@@ -133,6 +133,13 @@ class Choice(unittest.TestCase):
         out = select.choose("SA", {"home": .45, "draw": .28, "away": .27, "cards_over_4.5": .2, "btts": .52})
         self.assertFalse([r for r in [out["chosen"]] + out["alternatives"] if r["family"] == "Cartellini"])
 
+    def test_serie_b_ranks_with_serie_a_base_rates(self):
+        import ff_daily_bsd, ff_daily_fdcouk
+        self.assertIs(select.frozen_rates("SB"), select.PARAMS["base_rates"]["SA"])
+        probs = {"home": .5, "draw": .27, "away": .23, "goals_over_2.5": .48}
+        self.assertEqual(select.choose("SB", probs), select.choose("SA", probs))
+        self.assertEqual((ff_daily_bsd.CUP_LEAGUES["SB"], ff_daily_fdcouk.DIVISIONS["SB"]), (100, "I2"))
+
     def test_corners_are_never_picked(self):
         out = select.choose("SA", {"home": .45, "draw": .28, "away": .27, "corners_over_9.5": .2, "btts": .52})
         self.assertFalse([r for r in [out["chosen"]] + out["alternatives"] if r["family"] == "Angoli"])

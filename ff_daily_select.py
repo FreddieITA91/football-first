@@ -209,12 +209,22 @@ def derived_rates(scores):
             for k in keys if k in seen}
 
 
+# Serie B ranks markets with Serie A's base rates (owner 2026-12-14). Ten seasons of I2, 2017-22 /
+# 2022-27, picks at 68%+: hit 77.3% / 76.5%, no bet 21% / 18%, bet365 return -2.6% / -3.9%; with
+# Serie B's own rates (fitted 2017-22) 73.6% / 73.5%, no bet 39% / 35%, -2.2% / -7.5%.
+RATES_AS = {"SB": "SA"}
+
+
+def frozen_rates(competition):
+    return PARAMS["base_rates"].get(RATES_AS.get(competition, competition))
+
+
 def choose(competition, probs, rates=None, calibration=None, recalibration=None):
     """Rank markets for one match. probs: market key -> raw probability. None if nothing to rank.
 
     rates: base rates to use when the frozen parameters have none for the competition.
     calibration: decile tables replacing the leagues' ones (cup profile forecasts)."""
-    rates = PARAMS["base_rates"].get(competition) or rates
+    rates = frozen_rates(competition) or rates
     if not rates:
         return None
     ranked = []
