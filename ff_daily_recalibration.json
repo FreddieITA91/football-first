@@ -3,17 +3,18 @@
  "fitted_on": "19,581 picks of the ten-season league replay (2017-18 to 2026-27), chosen by the current pick rule before any recalibration",
  "method": "Platt on the chosen side's probability, ridge 4 towards identity, then a per-family logit shift fitted on the Platt residuals (shrinkage 30 picks)",
  "holdout": {
-  "fit": "2017-22",
-  "test": "2022-27",
-  "brier": {
-   "none": 0.2226,
-   "previous_2026_12_10": 0.2252,
-   "this": 0.2224
-  },
-  "logloss": {
-   "none": 0.6367,
-   "previous_2026_12_10": 0.6424,
-   "this": 0.6363
+  "fit_share": "2017-22 fit, 2022-27 test",
+  "brier": [
+   0.2226,
+   0.2224
+  ],
+  "logloss": [
+   0.6367,
+   0.6363
+  ],
+  "previous_2026_12_10": {
+   "brier": 0.2252,
+   "logloss": 0.6424
   }
  },
  "a": -0.0187,

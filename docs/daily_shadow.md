@@ -1039,3 +1039,19 @@ Shown vs landed on 2022-27: shots on target 56.1% -> 64.8% (landed 63.0%), 1X2 6
 Corners are no longer picked (owner 2026-12-13): picks landed 58.6% for 62.1% stated; without
 them hit 65.25% -> 65.60% (2017-22) and 65.22% -> 65.65% (2022-27), gain over base rates
 unchanged (0.0503 -> 0.0501, 0.0385 -> 0.0390). Expected corners stay in the match analysis.
+
+## Pick cap 85%, cards no longer picked, two match flags (from 2026-12-13)
+
+Ten-season replay through `choose()` (owner approval 2026-12-13), 2017-22 / 2022-27:
+
+| Rule | Hit | Gain over base rates | Return at average odds |
+|---|---|---|---|
+| cap 75% | 65.6% / 65.7% | 0.0500 / 0.0388 | -2.2% / -2.0% |
+| cap 85% | 71.0% / 72.2% | 0.0549 / 0.0463 | -3.4% / -2.1% |
+| cap 85%, no cards | 71.1% / 72.4% | 0.0546 / 0.0462 | -3.4% / -2.0% |
+
+Cards picks landed 3-5 points under their stated probability in both halves; expected cards
+stay in the analysis. Two flags on the page and in Telegram, information only (the pick is
+unchanged): 🌀 favourite between 45% and 60% (hit about 1 point under stated, -4.7% / -3.2% at
+real odds) and 🌱 August-September (hit 2-2.6 points over stated, +1.3% / +0.3%).
+The recalibration file keeps the page's holdout format ([before, after]).
