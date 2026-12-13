@@ -1008,3 +1008,14 @@ until then. Cup stats come from Bzzoiro the same evening.
 reference price. Before: 81 of 97 live forecasts had no price (all cup picks); team goals, shots
 on target, cards and multigol still have none (no free feed quotes them). The page's return
 columns (`pick_return`, units per pick at the stored odds) and the Tuesday AI analysis read it.
+
+## Shots on target: no engine bias (checked 2026-12-13)
+
+The season replay shown on the page (`dashboard/history.json`, a stored end-to-end replay made
+with an earlier engine) expects 9.08 shots on target a match for 9.75 played (766 matches). The
+current count model does not: rerun on the same season from the CSV, 9.59 expected for 9.64
+played (433 matches with 3+ venue games each side); 2024-25 8.78 / 8.74, 2025-26 8.67 / 8.91.
+The engine's 8-game venue window gives the same figures as the full season. Shot-on-target
+market probabilities are calibrated over ten seasons (team over side 60.1% stated, 60.9%
+landed). No change; the live league picks (from 2026-12-09) will confirm once their stats land.
+This season runs about 0.8 shots on target a match above the two before.
