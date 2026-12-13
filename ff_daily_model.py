@@ -170,32 +170,38 @@ def market_total(rows, fixture, now, stamp):
 def best_prices(rows, fixture, now, stamp):
     """Best decimal price per priced outcome over books quoted in the last six hours.
 
-    Keys: home, draw, away (1X2) and goals_over_2.5 with sides yes/no (over/under).
-    Only each book's latest quote counts; quotes outside MARGIN are ignored.
+    Keys: (market key, side) for 1X2, double chance (1X2 key, side "no": 1/(1/x + 1/y) from the
+    same book), over/under 1.5 2.5 3.5 and both teams to score. Only each book's latest quote
+    counts; quotes outside MARGIN are ignored. The consensus feed (an average of books) is used
+    only for outcomes no single book quotes, so cup picks get a reference price too
+    (owner 2026-12-13: measure the real return of every priced pick).
     """
     latest = {}
     for r in rows:
         at = stamp(r["observed_at"])
         kind = r.get("market", "1X2_FT")
         prices = r["decimal"]
-        if (r["match_id"] != fixture["match_id"] or kind not in ("1X2_FT", "OU25_FT")
-                or r["bookmaker"] in CONSENSUS
+        if (r["match_id"] != fixture["match_id"] or kind not in VIEW_MARKETS
                 or not now - timedelta(hours=6) <= at <= now or not isinstance(prices, list)
-                or len(prices) != (3 if kind == "1X2_FT" else 2)
+                or len(prices) != len(VIEW_MARKETS[kind])
                 or not all(bounded_number(p, 1.01, 1000) for p in prices)
                 or not MARGIN[0] <= sum(1 / x for x in prices) - 1 <= MARGIN[1]):
             continue
         key = (r["provider"], r["bookmaker"], kind)
         if key not in latest or latest[key][0] < at:
             latest[key] = (at, prices)
-    best = {}
+    best, fallback = {}, {}
     for (provider, book, kind), (_, prices) in sorted(latest.items()):
-        names = ([("home", "yes"), ("draw", "yes"), ("away", "yes")] if kind == "1X2_FT"
-                 else [("goals_over_2.5", "yes"), ("goals_over_2.5", "no")])
-        for name, price in zip(names, prices):
-            if name not in best or price > best[name]["odds"]:  # Ties keep the first book by name.
-                best[name] = {"odds": price, "bookmaker": book, "provider": provider}
-    return best
+        quotes = list(zip(VIEW_MARKETS[kind], prices))
+        if kind == "1X2_FT":
+            h, d, a = prices
+            quotes += [(("home", "no"), 1 / (1 / d + 1 / a)), (("draw", "no"), 1 / (1 / h + 1 / a)),
+                       (("away", "no"), 1 / (1 / h + 1 / d))]
+        target = fallback if book in CONSENSUS else best
+        for name, price in quotes:
+            if name not in target or price > target[name]["odds"]:  # Ties keep the first book by name.
+                target[name] = {"odds": price, "bookmaker": book, "provider": provider}
+    return {**fallback, **best}
 
 
 VIEW_MARKETS = {"1X2_FT": [("home", "yes"), ("draw", "yes"), ("away", "yes")],

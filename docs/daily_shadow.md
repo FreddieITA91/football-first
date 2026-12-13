@@ -992,3 +992,12 @@ landed 60.9%; this season 65.4% / 66.2%), and the block lowered hit x odds 1.070
 League match stats (corners, cards, shots) come from the football-data.co.uk CSV, published
 2-5 days after the match: count picks of league matches stay "in attesa statistiche (2-5 gg)"
 until then. Cup stats come from Bzzoiro the same evening.
+
+## Price of every quoted pick (from 2026-12-13)
+
+`best_prices` now reads every market the feeds quote: 1X2, double chance (1X2 key, side "no",
+1/(1/x + 1/y) from the same book), over/under 1.5 2.5 3.5 and BTTS. The Bzzoiro consensus
+(an average of books) is used only where no single book quotes the outcome, so cup picks get a
+reference price. Before: 81 of 97 live forecasts had no price (all cup picks); team goals, shots
+on target, cards and multigol still have none (no free feed quotes them). The page's return
+columns (`pick_return`, units per pick at the stored odds) and the Tuesday AI analysis read it.
