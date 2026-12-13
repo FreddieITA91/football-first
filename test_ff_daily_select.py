@@ -129,6 +129,10 @@ class Choice(unittest.TestCase):
         strong = select.choose("PD", {"home": .1, "draw": .18, "away": .72, "away_goals_over_0.5": .74})
         self.assertEqual(strong["chosen"]["key"], "away")
 
+    def test_corners_are_never_picked(self):
+        out = select.choose("SA", {"home": .45, "draw": .28, "away": .27, "corners_over_9.5": .2, "btts": .52})
+        self.assertFalse([r for r in [out["chosen"]] + out["alternatives"] if r["family"] == "Angoli"])
+
     def test_balanced_match_without_signal_is_weak(self):
         out = select.choose("SA", {"home": .36, "draw": .29, "away": .35, "btts": .52})
         self.assertFalse(out["strong"])

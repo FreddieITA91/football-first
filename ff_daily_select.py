@@ -169,7 +169,8 @@ MAX_PICK = 0.75  # Highest probability a pick may have; see choose().
 # A straight 1, X or 2 is picked only from MIN_STRAIGHT up; below, the next read takes its place
 # (a double chance, team goals...). Owner 2026-12-13: the threshold with the strongest return.
 # Ten-season league replay, hit x fair odds: none 1.070, 58% 1.080, 62% 1.092, 65% 1.096,
-# 68% 1.098 (above 62% in 10 of 10 seasons), 72% 1.099 (flat). Hit 64.1% -> 70.4%.
+# 68% 1.098, 72% 1.099 (fair odds). Rerun through choose() at real prices: hit 64.1% -> 65.2%,
+# return at bet365 -2.9% -> -2.6%; see docs/daily_shadow.md.
 MIN_STRAIGHT = 0.68
 STRAIGHT = ("home", "draw", "away")
 DERIVED_PRIOR = 20  # Pseudo-matches of the six-league mean behind a derived base rate.
@@ -219,6 +220,11 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None)
             # (team 15.5-18.5) where the engine's lines stop at 13.5, and the engine runs about two
             # shots below this season's counts. Ten-season replay: hit 64.5% -> 64.1%, mean fair
             # odds 1.59 -> 1.67; shots on target, 1X2 and team goals take their place.
+            continue
+        if fam == "Angoli":
+            # Corners are no longer picked (owner 2026-12-13): ten-season replay, picks landed 58.6%
+            # for 62.1% stated; without them hit 65.25% -> 65.60% (2017-22) and 65.22% -> 65.65%
+            # (2022-27), gain over base rates unchanged. Expected corners stay in the analysis.
             continue
         if not yes and "multigol" in key:
             # "Not 2-3 goals" is no bet anyone offers: a multigol is played only on its range
