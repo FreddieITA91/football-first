@@ -80,6 +80,7 @@ select,input{font:inherit;padding:5px 8px;border:1px solid var(--line);border-ra
 .st{margin-top:8px;line-height:1.55}.st b{color:var(--ink)}ol.ex li{margin:4px 0}
 .empty-state{padding:22px;text-align:center;color:var(--mute)}
 .yes{color:var(--ok);font-weight:600}.no{color:var(--ko);font-weight:600}td.src{font-size:12px}
+.teams{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}.teams .team{border:1px solid var(--line,#30363d);border-radius:8px;padding:6px 8px}@media(max-width:700px){.teams{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -129,6 +130,7 @@ const READ_TXT = {mercato: "📊 lettura di mercato: probabilità dalle quote, u
   derivata: "🧮 lettura derivata: gol per squadra ricavati dalle quote 1X2 e gol; bet365 li prezza a modo suo, il vantaggio non è misurabile senza quota",
   modello: "🔬 lettura del modello: stima propria da statistiche di squadra, qui un vantaggio sul bookmaker è possibile"};
 rows.forEach(r => r.read_kind = READ[r.pick_family] || "–");
+rows.forEach(r => r.bet_kind = r.pick ? (r.no_bet ? "⛔ no bet" : "✅ bet") : "–");
 const settled = rows.filter(r => r.hit != null && r.pick_p != null);
 $("#upd").textContent = "Aggiornato " + new Date(D.generated_at).toLocaleString("it-IT", {dateStyle:"short", timeStyle:"short"}) +
   (D.engine_generated_at ? " · ultimo giro motore " + new Date(D.engine_generated_at).toLocaleString("it-IT", {dateStyle:"short", timeStyle:"short"}) : "");
@@ -253,6 +255,23 @@ function scoresLine(r) {
   return r.top_scores ? `<p class="small">🔢 Risultati più probabili: ${r.top_scores.map(([s, q]) => `<b>${esc(s)}</b> ${pct(q)}`).join(" · ")}</p>` : "";
 }
 
+// Table, form, next match, line-up and absences of both sides.
+function teamsBox(r) {
+  const c = r.context || {}, t = (r.analysis && r.analysis.teamsheet) || {};
+  if (!c.home && !c.away && !t.home && !t.away) return "";
+  const FORM = {V: "🟩", N: "🟨", P: "🟥"};
+  const side = (s, name) => {
+    const x = c[s] || {}, ts = t[s] || {}, tb = x.table, nx = x.next;
+    return `<div class="team"><b>${esc(name)}</b>
+      ${tb ? `<div class="small">${tb.pos}° in ${esc(tb.competition)} su ${tb.teams} · ${tb.played} partite · ${tb.points} punti · diff. reti ${tb.gd > 0 ? "+" : ""}${tb.gd}</div>` : ""}
+      ${x.form ? `<div class="small" title="ultime 5, dalla più vecchia">forma: ${[...x.form].map(f => FORM[f]).join("")} ${esc(x.form)}</div>` : ""}
+      ${nx ? `<div class="small">prossima: ${nx.home ? "in casa con" : "in trasferta con"} ${esc(nx.opponent)} (${esc(nx.competition)}, ${esc(fmtDate(nx.date))}, tra ${nx.days} gg)</div>` : ""}
+      ${ts.lineup ? `<div class="small">👕 ${esc(ts.lineup)}</div>` : ""}
+      ${ts.absent && ts.absent.length ? `<div class="small">🩹 assenti: ${esc(ts.absent.join(", "))}</div>` : ""}</div>`;
+  };
+  return `<div class="teams">${side("home", r.home)}${side("away", r.away)}</div>`;
+}
+
 function matchBody(r) {
   const bar = r.p1 == null ? "" : `<div class="bar"><div class="b1" style="flex:${r.p1}">1 ${pct(r.p1)}</div><div class="bx" style="flex:${r.px}">X ${pct(r.px)}</div><div class="b2" style="flex:${r.p2}">2 ${pct(r.p2)}</div></div>`;
   const counts = [r.exp_corners, r.exp_cards, r.exp_shots, r.exp_sot];
@@ -264,14 +283,15 @@ function matchBody(r) {
   const pickBox = r.pick ? `<div class="pick"><b>${esc(r.pick)}</b> · ${pct(r.pick_p)} <span class="small" title="${esc(READ_TXT[r.read_kind] || "")}">${esc(r.pick_family || "")}${READ_TXT[r.read_kind] ? " · " + READ_TXT[r.read_kind].split(":")[0] : ""}${r.pick_base != null ? ` · base ${pct(r.pick_base)}` : ""}</span>
       ${r.why ? `<div class="small">perché: ${whyText(r.why)}</div>` : ""}
       ${r.alt ? `<div class="small" style="margin-top:4px">↪️ alternativa: <b>${esc(r.alt.label)}</b> ${pct(r.alt.p)} · ${whyText(r.alt)}</div>` : ""}
-      ${r.first_pick ? `<div class="small">prima stima: ${esc(r.first_pick)}</div>` : ""}</div>` : "";
+      ${r.first_pick ? `<div class="small">prima stima: ${esc(r.first_pick)}</div>` : ""}
+      ${r.no_bet ? `<div class="small">⛔ <b>no bet</b>: probabilità sotto il 68%, partita poco pronosticabile (non inviata su Telegram).</div>` : ""}</div>` : "";
   let prof = "";
   if (r.analysis && r.analysis.profiles) {
     prof = `<div class="tbl"><table><tr><th>profilo</th><th class="n">1</th><th class="n">X</th><th class="n">2</th><th class="n">Over 2.5</th><th class="n">Gol/Gol</th></tr>` +
       Object.entries(r.analysis.profiles).map(([n, p]) => `<tr><td>${esc(n)}${n === r.applied ? " ★" : ""}</td><td class="n">${pct(p.home)}</td><td class="n">${pct(p.draw)}</td><td class="n">${pct(p.away)}</td><td class="n">${pct(p.total_ge_3)}</td><td class="n">${pct(p.both_score)}</td></tr>`).join("") + "</table></div>";
   }
   const txt = analysis(r);
-  return `<div class="body">${bar}${goalBar(r)}${scoresLine(r)}${pickBox}${st}
+  return `<div class="body">${bar}${goalBar(r)}${scoresLine(r)}${pickBox}${teamsBox(r)}${st}
       ${txt ? `<p class="small">${esc(txt)}</p>` : ""}
       ${r.alternatives && !r.alt ? `<p class="small">Alternativa: ${esc(r.alternatives)}</p>` : ""}${prof}
       ${r.source ? `<p class="small">${esc(r.source)} · origine: ${ORIGIN[r.origin] || esc(r.origin)}</p>` : `<p class="small">origine: ${ORIGIN[r.origin] || esc(r.origin)}</p>`}</div>`;
@@ -280,7 +300,7 @@ function matchBody(r) {
 // One aligned row per match; tap it to open the analysis below.
 function matchRow(r) {
   const live = r.origin === "live" && r.hit == null ? `<span class="live-now" data-live="${esc(r.id)}"></span>` : "";
-  const pk = r.pick ? `${esc(r.pick)}${r.verdict === "play" ? ' <span class="chip play">giocata</span>' : ""}` : '<span class="small">nessun pronostico</span>';
+  const pk = r.pick ? `${r.no_bet ? '<span class="chip wt" title="sotto il 68%: non inviato su Telegram">⛔ no bet</span> ' : ""}${esc(r.pick)}${r.verdict === "play" ? ' <span class="chip play">giocata</span>' : ""}` : '<span class="small">nessun pronostico</span>';
   return `<details class="mrow"><summary>
       <span class="t">${esc(r.time)}</span><span class="cp" title="${esc(r.competition)}">${esc(r.competition)}</span>
       <span class="tm" title="${esc(r.home)} – ${esc(r.away)}">${esc(r.home)} – ${esc(r.away)}</span>
@@ -400,7 +420,7 @@ function reliability(bins, bins2) {
       <div class="card"><h3>Per distacco dalla frequenza storica</h3><div class="tbl"><table>${hdrB("distacco")}${byE}</table></div>
         <p class="small">Quanto il pick è stimato sopra la frequenza abituale dell'esito. Un distacco grande indica una lettura insolita, non più sicura.</p></div></div>
       <div class="grid"><div class="card"><h3>Per competizione</h3><table>${hdr("competizione")}${grp("competition")}</table></div>
-      <div class="card"><h3>Per famiglia di mercato</h3><table>${hdr("famiglia")}${grp("pick_family")}</table></div><div class="card"><h3>Per tipo di lettura</h3><table>${hdr("lettura")}${grp("read_kind")}</table><p class="small">📊 mercato: dalle quote, non batte il bookmaker (10 stagioni a quote bet365: −2,6% a giocata). 🧮 derivata: gol squadra dalle quote. 🔬 modello: stima propria (angoli, cartellini, tiri).</p></div></div>
+      <div class="card"><h3>Per famiglia di mercato</h3><table>${hdr("famiglia")}${grp("pick_family")}</table></div><div class="card"><h3>Bet / no bet</h3><table>${hdr("pronostico")}${grp("bet_kind")}</table><p class="small">⛔ no bet: pick sotto il 68%, mostrato qui ma non inviato su Telegram. Dieci stagioni: escluse circa 1 su 3, presi delle altre 74,9% / 77,0%.</p></div><div class="card"><h3>Per tipo di lettura</h3><table>${hdr("lettura")}${grp("read_kind")}</table><p class="small">📊 mercato: dalle quote, non batte il bookmaker (10 stagioni a quote bet365: −2,6% a giocata). 🧮 derivata: gol squadra dalle quote. 🔬 modello: stima propria (angoli, cartellini, tiri).</p></div></div>
       <h3>Dettaglio (più recenti prima)</h3><div class="tbl"><table><tr><th>data</th><th>partita</th><th>pick</th><th class="n">prob.</th><th class="n">quota</th><th>esito</th><th>origine</th></tr>
       ${srt.slice().reverse().slice(0, 400).map(r => `<tr><td>${esc(r.date)}</td><td>${esc(r.home)} – ${esc(r.away)}<div class="small">${esc(r.competition)}</div></td><td>${esc(r.pick)}</td><td class="n">${pct(r.pick_p)}</td><td class="n">${num(r.odds)}</td><td>${outcome(r)}</td><td><span class="chip">${ORIGIN[r.origin] || r.origin}</span></td></tr>`).join("")}</table></div>`;
   }

@@ -141,11 +141,59 @@ def fill(row, p):
                      for n, pr in profiles.items()},
         "agreement": round((p.get("diagnostics") or {}).get("model_agreement", 0), 3) or None,
         "lineups": len([x for x in p.get("news_context", []) if x.get("kind") == "lineup"]),
+        "teamsheet": teamsheet(p),
         "news": [x.get("summary") or x.get("kind") for x in p.get("news_context", [])][:6],
         "players": len(p.get("player_context") or []),
         "news_changes": bool(p.get("news_changes_probability") or p.get("player_changes_probability")),
         "threshold": round(sel["threshold"], 4) if isinstance(sel.get("threshold"), (int, float)) else None,
     }
+
+
+def teamsheet(p):
+    """Latest confirmed line-up and the reported absences of each side, from the forecast's news."""
+    out = {}
+    for side in ("home", "away"):
+        news = [x for x in p.get("news_context", []) if x.get("team") == p.get(side)]
+        lineup = [x for x in news if x.get("kind") == "lineup"]
+        absent = sorted({x["summary"] for x in news if x.get("kind") in ("injury", "suspension") and x.get("summary")})
+        if lineup or absent:
+            out[side] = {"lineup": lineup[-1].get("summary") if lineup else None, "absent": absent[:12]}
+    return out or None
+
+
+def team_context(team, kickoff, results, fixtures, names):
+    """Domestic table before kickoff (position, played, points, goal difference), last five results
+    in any competition and the next match after this one."""
+    done = sorted((r for r in results.values() if team in (r["home"], r["away"]) and ff_daily.stamp(r["kickoff"]) < kickoff),
+                  key=lambda r: r["kickoff"])
+    form = []
+    for r in done[-5:]:
+        s, t = r["score"] if r["home"] == team else r["score"][::-1]
+        form.append("V" if s > t else "N" if s == t else "P")
+    out = {"form": "".join(form) or None}
+    league = [r for r in done if r["competition"] not in CUPS]
+    if league:
+        comp, season = league[-1]["competition"], league[-1]["season"]
+        table = {}
+        for r in results.values():
+            if r["competition"] != comp or r["season"] != season or ff_daily.stamp(r["kickoff"]) >= kickoff:
+                continue
+            for me, other, (s, t) in ((r["home"], r["away"], r["score"]), (r["away"], r["home"], r["score"][::-1])):
+                row = table.setdefault(me, [0, 0, 0])
+                row[0] += 1; row[1] += 3 if s > t else s == t; row[2] += s - t
+        order = sorted(table, key=lambda k: (-table[k][1], -table[k][2]))
+        if team in table:
+            out.update(table={"competition": COMP.get(comp, comp), "pos": order.index(team) + 1, "teams": len(order),
+                              "played": table[team][0], "points": table[team][1], "gd": table[team][2]})
+    nxt = sorted((f for f in fixtures if team in (f["home"], f["away"]) and ff_daily.stamp(f["kickoff"]) > kickoff),
+                 key=lambda f: f["kickoff"])
+    if nxt:
+        f = nxt[0]; ko = ff_daily.stamp(f["kickoff"])
+        other = f["away"] if f["home"] == team else f["home"]
+        out["next"] = {"date": f"{ko.astimezone(ROME):%Y-%m-%d}", "days": (ko - kickoff).days,
+                       "opponent": names.get(other, other), "home": f["home"] == team,
+                       "competition": COMP.get(f["competition"], f["competition"])}
+    return out
 
 
 def first_pick(p):
@@ -403,10 +451,11 @@ def rows_from_state(state, now):
     finally:
         db.close()
 
-    added = {}
+    added, teams = {}, {}
     for mid, p in engine.items():
         f = {k: p[k] for k in ("match_id", "competition", "season", "home", "away", "kickoff")}
         row = blank(f, names)
+        teams[row["id"]] = f
         try:
             fill(row, p)
         except (KeyError, TypeError, ValueError):
@@ -450,6 +499,7 @@ def rows_from_state(state, now):
         f = {"match_id": mid, "competition": m["competition"]["code"], "home": f"fd-{m['homeTeam']['id']}",
              "away": f"fd-{m['awayTeam']['id']}", "kickoff": m["utcDate"]}
         row = blank(f, names)
+        teams[row["id"]] = f
         row["source"] = "Nessun pronostico del motore" + (f": {skips[mid]}" if mid in skips else
                                                            " (in attesa del giro delle 8:00 o storico insufficiente)") + "."
         added[row["id"]] = row
@@ -462,15 +512,30 @@ def rows_from_state(state, now):
                 or f.get("status") != "SCHEDULED"):
             continue
         row = blank(f, names)
+        teams[row["id"]] = f
         row["source"] = "Nessun pronostico del motore" + (f": {skips[f['match_id']]}" if f["match_id"] in skips else
                                                            " (calendario Bzzoiro; pronostico dal giro delle 8:00)") + "."
         added[row["id"]] = row
 
     rows[:] = [r for r in rows if r["id"] not in added] + list(added.values())
+    # Table, form and next match for the recent and coming matches (details panel).
+    fixtures = [{"home": f"fd-{m['homeTeam']['id']}", "away": f"fd-{m['awayTeam']['id']}", "kickoff": m["utcDate"],
+                 "competition": m["competition"]["code"]} for m in latest.values()
+                if m.get("status") in ("SCHEDULED", "TIMED") and m.get("homeTeam", {}).get("id")]
+    fixtures += [f for f in cup_fixtures if f.get("status") == "SCHEDULED"]
+    for rid, f in teams.items():
+        ko = ff_daily.stamp(f["kickoff"])
+        if now - timedelta(days=3) <= ko:
+            try:
+                added[rid]["context"] = {side: team_context(f[side], ko, results, fixtures, names) for side in ("home", "away")}
+            except (KeyError, TypeError, ValueError):
+                pass
     for r in rows:
         if r["origin"] in ("live", "manual", "none"):
             r.setdefault("pick_key", None)
             settle(r, results)
+        if r.get("pick_p") is not None:
+            r["no_bet"] = int(r["pick_p"] < select.NO_BET)
         if r.get("hit") is not None and r.get("odds") and r.get("pick_return") is None:
             r["pick_return"] = round(r["hit"] * r["odds"] - 1, 3)  # Replay rows stored only play_return.
     rows.sort(key=lambda r: (r["date"], r["time"], r["competition"], r["home"]))

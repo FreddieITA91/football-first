@@ -107,11 +107,13 @@ def messages(old, new, today=None):
         if r["date"] < since:
             continue
         o = before.get(rid)
-        if r.get("pick") and (o is None or not o.get("pick")):
+        # No-bet picks stay on the page only (owner 2026-12-14); a sent pick that turns no bet is withdrawn.
+        bet = lambda x: bool(x and x.get("pick") and not x.get("no_bet"))
+        if bet(r) and not bet(o):
             fresh.append(r)
-        elif o and r.get("pick") and o.get("pick") and r["pick"] != o["pick"]:
+        elif bet(o) and r.get("pick") and (r["pick"] != o["pick"] or not bet(r)):
             changed.append((o, r))
-        if r.get("hit") is not None and (o is None or o.get("hit") is None):
+        if r.get("hit") is not None and (o is None or o.get("hit") is None) and bet(r):
             settled.append(r)
     out = []
     if fresh:
@@ -125,8 +127,10 @@ def messages(old, new, today=None):
         lines = [f"🔄 <b>REVISIONE PRE-PARTITA</b> · {len(changed)} giocate cambiate", LINE]
         def moved(pair):
             o, r = pair
+            new = card(r, head=False) if not r.get("no_bet") else (
+                f"⛔ no bet: {esc(r['pick'])} {pct(r.get('pick_p'))}, sotto la soglia")
             return (f"🕘 <b>{esc(r['time'])}  {esc(r['home'])} – {esc(r['away'])}</b>\n"
-                    f"❌ <s>{esc(o['pick'])} {pct(o.get('pick_p'))}</s>\n" + card(r, head=False))
+                    f"❌ <s>{esc(o['pick'])} {pct(o.get('pick_p'))}</s>\n" + new)
         before_pick = {id(r): o for o, r in changed}
         out.append("\n".join(lines) + "\n\n" +
                    grouped([r for _, r in changed], lambda r: moved((before_pick[id(r)], r))))

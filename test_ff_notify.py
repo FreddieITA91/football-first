@@ -40,6 +40,15 @@ class Notify(unittest.TestCase):
         self.assertIn("🩹 Assenti: Rossi\n", text + "\n")
         self.assertEqual(notify.messages(new, new, self.TODAY), [])
 
+    def test_no_bet_picks_are_not_sent_and_a_sent_pick_turning_no_bet_is_withdrawn(self):
+        old = {"rows": [row("a"), row("b", pick="1", pick_p=.72)]}
+        new = {"rows": [row("a", pick="X2", pick_p=.66, no_bet=1), row("b", pick="1", pick_p=.66, no_bet=1)]}
+        (text,) = notify.messages(old, new, self.TODAY)
+        self.assertIn("⛔ no bet: 1 66%", text)
+        self.assertNotIn("X2", text)
+        done = {"rows": [row("a", pick="X2", pick_p=.66, no_bet=1, hit=0, score_ft="1-0")]}
+        self.assertEqual(notify.messages(new, done, self.TODAY), [])
+
     def test_long_messages_are_split_on_lines(self):
         text = "\n".join("x" * 100 for _ in range(100))
         parts = list(notify.chunks(text))
