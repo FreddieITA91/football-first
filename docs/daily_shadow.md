@@ -968,7 +968,7 @@ The page holds no token: both open GitHub's own Run workflow page with the steps
 
 ## Minimum for a straight 1X2 (from 2026-12-13)
 
-A straight 1, X or 2 is picked only at 58% or more (`MIN_STRAIGHT`); below, the next read of the
+A straight 1, X or 2 is picked only at 68% or more (`MIN_STRAIGHT`); below, the next read of the
 ranking takes its place (a double chance, team goals...). Owner approval 2026-12-13.
 Live 9-13 December: straight "2" picks under 60% hit 5 of 12; away-side 1X2 picks 13 of 26 for
 61.5% stated. Ten-season league replay (19,581 matches, `raw.json` as above):
@@ -978,6 +978,12 @@ Live 9-13 December: straight "2" picks under 60% hit 5 of 12; away-side 1X2 pick
 | Before | 64.1% | 60.4% | 1.070 |
 | Straight 1X2 >= 58% | 66.6% | 62.4% | 1.080 |
 | Straight 1X2 >= 62% | 69.0% | 64.2% | 1.092 |
+| **Straight 1X2 >= 68% (adopted)** | 70.4% | | 1.098 |
+| Straight 1X2 >= 72% | 70.6% | | 1.099 |
+
+Raised to 68% the same day (owner: "the strongest return"): above 62% in 10 of 10 seasons; the
+gain is flat beyond. A probability floor of 60% for every pick (hit 73.7%, odds 1.48, 1.088) was
+not adopted: safer picks, lower return.
 
 Better in 10 of 10 seasons and in 6 of 6 leagues. Checked and not adopted: blocking "under"
 on shots on target. Ten seasons show those markets calibrated (team over-side stated 60.1%,

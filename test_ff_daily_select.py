@@ -126,7 +126,7 @@ class Choice(unittest.TestCase):
         probs = {"home": .22, "draw": .25, "away": .53, "away_goals_over_0.5": .74}
         out = select.choose("PD", probs)
         self.assertNotEqual((out["chosen"]["key"], out["chosen"]["side"]), ("away", "yes"))
-        strong = select.choose("PD", {"home": .15, "draw": .2, "away": .65, "away_goals_over_0.5": .74})
+        strong = select.choose("PD", {"home": .1, "draw": .18, "away": .72, "away_goals_over_0.5": .74})
         self.assertEqual(strong["chosen"]["key"], "away")
 
     def test_balanced_match_without_signal_is_weak(self):
