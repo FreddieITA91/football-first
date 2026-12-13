@@ -1019,3 +1019,23 @@ The engine's 8-game venue window gives the same figures as the full season. Shot
 market probabilities are calibrated over ten seasons (team over side 60.1% stated, 60.9%
 landed). No change; the live league picks (from 2026-12-09) will confirm once their stats land.
 This season runs about 0.8 shots on target a match above the two before.
+
+## Recalibration refit on ten seasons; corners no longer picked (from 2026-12-13)
+
+The 2026-12-10 recalibration was fitted on 806 picks of the old stored replay; its family
+shifts (shots on target -0.30, over/under -0.35) came from cells of 2-17 picks. Refit on the
+ten-season league replay (19,581 picks chosen by the current rule, raw probabilities), fitted
+on 2017-22 and tested on 2022-27:
+
+| Recalibration | Brier | Log-loss |
+|---|---|---|
+| none | 0.2226 | 0.6367 |
+| 2026-12-10 | 0.2252 | 0.6424 |
+| ten seasons (adopted, refit on all) | 0.2224 | 0.6363 |
+
+Shown vs landed on 2022-27: shots on target 56.1% -> 64.8% (landed 63.0%), 1X2 65.6% -> 70.2%
+(70.6%), over/under 57.1% -> 70.3% (69.4%), corners 63.6% -> 59.0% (58.6%).
+
+Corners are no longer picked (owner 2026-12-13): picks landed 58.6% for 62.1% stated; without
+them hit 65.25% -> 65.60% (2017-22) and 65.22% -> 65.65% (2022-27), gain over base rates
+unchanged (0.0503 -> 0.0501, 0.0385 -> 0.0390). Expected corners stay in the match analysis.
