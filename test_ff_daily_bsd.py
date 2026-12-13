@@ -347,7 +347,10 @@ class ConsensusPrice(unittest.TestCase):
         self.assertAlmostEqual(sum(fair), 1)
         self.assertGreater(fair[0], fair[2])
         self.assertIsNotNone(model.market_total(self.rows(bsd.BOOK), fixture, T, stamp))
-        self.assertEqual(model.best_prices(self.rows(bsd.BOOK), fixture, T, stamp), {})
+        # The consensus price is a reference for outcomes no single book quotes.
+        best = model.best_prices(self.rows(bsd.BOOK), fixture, T, stamp)
+        self.assertEqual({v["bookmaker"] for v in best.values()}, {bsd.BOOK})
+        self.assertIn(("home", "no"), best)
         # A single ordinary bookmaker is still not enough.
         self.assertIsNone(model.market(self.rows("bsd-other"), fixture, T, stamp))
         self.assertIsNone(model.market_total(self.rows("bsd-other"), fixture, T, stamp))

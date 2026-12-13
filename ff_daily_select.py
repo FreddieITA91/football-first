@@ -311,7 +311,7 @@ def price_check(ranked, prices):
 
     A price is worth playing only if odds >= fair odds x (1 + margin) and odds >= the floor:
     the forecast must pay more than its risk, with a safety margin for model error.
-    Only 1X2 and over/under 2.5 have prices in the feeds; other markets get the minimum
+    1X2, double chance, over/under 1.5-3.5 and BTTS can have prices; other markets get the minimum
     odds to look for and no play.
     """
     rule = PARAMS["value_rule"]

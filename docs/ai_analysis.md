@@ -11,7 +11,8 @@ interactive session implements them.
   `/tmp/site/data.json`. Each row is one forecast: `pick` (the chosen selection), `pick_family`,
   `pick_p` (stated probability), `pick_base`, `strong`, `hit` (1/0, null = not settled yet),
   `origin` (`replay` = season reconstruction, `live` = issued before kickoff), expected
-  `exp_*` and actual `corners/cards/shots/sot`, `play_return`.
+  `exp_*` and actual `corners/cards/shots/sot`, `odds` (price at issue, from 2026-12-13),
+  `pick_return` (units won per pick at that price) and `play_return` (only "play" verdicts).
   The forecast body's own `pick` field is only the 1X2 lean, NOT the chosen selection: never
   score that.
 - Private state repo `football-first-state`: `checkpoint/shadow.sqlite3` (evidence and forecasts),
