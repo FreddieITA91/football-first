@@ -1225,3 +1225,8 @@ de-margined price. The gap grows with disagreement:
 Promoted clubs are no exception (0.605 against 0.563). Live, on the 66 matches where both exist:
 0.625 against 0.599. Hull-Tottenham 14/12 sat at 22 points, with `base` reading a Hull win.
 Script: `audit/calibration_2026_12_14/base_eval.py`.
+
+Stats queue (2026-12-14): Serie B results came through the cup path and were read before the
+league queue, so on the first day their season backlog held up every league. `BSD_LEAGUES` puts
+them in the league queue (newest first, inside `LEAGUE_STATS_PER_DAY`); only EL and ECL, which have
+no other stats source, keep priority.
