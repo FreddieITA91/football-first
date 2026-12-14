@@ -519,6 +519,17 @@ def write_report(folder, report):
         Path(temp).unlink(missing_ok=True)
 
 
+# Owner decision (2026-12-14): the price is the active 1X2 profile. The challenger rule kept `base`
+# because the price's second-window gain (0.009) is under its 0.02 bar, on 66 live matches. Out of
+# sample, six leagues 2015-26 (18,982 matches), the venue model behind `base` scored Brier 0.612 against
+# 0.575 for the de-margined price, and 0.568 against 0.465 when the two were 20-30 points apart
+# (Hull-Tottenham 14/12: 22 points, base read a Hull win). Applied once as a strategy decision; the
+# challenger rule then runs from `market` as before. None: the rule alone decides.
+OWNER_PROFILE = "market"
+OWNER_DECISION = {"owner": "2026-12-14", "reason": "price beats the venue model out of sample",
+                  "evidence": "docs/daily_shadow.md, Owner promotion of the price"}
+
+
 def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=None, plan=None):
     zone = ZoneInfo("Europe/Rome")
     day = now.astimezone(zone).date().isoformat()
@@ -532,7 +543,12 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
     results, conflicts = known_results(db,sources,now,origins["history"])
     scorable = {k:v for k,v in results.items() if v["independent_origins"]>=origins["scoring"]}
     settled, pending, rules, chosen = evaluate(db,scorable,conflicts,active,since,now,zone)
-    if chosen!=active:
+    owner = OWNER_PROFILE and not db.execute("SELECT 1 FROM strategy WHERE decision LIKE ?",
+                                             (f'%"owner": "{OWNER_DECISION["owner"]}"%',)).fetchone()
+    if owner and chosen==active!=OWNER_PROFILE:
+        chosen = OWNER_PROFILE
+        db.execute("INSERT INTO strategy VALUES (?,?,?)",(now.isoformat(),chosen,j(OWNER_DECISION)))
+    elif chosen!=active:
         db.execute("INSERT INTO strategy VALUES (?,?,?)",(now.isoformat(),chosen,j(rules[chosen])))
     candidates, coverage = defaultdict(list), defaultdict(list)
     tomorrow = (now.astimezone(zone).date()+timedelta(days=1)).isoformat()

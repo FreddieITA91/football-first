@@ -1202,3 +1202,26 @@ gap widens with disagreement: model and price 20-30 points apart 0.568 against 0
 points 0.576 against 0.379. Promoted clubs are not a special case (0.605 against 0.563). The
 challenger rule keeps `base` active because the price's second-window gain (0.009) is under the
 0.02 bar; the evidence above is the case for promoting `market`, an owner decision.
+## Owner promotion of the price (2026-12-14)
+
+`ff_daily.OWNER_PROFILE = "market"`: on the next cycle the engine writes one strategy decision
+(`{"owner": "2026-12-14", ...}`) and `market` becomes the active 1X2 profile; the challenger rule
+then runs from it unchanged (another profile replaces it only with 0.02 Brier gain in both windows).
+Without a price, `applied` falls back to `base` as before. Setting `OWNER_PROFILE = None` leaves the
+rule alone.
+
+Why: the rule kept `base` because the price's second-window gain on 66 live matches (0.009) was
+under 0.02. Out of sample, six leagues 2015-26 (18,982 matches), the venue model behind `base`
+(same season, last 8 by venue, at least 3 games) scored Brier 0.612 against 0.575 for the
+de-margined price. The gap grows with disagreement:
+
+| Base vs price (total variation) | Matches | Base | Price |
+|---|---|---|---|
+| up to 10 points | 9,135 | 0.632 | 0.624 |
+| 10-20 | 6,515 | 0.602 | 0.561 |
+| 20-30 | 2,692 | 0.568 | 0.465 |
+| over 30 | 640 | 0.576 | 0.379 |
+
+Promoted clubs are no exception (0.605 against 0.563). Live, on the 66 matches where both exist:
+0.625 against 0.599. Hull-Tottenham 14/12 sat at 22 points, with `base` reading a Hull win.
+Script: `audit/calibration_2026_12_14/base_eval.py`.
