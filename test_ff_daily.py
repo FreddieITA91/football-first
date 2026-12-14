@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
-from ff_daily import SCHEMA, evaluate, run, keep_morning_pick, stat_value
+from ff_daily import SCHEMA, METHOD, evaluate, run, keep_morning_pick, stat_value
 
 T = datetime(2026, 12, 3, 10, tzinfo=timezone.utc)
 SOURCES = {"fixtures": ["fixture"], "alpha": ["result"], "beta": ["result"],
@@ -240,6 +240,10 @@ class Daily(unittest.TestCase):
         self.assertEqual(keep_morning_pick(early, body(.61, "goals_over_2.5"))["chosen"]["key"], "home")
         self.assertIsNone(keep_morning_pick(early, body(.55, "goals_over_2.5")))  # Moved 5 points against.
         self.assertIsNone(keep_morning_pick(early, body(.50, "home")))  # Same pick: nothing to keep.
+        # A morning forecast from an older probability method keeps nothing; same method keeps as before.
+        revised = {**body(.61, "goals_over_2.5"), "method": METHOD}
+        self.assertIsNone(keep_morning_pick(early, revised))
+        self.assertEqual(keep_morning_pick({**early, "method": METHOD}, revised)["chosen"]["key"], "home")
 
     def test_disagreeing_stat_sources_settle_on_the_preferred_one(self):
         couk = {"provider": "football-data-co-uk", "metrics": {"shots": [12, 9]}}

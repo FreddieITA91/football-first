@@ -452,6 +452,11 @@ def evaluate(db, results, conflicts, active, since, now, zone):
 
 
 KEEP_MOVE = 0.02  # See keep_morning_pick().
+# Version of the probability method, stored in each forecast. A pre-match revision keeps the morning
+# pick only when both were made by the same method: a morning forecast from the decile tables (before
+# 2026-12-14) carries their probabilities, alternatives and "plays", and its move against the
+# revision would mix the method change with the price move.
+METHOD = "price-2026-12-14"
 
 
 def side_probability(body, key, side):
@@ -480,6 +485,8 @@ def keep_morning_pick(early, revised):
     after = ((revised.get("markets") or {}).get("selection") or {}).get("chosen")
     if not before or not after or (before["key"], before["side"]) == (after["key"], after["side"]):
         return None
+    if early.get("method") != revised.get("method"):
+        return None  # Different probability method (see METHOD): the revision's pick stands.
     p0 = side_probability(early, before["key"], before["side"])
     p1 = side_probability(revised, before["key"], before["side"])
     if p0 is None or p1 is None or p1 - p0 < -KEEP_MOVE:
@@ -636,7 +643,7 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
                     players[player_key] = {"observed_at":r["observed_at"], "conflict":True}
         p["player_context"] = [r for r in players.values() if not r.get("conflict")][-80:]
         p["player_changes_probability"] = False
-        p.update({**f,"issued":now.isoformat(),"applied":applied,
+        p.update({**f,"issued":now.isoformat(),"applied":applied,"method":METHOD,
                   "pick":max(OUTCOMES,key=p["profiles"][applied].get)})
         if early is not None:
             # One revision with fresher data; the first forecast is kept and scored on its own.
