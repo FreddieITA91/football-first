@@ -51,3 +51,18 @@ Small samples (fewer than ~100 settled picks in a cell) are reported as such, ne
 Read only what a check needs (SQL and short scripts, not whole files); one script per
 check group; no re-reading; no polling; report short. Skip a check whose data did not
 change since the last report and say so.
+
+## Extra checks (from 2026-12-15, until the owner says otherwise)
+
+Report these in the analysis, with numbers:
+
+1. **League stats from Bzzoiro** (since 2026-12-13): rows in `evidence` with kind `tactical`,
+   provider `bzzoiro-sports-data` and an `fd-` match id, per competition, how many carry `xg`;
+   `checkpoint/bsd-state.json`: `league_stats` reads of the day, length of `stats_queue` by
+   competition. Expected about 80 league reads a day, backlog cleared around 2026-12-28.
+2. **No bet** (picks under 68%, since 2026-12-14): share of live picks marked `no_bet` (expected
+   about 30%; above 40% for a week, propose 65%), hit of bet and no-bet picks separately.
+3. **Serie B** (since 2026-12-14): SB fixtures, forecasts, results confirmed by both providers,
+   football-data.co.uk odds matched to SB matches, hit of SB picks.
+4. **xG phase 2**: once about 1,000 league matches have BSD xG, propose the xG team-strength test
+   (walk-forward against the price on this season) to the owner; do not change the engine.
