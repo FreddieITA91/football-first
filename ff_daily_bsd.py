@@ -47,6 +47,7 @@ LEAGUES = {"PL": 1, "PPL": 2, "PD": 3, "SA": 4, "BL1": 5, "FL1": 6, "CL": 7, "DE
 # Competitions whose calendar and results come from BSD (config "cups"). Serie B (owner 2026-12-14)
 # is a league: it follows this path only because Football-Data.org's free plan does not list it.
 CUP_LEAGUES = {"EL": 8, "ECL": 83, "SB": 100}
+BSD_LEAGUES = {"SB"}  # Of those, the leagues: their stats wait in the league queue (they have the CSV too).
 ESTIMATED_DURATION = timedelta(minutes=115)  # As Football-Data.org: BSD lists no final whistle.
 RESULT_DAYS = 3
 RATING_PAGES = 6
@@ -409,12 +410,13 @@ def cup_stats(client, state, budget, now, counts):
     queue, done = state.setdefault("stats_queue", {}), set(state.setdefault("stats_done", []))
     out = []
     # Cups first (they have no other stats source), then leagues; newest first within each.
-    for mid, r in sorted(queue.items(), key=lambda kv: ("api" not in kv[1], kv[1]["kickoff"]), reverse=True):
+    for mid, r in sorted(queue.items(), key=lambda kv: ("api" not in kv[1] and kv[1]["competition"] not in BSD_LEAGUES,
+                                                         kv[1]["kickoff"]), reverse=True):
         if mid in done:
             continue
         recent = now - stamp(r["kickoff"]) <= STATS_RECENT
         room = state.get("used", 0) < budget * (0.75 if recent else 0.5)
-        league = "api" in r
+        league = "api" in r or r["competition"] in BSD_LEAGUES
         daily = state.setdefault("league_stats", {})
         if daily.get("day") != now.astimezone(ROME).date().isoformat():
             daily.update(day=now.astimezone(ROME).date().isoformat(), reads=0)

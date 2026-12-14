@@ -2,6 +2,7 @@ from datetime import timedelta
 import gzip
 import hashlib
 import json
+from collections import defaultdict
 from urllib.parse import parse_qs, urlsplit
 import unittest
 from unittest.mock import patch
@@ -281,6 +282,20 @@ class BsdCups(Bsd):
             rows, _ = self.cups()
         self.assertEqual([r for r in rows["tactical"] if r["competition"] == "SA"], [])
         self.assertTrue([r for r in rows["tactical"] if r["competition"] == "EL"])  # Cups unaffected.
+
+    def test_bsd_calendar_leagues_wait_in_the_league_queue(self):
+        state = {"stats_queue": {"bsd-1": {"competition": "SB", "kickoff": "2026-12-02T18:00:00+00:00"},
+                                 "bsd-2": {"competition": "EL", "kickoff": "2026-11-01T18:00:00+00:00"}},
+                 "used": 0}
+        calls = []
+        class C:
+            def call(self, path):
+                calls.append(path)
+                return {}, "x", self.now
+        c = C(); c.now = self.now
+        with patch.object(bsd, "LEAGUE_STATS_PER_DAY", 0):
+            bsd.cup_stats(c, state, 100, self.now, defaultdict(int))
+        self.assertEqual(calls, ["/events/2/stats/"])  # The cup is read, Serie B waits for the league cap.
 
     def test_season_read_once_and_club_ids_frozen(self):
         self.cups()
