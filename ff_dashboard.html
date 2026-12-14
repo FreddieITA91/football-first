@@ -183,7 +183,8 @@ function analysis(r) {
   if (r.min_odds) out.push(`Quota minima per avere valore: ${num(r.min_odds)}` + (r.odds ? `; quota vista dal motore ${num(r.odds)} → ${VERD[r.verdict] || r.verdict}.` : "."));
   const a = r.analysis;
   if (a) {
-    if (a.agreement) out.push(`Accordo tra i modelli: ${pct(a.agreement)}.`);
+    if (a.agreement) out.push(`Accordo tra i modelli statistici (base e strength): ${pct(a.agreement)}` +
+      (a.market_agreement ? `; con il mercato: ${pct(a.market_agreement)}.` : "."));
     if (a.lineups) out.push(`Formazioni ufficiali considerate (${a.lineups}).`);
     if (a.news_changes) out.push("Notizie/assenze hanno modificato la probabilità.");
   }

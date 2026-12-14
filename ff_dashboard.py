@@ -140,6 +140,7 @@ def fill(row, p):
         "profiles": {n: {k: round(v, 3) for k, v in pr.items() if isinstance(v, (int, float))}
                      for n, pr in profiles.items()},
         "agreement": round((p.get("diagnostics") or {}).get("model_agreement", 0), 3) or None,
+        "market_agreement": round((p.get("diagnostics") or {}).get("market_agreement", 0), 3) or None,
         "lineups": len([x for x in p.get("news_context", []) if x.get("kind") == "lineup"]),
         "teamsheet": teamsheet(p),
         "news": [x.get("summary") or x.get("kind") for x in p.get("news_context", [])][:6],

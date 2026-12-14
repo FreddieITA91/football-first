@@ -1133,3 +1133,72 @@ rates (`RATES_AS`). Ten seasons of I2 (3,615 matches), 2017-22 / 2022-27, curren
 Serie B has more draws (32% against 27%) and fewer goals (over 2.5 at 45%). With its own rates
 about half of the picks were shots on target; with Serie A's the engine prefers double chances.
 Each season, update the aliases for promoted and relegated clubs.
+
+## Price markets read from the price (2026-12-14 audit)
+
+Owner request after Hull-Tottenham 14/12: X2 shown at 83% from a 79.5% price, the 2 marked worth
+playing at 1.84 from a 54% price, "model agreement" 97% with the price 20 points away. Tested out
+of sample on bet365 and market-maximum prices, six leagues, 2017-18..2023-24 (14,674 matches, all
+outside the 2024-26 seasons the decile tables were learned on); scripts and the data source in
+`audit/calibration_2026_12_14/`.
+
+| Read | 1X2 Brier | Goal markets Brier (30 keys) |
+|---|---|---|
+| Price, proportional de-margin | 0.57123 | 0.19940 |
+| Price through the decile tables (before) | 0.57144 | 0.19975 (worse on 29 of 30) |
+| Price, Shin de-margin (now) | 0.57109 | - |
+
+Changes:
+
+- **1X2 and goal markets keep the price's probability** (`select.PRICE_FAMILIES`): no league
+  decile table. The tables pulled totals towards 50% where the price is already too timid (over
+  2.5 priced 69%, landed 71%), and calibrated the three 1X2 outcomes one by one, so they summed
+  0.98-1.06 (Hull: 103%) and the double chance and the straight sides disagreed. Count markets
+  (corners, cards, shots) and cup tables keep their tables; the three 1X2 sides are always
+  normalised (`select.calibrated_all`).
+- **Ends of a decile curve run to (0, 0) and (1, 1)** instead of staying flat: flat, every 2%
+  longshot read 8.5% and a home win at 21.0 showed an 82% "edge".
+- **Shin de-margin** for the 1X2 consensus (`model.shin`): proportional scaling leaves the
+  longshot too much of the margin (away priced 12.6% in the 10-15% band, landed 9.7%). Shin beat
+  proportional in 2017-24 and again in 2024-26.
+- **Exchange prices net of commission** (`model.EXCHANGES`, Betfair 5% on winnings): a 1.84 pays
+  1.80. Before, the exchange was the "best price" for most longshots.
+- **No live recalibration for 1X2, over/under and BTTS** (`select.NO_RECAL`): fitted on
+  table-calibrated reads, it now overshoots the price (sides at 60-85%: over/under 75.2% shown for
+  74.2% landed, BTTS 68.7% for 64.0%, 1X2 +1 point). Team goals and count markets keep it.
+- `diagnostics.market_agreement` (applied model against the price) beside `model_agreement`
+  (base against strength only); the page shows both.
+
+Live forecasts with quotes in the store (56): Hull-Tottenham X2 80% (was 83%), value alternatives
+15 -> 0, 9 picks change market.
+
+### What the price check can and cannot find
+
+Every outcome at the market maximum, 2017-26: -1.1% a bet; at bet365 -6.0%. The engine's value
+rule (odds >= fair x 1.07 and >= 1.30) on the old table probabilities: 7,974 plays, -2.1% (95% CI
+-8%..+4%), three quarters of them draws at 3-8. On the price itself (1X2 and over/under 2.5, max
+price): 783 plays, -10.7% (CI -29%..+8%); margins 3-10% all within noise. A probability taken from
+the price cannot beat that price: a "play" can only come from a market the engine prices on its
+own (count models), and those have no bookmaker quote in the feeds yet.
+
+### Patterns tested against the Shin price (fit 2005-18, test 2018-26, 16,657 matches)
+
+Log-loss gain over the price, multinomial logit with the price as offset:
+
+| Signal | Gain (mnats, 95% CI) |
+|---|---|
+| Elo difference | +0.03 (-0.02..+0.09) |
+| Form over 5 games | +0.03 (-0.15..+0.18) |
+| Promoted clubs, whole season / first 10 games | -0.12 / -0.15 (CI include 0) |
+| First 5 rounds | +0.10 (-0.01..+0.20) |
+| Last rounds (33+) | -0.01 (-0.16..+0.16) |
+| Max vs bet365 price gap | -0.00 (-0.24..+0.32) |
+| Home/away intercept | -0.28 (-0.50..-0.06): the old home edge no longer holds |
+| Over 2.5: goals vs shots-on-target form (fit 2012-19, test 2019-26) | +0.31 (-0.28..+0.87) |
+
+None beats the price reliably. The venue model behind the `base` profile (same season, last 8 by
+venue, at least 3) is far behind it (2015-26, 18,982 matches): Brier 0.612 against 0.575, and the
+gap widens with disagreement: model and price 20-30 points apart 0.568 against 0.465, over 30
+points 0.576 against 0.379. Promoted clubs are not a special case (0.605 against 0.563). The
+challenger rule keeps `base` active because the price's second-window gain (0.009) is under the
+0.02 bar; the evidence above is the case for promoting `market`, an owner decision.
