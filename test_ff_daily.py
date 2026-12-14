@@ -84,7 +84,7 @@ class Daily(unittest.TestCase):
         self.assertAlmostEqual(p["profiles"]["market"]["home"],p["market"]["fair_1x2"][0])
         self.assertIn("value_rating",p["diagnostics"])
         self.assertNotIn("strength",p["profiles"])  # Fewer than 20 league results.
-        self.assertEqual(p["applied"],"base")
+        self.assertEqual(p["applied"],"market")  # Owner decision 2026-12-14 (ff_daily.OWNER_PROFILE).
         self.assertFalse(p["news_changes_probability"])
         self.assertEqual(run(self.root,T)["predictions_added"],0)
         end=T+timedelta(hours=5)
@@ -97,7 +97,7 @@ class Daily(unittest.TestCase):
         self.assertEqual(b["scored_history"],1)
         self.assertEqual(b["settled_today"][0]["outcome"],"home")
         self.assertEqual(b["daily_metrics"]["base"]["sample"],1)
-        self.assertEqual(b["rule_checks"]["market"]["status"],"insufficient_sample")
+        self.assertEqual(b["rule_checks"]["base"]["status"],"insufficient_sample")
         rows["result"]=[result(f,"beta",end+timedelta(minutes=1),[0,2])]
         rows["generated_at"]=dt(end+timedelta(minutes=1))
         self.write("snapshot.json",rows)
@@ -109,6 +109,27 @@ class Daily(unittest.TestCase):
         text=(self.root/"PRONOSTICI.md").read_text(encoding="utf-8")
         self.assertIn("# Pronostici FootballFirst",text)
         self.assertIn("## Ultimi risultati",text)
+
+    def test_owner_profile_is_applied_once_then_the_rule_runs_from_it(self):
+        f, rows=self.inputs()
+        self.write("snapshot.json",rows)
+        with patch("ff_daily.OWNER_PROFILE",None):
+            self.assertEqual(run(self.root,T)["predictions_today"][0]["applied"],"base")
+        handle=tempfile.TemporaryDirectory()
+        self.addCleanup(handle.cleanup)
+        for name in ("source-policy.json","snapshot.json"):
+            (Path(handle.name)/name).write_text((self.root/name).read_text())
+            (Path(handle.name)/name).chmod(0o600)
+        a=run(Path(handle.name),T)
+        self.assertEqual(a["active_profile"],"market")
+        self.assertEqual(a["predictions_today"][0]["applied"],"market")
+        db=next(Path(handle.name).rglob("*.sqlite3"))
+        rows_=sqlite3.connect(db).execute("SELECT profile,decision FROM strategy").fetchall()
+        self.assertEqual(len(rows_),1)
+        self.assertEqual(rows_[0][0],"market")
+        self.assertEqual(json.loads(rows_[0][1])["owner"],"2026-12-14")
+        self.assertEqual(run(Path(handle.name),T+timedelta(minutes=5))["active_profile"],"market")
+        self.assertEqual(len(sqlite3.connect(db).execute("SELECT * FROM strategy").fetchall()),1)
 
     def test_reject_future_rows_same_upstream_and_unsafe_path(self):
         f, rows=self.inputs()

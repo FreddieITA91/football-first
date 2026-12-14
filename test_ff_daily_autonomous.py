@@ -89,7 +89,7 @@ class Autonomous(unittest.TestCase):
         self.assertEqual(closed["metrics"]["applied"]["sample"],1)
         self.assertEqual(closed["settled"][0]["score"],[2,1])
         self.assertEqual(report["settled_today"],[])
-        self.assertEqual(report["active_profile"],"base")
+        self.assertEqual(report["active_profile"],"market")  # Owner decision 2026-12-14.
 
     def test_verified_hosted_cycle_executes_real_engine(self):
         # The wrapper verifies archive identity and permission before setting this flag.
