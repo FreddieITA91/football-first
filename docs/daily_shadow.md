@@ -1194,7 +1194,7 @@ Log-loss gain over the price, multinomial logit with the price as offset:
 | Last rounds (33+) | -0.01 (-0.16..+0.16) |
 | Max vs bet365 price gap | -0.00 (-0.24..+0.32) |
 | Home/away intercept | -0.28 (-0.50..-0.06): the old home edge no longer holds |
-| Over 2.5: goals vs shots-on-target form | +0.31 (-0.28..+0.87) |
+| Over 2.5: goals vs shots-on-target form (fit 2012-19, test 2019-26) | +0.31 (-0.28..+0.87) |
 
 None beats the price reliably. The venue model behind the `base` profile (same season, last 8 by
 venue, at least 3) is far behind it (2015-26, 18,982 matches): Brier 0.612 against 0.575, and the
