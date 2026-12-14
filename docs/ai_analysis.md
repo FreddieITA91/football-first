@@ -66,3 +66,8 @@ Report these in the analysis, with numbers:
    football-data.co.uk odds matched to SB matches, hit of SB picks.
 4. **xG phase 2**: once about 1,000 league matches have BSD xG, propose the xG team-strength test
    (walk-forward against the price on this season) to the owner; do not change the engine.
+5. **Watch: shots-on-target picks when the home side won its last 3 league games** (owner
+   2026-12-14). Ten seasons, picks at 68%+: hit 5.6 / 8.4 points under the shots-on-target average
+   (2017-22 / 2022-27), only about 150 cases. Count the live cases and their hit against stated;
+   with 30+ live cases still below by 5+ points, propose making them no bet. Also report the
+   1X2 (+0.6 / +2.5 over stated) and team-goals (-1.5 / -0.8) gaps on live picks.
