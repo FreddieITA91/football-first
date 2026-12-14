@@ -21,6 +21,43 @@ MARGIN = (-0.02, 0.25)
 # Feeds that publish one averaged price over many bookmakers: one such quote stands
 # for the two-book minimum, but it is not a price anyone can take.
 CONSENSUS = {"bsd-consensus"}
+# Betting exchanges and their commission on net winnings: a quoted 1.84 pays 1 + 0.84 x 0.95.
+# Before 2026-12-14 exchange quotes were compared as bookmaker prices (gross of commission).
+EXCHANGES = {"bfe": 0.05}
+
+
+def net_odds(book, price):
+    """Decimal price a bettor actually gets: exchange quotes net of commission."""
+    c = EXCHANGES.get(book)
+    return price if c is None else 1 + (price - 1) * (1 - c)
+
+
+def shin(prices):
+    """Shin de-margined probabilities of one book's quote (proportional when the overround is ~0 or below).
+
+    Out of sample on bet365, six leagues 2017-18..2023-24 (14,674 matches): Brier 0.57109 vs 0.57123
+    proportional, log loss 0.96226 vs 0.96251; same order on 2024-26. Proportional scaling gives the
+    longshot too much of the margin (away at 10-15% priced 12.6%, landed 9.7%).
+    """
+    pi = [1 / x for x in prices]
+    total = sum(pi)
+    if total <= 1.0 + 1e-9:
+        return tuple(x / total for x in pi)
+
+    def excess(z):
+        return sum((math.sqrt(z * z + 4 * (1 - z) * x * x / total) - z) / (2 * (1 - z)) for x in pi) - 1
+    lo, hi = 0.0, 0.4
+    if excess(lo) * excess(hi) > 0:
+        return tuple(x / total for x in pi)
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if excess(lo) * excess(mid) <= 0:
+            hi = mid
+        else:
+            lo = mid
+    z = (lo + hi) / 2
+    p = [(math.sqrt(z * z + 4 * (1 - z) * x * x / total) - z) / (2 * (1 - z)) for x in pi]
+    return tuple(v / sum(p) for v in p)
 GOAL_SOURCE = "market_implied"  # Score matrix for goal markets when a price exists; see docs.  # Accepted bookmaker overround; exchanges sit near zero.
 COMPETITIONS = ("PL", "PD", "SA", "BL1", "FL1", "CL", "EL", "ECL", "DED", "PPL", "ELC", "WC", "EC", "SB")
 
@@ -100,7 +137,7 @@ def market(rows, fixture, now, stamp):
         implied = [1 / x for x in prices]
         if not MARGIN[0] <= sum(implied) - 1 <= MARGIN[1]:
             continue  # Typical 1X2 overround is 2-12%; outside this the quote is broken.
-        scaled = tuple(x / sum(implied) for x in implied)
+        scaled = shin([net_odds(r["bookmaker"], x) for x in prices])
         entries = quotes[(r["provider"], r["bookmaker"])]
         if at in entries and entries[at] != scaled:
             entries[at] = None  # Conflict at same timestamp, not a movement.
@@ -196,6 +233,7 @@ def best_prices(rows, fixture, now, stamp):
             latest[key] = (at, prices)
     best, fallback = {}, {}
     for (provider, book, kind), (_, prices) in sorted(latest.items()):
+        prices = [net_odds(book, x) for x in prices]
         quotes = list(zip(VIEW_MARKETS[kind], prices))
         if kind == "1X2_FT":
             h, d, a = prices
@@ -528,6 +566,9 @@ def _forecast(fixture, history, odds, signals, now, stamp):
             profiles["combined"]["total_ge_3"] = .8 * total + .2 * model["total_ge_3"]
             diagnostics["over25_market"] = total
         diagnostics["value_rating"] = {k: model[k] - normalized[i] for i, k in enumerate(OUTCOMES)}
+        # Agreement of the statistical model with the price (model_agreement compares only base and
+        # strength, two fits of the same goals, and read 97% on Hull-Tottenham with the price 20 points away).
+        diagnostics["market_agreement"] = 1 - sum(abs(model[k] - normalized[i]) for i, k in enumerate(OUTCOMES)) / 2
     base_matrix = markets.score_matrix(forms["base"]["lambda_home"], forms["base"]["lambda_away"], 0.0)
     if prices and GOAL_SOURCE == "market_implied":
         matrix, source = markets.score_matrix(*markets.implied_rates(normalized[0], normalized[2], total),

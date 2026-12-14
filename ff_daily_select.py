@@ -117,6 +117,18 @@ def monotone(row):
 
 
 _CURVES = {}
+# Goal and 1X2 markets keep the price's own probability: no league decile table. Out of sample (six
+# leagues 2017-18..2023-24, 14,674 matches, outside the tables' 2024-26 training) the tables made the
+# de-margined price worse on 1X2 (Brier 0.57144 vs 0.57123) and on 29 of 30 goal markets (all goal
+# keys 0.19975 vs 0.19940): they pull totals towards 50% where the price is already too timid (over
+# 2.5 priced 69%, landed 71%). 1X2 outcomes were also calibrated one by one and summed 0.98-1.06; an
+# away side priced 54.7% (landed 55.3%) read 58.2%. Count markets (corners, cards, shots) and cup
+# tables, which calibrate a model's output, keep their tables.
+MARKET_KEYS = ("home", "draw", "away")
+PRICE_FAMILIES = ("1X2", "Over/Under gol", "BTTS", "Gol squadra", "Multigol")
+# Families whose live recalibration was fitted on table-calibrated reads and now overshoots the price
+# (2017-26, sides at 60-85%: over/under 75.2% shown for 74.2% landed, BTTS 68.7% for 64.0%, 1X2 +1 pt).
+NO_RECAL = ("1X2", "Over/Under gol", "BTTS")
 
 
 def calibrated(key, p, tables=None):
@@ -129,6 +141,8 @@ def calibrated(key, p, tables=None):
     pick Brier gain 0.0508 -> 0.0543 (difference 95% CI +0.0008..+0.0062). The step version gave
     every probability of a decile the same value (six picks at 57% on one evening).
     """
+    if tables is None and family(key) in PRICE_FAMILIES:
+        return p
     tables = tables if tables is not None else PARAMS["calibration"]
     row = tables.get(key)
     if not row or row[min(int(p * 10), 9)] is None:
@@ -139,9 +153,12 @@ def calibrated(key, p, tables=None):
         curve = _CURVES[(id(tables), key)] = (row, [((i + .5) / 10, v) for i, v in enumerate(mono) if v is not None])
     pts = curve[1]
     if p <= pts[0][0]:
-        v = pts[0][1]
+        # Below the first centre the curve runs to (0, 0), not flat: flat, every 2% longshot read
+        # 8.5% and the price check saw value at 21.0 (2026-12-14 audit).
+        v = pts[0][1] * p / pts[0][0]
     elif p >= pts[-1][0]:
-        v = pts[-1][1]
+        x0, y0 = pts[-1]
+        v = y0 + (1 - y0) * (p - x0) / (1 - x0)
     else:
         v = next(y0 + (y1 - y0) * (p - x0) / (x1 - x0)
                  for (x0, y0), (x1, y1) in zip(pts, pts[1:]) if x0 <= p <= x1)
@@ -219,6 +236,16 @@ def frozen_rates(competition):
     return PARAMS["base_rates"].get(RATES_AS.get(competition, competition))
 
 
+def calibrated_all(probs, calibration=None):
+    """Calibrated probability per market key; the three 1X2 outcomes always sum to one."""
+    out = {k: calibrated(k, p, calibration) for k, p in probs.items() if 0 < p < 1}
+    if all(k in out for k in MARKET_KEYS):
+        total = sum(out[k] for k in MARKET_KEYS)
+        for k in MARKET_KEYS:
+            out[k] /= total
+    return out
+
+
 def choose(competition, probs, rates=None, calibration=None, recalibration=None):
     """Rank markets for one match. probs: market key -> raw probability. None if nothing to rank.
 
@@ -228,10 +255,11 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None)
     if not rates:
         return None
     ranked = []
+    cal = calibrated_all(probs, calibration)
     for key, p in probs.items():
         if key not in rates or not 0 < p < 1:
             continue
-        pc, base = calibrated(key, p, calibration), rates[key]
+        pc, base = cal[key], rates[key]
         fam = family(key)
         score = (pc - base) ** 2 * PARAMS["reliability"].get(fam, 0.0)
         yes = pc >= 0.5
@@ -282,15 +310,16 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None)
     shown = [dict(r) for r in ranked[:4]]
     for r in shown:
         r["raw_probability"] = r["probability"]
-        r["probability"] = recalibrate(r["probability"], r["family"], recalibration)
+        # A side read from the price keeps it (see NO_RECAL): Shin 1X2 prices at 60-90% landed within
+        # a point (2017-26, 43,630 sides).
+        if not (r["family"] in NO_RECAL and calibration is None):
+            r["probability"] = recalibrate(r["probability"], r["family"], recalibration)
     best = shown[0]
     ranked[:4] = shown
     # Calibrated probability of each side, for the price check of priced outcomes.
     sides = {}
-    for key, p in probs.items():
-        if 0 < p < 1:
-            pc = calibrated(key, p, calibration)
-            sides[(key, "yes")], sides[(key, "no")] = pc, 1 - pc
+    for key, pc in cal.items():
+        sides[(key, "yes")], sides[(key, "no")] = pc, 1 - pc
     recal = RECALIBRATION if recalibration is None else recalibration
     return {"chosen": best, "strong": readable,
             "alternatives": ranked[1:4], "threshold": PARAMS["strong_score"], "probabilities": sides,

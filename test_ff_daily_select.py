@@ -77,9 +77,9 @@ class CardsV3(unittest.TestCase):
 
 class Choice(unittest.TestCase):
     def test_clear_favourite_is_a_strong_read_and_alternatives_follow(self):
-        probs = {"home": .82, "draw": .12, "away": .06, "btts": .45, "goals_over_2.5": .55}
+        probs = {"home": .88, "draw": .08, "away": .04, "btts": .45, "goals_over_2.5": .55}
         out = select.choose("SA", probs)
-        # An 82% favourite is above the pick cap: the match is a strong read, the pick is another market.
+        # An 88% favourite is above the pick cap: the match is a strong read, the pick is another market.
         self.assertTrue(out["strong"])
         self.assertLessEqual(out["chosen"]["probability"], select.MAX_PICK)
         self.assertIn(("home", "yes"), [(a["key"], a["side"]) for a in out["alternatives"]])
@@ -226,6 +226,28 @@ class Price(unittest.TestCase):
         self.assertEqual(best[("away", "yes")]["odds"], 4.0)
         self.assertEqual(best[("goals_over_2.5", "no")]["odds"], 2.0)
 
+    def test_exchange_prices_are_net_of_commission(self):
+        f = {"match_id": "m"}
+        at = (T - timedelta(minutes=10)).isoformat()
+        rows = [{"match_id": "m", "provider": "p", "bookmaker": "bfe", "market": "1X2_FT",
+                 "decimal": [4.8, 3.9, 1.90], "observed_at": at},
+                {"match_id": "m", "provider": "p", "bookmaker": "b365", "market": "1X2_FT",
+                 "decimal": [5.0, 3.9, 1.80], "observed_at": at}]
+        best = model.best_prices(rows, f, T, stamp)
+        self.assertAlmostEqual(best[("away", "yes")]["odds"], 1 + 0.90 * 0.95)
+        self.assertEqual(best[("away", "yes")]["bookmaker"], "bfe")
+        rows[0]["decimal"] = [4.8, 4.1, 1.84]  # 1.798 net: the bookmaker's 1.80 is the better price
+        self.assertEqual(model.best_prices(rows, f, T, stamp)[("away", "yes")]["bookmaker"], "b365")
+        self.assertEqual(best[("draw", "yes")]["bookmaker"], "b365")  # 3.9 beats 1 + 2.9 x 0.95
+
+    def test_shin_moves_margin_off_the_longshot(self):
+        prop = [x / sum(1 / y for y in (5.0, 3.9, 1.8)) for x in (1 / 5.0, 1 / 3.9, 1 / 1.8)]
+        sh = model.shin([5.0, 3.9, 1.8])
+        self.assertAlmostEqual(sum(sh), 1.0)
+        self.assertLess(sh[0], prop[0])
+        self.assertGreater(sh[2], prop[2])
+        self.assertEqual(model.shin([2.0, 4.0, 4.0]), (0.5, 0.25, 0.25))  # no margin: unchanged
+
 
 class Settle(unittest.TestCase):
     def test_chosen_market_and_play_are_settled(self):
@@ -318,6 +340,49 @@ class LiveRecalibration(unittest.TestCase):
         recal = select.choose("SA", probs, recalibration=self.RECAL)
         self.assertEqual((plain["chosen"]["key"], plain["chosen"]["side"]), (recal["chosen"]["key"], recal["chosen"]["side"]))
         self.assertAlmostEqual(recal["chosen"]["raw_probability"], plain["chosen"]["probability"])
-        self.assertAlmostEqual(recal["chosen"]["probability"],
-                               select.recalibrate(plain["chosen"]["probability"], recal["chosen"]["family"], self.RECAL))
+        expected = plain["chosen"]["probability"] if recal["chosen"]["family"] in select.NO_RECAL else \
+            select.recalibrate(plain["chosen"]["probability"], recal["chosen"]["family"], self.RECAL)
+        self.assertAlmostEqual(recal["chosen"]["probability"], expected)
         self.assertEqual(recal["recalibration"], "t")
+
+    def test_1x2_read_from_the_price_is_not_recalibrated(self):
+        probs = {"home": 0.2055, "draw": 0.2531, "away": 0.5414, "goals_over_2.5": 0.5}
+        out = select.choose("PL", probs, recalibration=self.RECAL)
+        for r in [out["chosen"]] + out["alternatives"]:
+            if r["family"] in select.NO_RECAL:
+                self.assertAlmostEqual(r["probability"], r["raw_probability"])
+
+
+class Audit20261214(unittest.TestCase):
+    """Hull-Tottenham 14/12: X2 shown 83% and the 2 'played' at 1.84 from a 54% price."""
+    PROBS = {"home": 0.2055, "draw": 0.2531, "away": 0.5414, "goals_over_2.5": 0.4987}
+
+    def test_league_price_markets_keep_the_price_count_markets_keep_tables(self):
+        for k in ("home", "draw", "away", "goals_over_2.5", "btts", "home_over_1.5", "multigol_2-4"):
+            self.assertEqual(select.calibrated(k, 0.37), 0.37)
+        self.assertNotEqual(select.calibrated("home_sot_over_4.5", 0.37), 0.37)
+
+    def test_1x2_sides_sum_to_one_and_double_chance_is_coherent(self):
+        out = select.choose("PL", self.PROBS)
+        sides = out["probabilities"]
+        self.assertAlmostEqual(sum(sides[(k, "yes")] for k in ("home", "draw", "away")), 1.0)
+        self.assertAlmostEqual(sides[("home", "no")], sides[("draw", "yes")] + sides[("away", "yes")])
+
+    def test_cup_tables_are_normalised_too(self):
+        tables = {"home": [.1] * 10, "draw": [.3] * 10, "away": [.9] * 10}
+        cal = select.calibrated_all({"home": .3, "draw": .3, "away": .4}, tables)
+        self.assertAlmostEqual(cal["home"] + cal["draw"] + cal["away"], 1.0)
+
+    def test_extremes_run_to_zero_and_one_not_flat(self):
+        tables = {"x": [0.085, .2, .3, .4, .5, .6, .7, .8, .85, .9]}
+        self.assertAlmostEqual(select.calibrated("x", 0.02, tables), 0.085 * 0.02 / 0.05)
+        self.assertLess(select.calibrated("x", 0.01, tables), select.calibrated("x", 0.04, tables))
+        self.assertGreater(select.calibrated("x", 0.99, tables), select.calibrated("x", 0.96, tables))
+
+    def test_no_play_on_the_price_itself(self):
+        out = select.choose("PL", self.PROBS)
+        prices = {("away", "yes"): {"odds": 1.84, "bookmaker": "b", "provider": "p"},
+                  ("home", "no"): {"odds": 1.2553, "bookmaker": "b", "provider": "p"}}
+        check = select.price_check(out, prices)
+        self.assertNotEqual(check["verdict"], "play")
+        self.assertIsNone(check["value_alternative"])
