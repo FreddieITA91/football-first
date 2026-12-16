@@ -1134,6 +1134,19 @@ Serie B has more draws (32% against 27%) and fewer goals (over 2.5 at 45%). With
 about half of the picks were shots on target; with Serie A's the engine prefers double chances.
 Each season, update the aliases for promoted and relegated clubs.
 
+## Coppa Italia (from 2026-12-16)
+
+Owner 2026-12-16, after a Coppa Italia match was missing. Football-Data.org's free plan lists
+no domestic cups, so the calendar, results and consensus odds come from BSD (league 42) through
+the `cups` path, like the Europa and Conference League. It is a cup (`ff_daily_cup.CUPS`): with a
+price the market is the forecast and the cup profile and the Elo rating are challengers; without
+a price the cup profile reads each club from its own league. Serie A clubs get Serie A's frozen
+strength, Serie B clubs count as "other" (0, about 0.31 below Serie A in log goals) and lower
+clubs without stored league form are read from the price alone. The profile was fitted on
+European cups only: on domestic cups it is untested, which the live log will show. To enable,
+add "CI" to `bsd.cups` and to `target_competitions` in `config/autonomous.json` and to the BSD
+source's competitions in `config/source-policy.json`.
+
 ## Price markets read from the price (2026-12-14 audit)
 
 Owner request after Hull-Tottenham 14/12: X2 shown at 83% from a 79.5% price, the 2 marked worth
