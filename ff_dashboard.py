@@ -28,7 +28,7 @@ import ff_daily_page as page
 import ff_daily_select as select
 
 ROME = ZoneInfo("Europe/Rome")
-COMP = {"CL": "Champions League", "EL": "Europa League", "ECL": "Conference League", "ELC": "Championship", "SB": "Serie B",
+COMP = {"CL": "Champions League", "EL": "Europa League", "ECL": "Conference League", "ELC": "Championship", "SB": "Serie B", "CI": "Coppa Italia",
         "PD": "LaLiga", "SA": "Serie A", "PL": "Premier League", "BL1": "Bundesliga", "FL1": "Ligue 1",
         "DED": "Eredivisie", "PPL": "Primeira Liga", "WC": "Mondiali", "EC": "Europei"}
 SIDE = {"home": "1", "draw": "X", "away": "2"}
@@ -752,7 +752,7 @@ def recalibration(rows, engine, results):
 
 SOURCE_LABEL = {"football-data-org": "football-data.org", "football-data-co-uk": "football-data.co.uk",
                 "api-football": "API-Football", "bzzoiro-sports-data": "Bzzoiro"}
-CUPS = {"CL", "EL", "ECL", "WC", "EC"}
+CUPS = {"CL", "EL", "ECL", "CI", "WC", "EC"}
 # Competitions the user follows that no source covers yet, and where they could come from.
 WANTED = {"EL": "Bzzoiro (gratis, già in uso) la elenca; football-data.org dal piano Standard",
           "ECL": "Bzzoiro (gratis, già in uso) la elenca"}
@@ -806,7 +806,7 @@ def coverage(state, daily, rows):
             model = "completo: tutti i mercati, parametri stimati su 2024-25 e 2025-26"
         elif select.frozen_rates(code):
             model = "completo: calendario da Bzzoiro, frequenze storiche della Serie A (test su 10 stagioni)"
-        elif code in ("CL", "EL", "ECL"):
+        elif code in ("CL", "EL", "ECL", "CI"):
             model = "profilo di coppa: forza dei club dai loro campionati (dalle quote se il club non è coperto); mercati gol e 1X2"
         elif fixture(code):
             model = "solo gol e 1X2, frequenze derivate dai risultati (servono 10 partite)"

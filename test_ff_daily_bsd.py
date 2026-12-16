@@ -178,6 +178,9 @@ class Bsd(Folder):
 
     def test_configuration_is_checked(self):
         self.assertEqual(bsd.validate({"competitions": ["SA", "CL"]}), (["SA", "CL"], 400, True))
+        self.assertEqual(bsd.validate({"competitions": ["SA"], "cups": ["EL", "CI"]})[0], ["SA"])  # Coppa Italia
+        with self.assertRaises(ValueError):
+            bsd.validate({"competitions": ["SA"], "cups": ["CDR"]})
         for bad in ({"competitions": ["XX"]}, {"competitions": ["SA"], "daily_budget": 9},
                     {"competitions": ["SA"], "odds": "yes"}, {"competitions": ["SA"], "season": 2026}):
             with self.assertRaises(ValueError):

@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 import ff_daily_markets as markets
 
 FROZEN = json.loads((Path(__file__).resolve().parent / "ff_daily_cup.json").read_text(encoding="utf-8"))
-CUPS = ("CL", "EL", "ECL")
+CUPS = ("CL", "EL", "ECL", "CI")
 K = FROZEN["k"]
 MIN_GAMES = 1
 PARAMS = FROZEN["params"]
