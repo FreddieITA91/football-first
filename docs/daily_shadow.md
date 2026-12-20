@@ -1264,3 +1264,21 @@ no other stats source, keep priority.
   con il profilo «mercato» riproducevano le quote. Filtri per consiglio, campionato e ricerca.
 - **Telegram.** Solo pick forti (⭐ e sopra soglia) e loro revisioni; un resoconto di tutte le
   partite dopo il giro delle 23:55.
+
+## Linee del bookmaker, giocate e mercati (2026-12-20, owner)
+
+- **Linee reali**: la chiamata quote del mattino (`/odds/`) non filtra più per
+  mercato, così con la stessa chiamata arrivano anche gol squadra e tiri in
+  porta. Le linee riconosciute diventano chiavi del motore (`KEY:<chiave>`) e
+  il motore sceglie solo le linee che il bookmaker elenca, quando per quel
+  gruppo ne ha almeno una. I nomi dei mercati BSD sono registrati in
+  `odds_catalog` nello stato per verificarne la mappatura.
+- **Soglia per famiglia**: Gol squadra entra da 60% (75.0% presi contro 64.0%
+  dichiarati nella fascia 60–68%, n=80); le altre famiglie restano a 68%.
+- **Telegram**: la domenica il resoconto aggiunge il controllo delle ultime 4
+  settimane per famiglia, con ⚠️ se lo scarto supera 5 punti.
+- **Pagina**: filtro per probabilità minima e per icone (⭐ ✅ 💪 ⚽ 🟨 🌀, tutte
+  insieme); sul web restano tutti i pronostici. Nel dettaglio le probabilità per
+  linea sono evidenziate in verde quando quella linea finora è uscita almeno
+  quanto dichiarato. Nuove schede «Le mie giocate» (salvate nel browser) e
+  «Mercati» (andamento per famiglia, mercato, settimana e linea).

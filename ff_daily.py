@@ -149,6 +149,8 @@ def normalize(row, kind, sources, now):
         prices = row["decimal"]
         size = {"1X2_FT": 3, "OU15_FT": 2, "OU25_FT": 2, "OU35_FT": 2, "BTTS_FT": 2,
                 **{f"CORNERS{x}_FT": 2 for x in (7.5, 8.5, 9.5, 10.5, 11.5)}}.get(row["market"])
+        if size is None and re.fullmatch(r"KEY:[a-z0-9_.\-]{3,40}", str(row["market"])):
+            size = 2  # A bookmaker over/under line on an engine market key (ff_daily_bsd.line_rows).
         if (size is None or not at < stamp(row["kickoff"]) or type(prices) is not list
                 or len(prices) != size or not all(bounded_number(p, 1.01, 1000) for p in prices)):
             raise ValueError("Malformed or late odds")

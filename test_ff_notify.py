@@ -58,6 +58,14 @@ class Notify(unittest.TestCase):
         self.assertIn("⏳ Roma", text)
         self.assertEqual(notify.messages(night, night, self.TODAY), [])  # Sent once.
 
+    def test_sunday_report_has_the_weekly_check(self):
+        rows = [row(f"r{i}", date="2026-12-13", pick="1", pick_p=.75, pick_family="1X2", hit=int(i < 5),
+                    score_ft="1-0") for i in range(10)]
+        night = {"engine_generated_at": "2026-12-13T22:56:00+00:00", "health": {"cycle": {"phase": "night"}}, "rows": rows}
+        (text,) = notify.messages({"rows": rows}, night, date(2026, 12, 13))
+        self.assertIn("Controllo settimanale", text)
+        self.assertIn("⚠️ 1X2: preso 50% per 75% dichiarato (10 pick, -25 pt)", text)
+
     def test_long_messages_are_split_on_lines(self):
         text = "\n".join("x" * 100 for _ in range(100))
         parts = list(notify.chunks(text))

@@ -87,6 +87,9 @@ table.dt td,table.dt th{padding:7px 8px}table.dt tr.sub th{font-size:11px;font-w
 .pc{border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:8px;padding:8px 10px;background:var(--card)}.pc.under{border-left-color:var(--warn);opacity:.85}
 .pc-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.pc-h b{font-size:15px}.pc-p{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
 table.cmp td{padding:4px 6px;font-size:13px}table.cmp{margin-top:4px}.dlt{white-space:nowrap;font-weight:700;font-size:12px;border-radius:999px;padding:1px 7px}.dlt.pos{color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,transparent)}.dlt.neg{color:var(--ko);background:color-mix(in srgb,var(--ko) 12%,transparent)}
+.lc{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:1px 6px;margin:2px 3px 2px 0;font-size:12px;white-space:nowrap}.lc.good{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}.lc.weak{opacity:.6}
+.betb{margin-top:6px;border:1px solid var(--acc);color:var(--acc);background:none;border-radius:6px;padding:3px 10px;font:inherit;font-size:13px;cursor:pointer}
+.ifl{display:inline-flex;gap:4px;flex-wrap:wrap}.ifl button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:3px 9px;font:inherit;font-size:13px;cursor:pointer;color:var(--ink)}.ifl button.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 15%,transparent)}
 ul.an{margin:6px 0;padding-left:18px;font-size:13px}ul.an li{margin:2px 0}tr.ap td{font-weight:700}h4{font-size:14px;margin:14px 0 6px}
 .teams{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}.teams .team{border:1px solid var(--line,#30363d);border-radius:8px;padding:6px 8px}@media(max-width:700px){.teams{grid-template-columns:1fr}}
 </style>
@@ -102,6 +105,8 @@ ul.an{margin:6px 0;padding-left:18px;font-size:13px}ul.an li{margin:2px 0}tr.ap 
     <button data-s="ricalibrazione">Ricalibrazione</button>
     <button data-s="copertura">Copertura</button>
     <button data-s="salute">Strategia e salute</button>
+    <button data-s="giocate">Le mie giocate</button>
+    <button data-s="mercati">Mercati</button>
     <button data-s="presentazione">Presentazione</button>
   </nav>
 </div></header>
@@ -111,6 +116,8 @@ ul.an{margin:6px 0;padding-left:18px;font-size:13px}ul.an li{margin:2px 0}tr.ap 
   <section id="ricalibrazione"></section>
   <section id="copertura"></section>
   <section id="salute"></section>
+  <section id="giocate"></section>
+  <section id="mercati"></section>
   <section id="presentazione"></section>
   <p class="note">Registro di ricerca in modalità ombra: probabilità del modello, non consigli di gioco. La pagina si rigenera a ogni ciclo del motore su GitHub Actions.</p>
 </main>
@@ -201,6 +208,16 @@ function analysis(r) {
 
 // Icons in fixed slots, always the same order so they line up from row to row.
 const unclear = r => r.p1 != null && Math.max(r.p1, r.p2) >= .45 && Math.max(r.p1, r.p2) < .6;
+const ICONS = [["star", "⭐", "consiglio principale (forte, inviato su Telegram)"], ["ok", "✅", "sopra la soglia di consiglio"],
+  ["fav", "💪", "favorito netto"], ["goal", "⚽", "partita da gol"], ["tense", "🟨", "partita tesa"], ["fog", "🌀", "poco leggibile"]];
+function iconFlags(r) {
+  const pat = r.patterns || "", xg = r.xg_home != null ? r.xg_home + r.xg_away : null;
+  const goalPick = /^(goals_over_|multigol_|btts$)/.test(r.pick_key || "") && r.pick_side === "yes" && r.pick_p >= .6;
+  const favPick = (r.pick_key === "home" || r.pick_key === "away") && r.pick_side === "yes" && r.pick_p >= .6;
+  return {star: !!(r.strong && r.pick && !r.no_bet), ok: !!(r.pick && !r.no_bet),
+    fav: /favorito netto/.test(pat) || favPick || Math.max(r.p1 || 0, r.p2 || 0) >= .6,
+    goal: /da gol/.test(pat) || goalPick || (xg != null && xg >= 3), tense: /nervosa|fallosa/.test(pat), fog: unclear(r)};
+}
 function matchIcons(r) {
   const pat = r.patterns || "", xg = r.xg_home != null ? r.xg_home + r.xg_away : null;
   const goalPick = /^(goals_over_|multigol_|btts$)/.test(r.pick_key || "") && r.pick_side === "yes" && r.pick_p >= .6;
@@ -243,6 +260,8 @@ function teamsBox(r) {
 
 // ---------------- Match detail (owner 2026-12-20): 1-2 picks above the threshold, then four tabs.
 // Every figure here is the engine's (expected counts, ranges, picks); market prices only in "Quote".
+const NBF = D.no_bet_family || {}, thr = fam => NBF[fam] != null ? NBF[fam] : (D.no_bet || .68);
+const MCAL = D.market_cal || {};
 const NO_BET = D.no_bet || .68, TRACK = D.track || {market: {}, family: {}}, NB = D.nb_size || {};
 function poisson(lam, top) {
   const p = []; let f = Math.exp(-lam), acc = 0;
@@ -292,7 +311,33 @@ function dataTab(r, mode) {
       L.map(x => `<tr><td>${x.name}</td><td class="n"><b>${num(x.h, 1)}</b></td><td class="n">${fmtR(x.rh)}</td><td class="n"><b>${num(x.a, 1)}</b></td><td class="n">${fmtR(x.ra)}</td></tr>`).join("") + "</table>"
     : `<table class="dt"><tr><th></th><th class="n">attesi</th><th class="n">range probabile</th><th class="n">prob. nel range</th></tr>` +
       L.map(x => `<tr><td>${x.name}</td><td class="n"><b>${num(x.t, 1)}</b></td><td class="n">${fmtR(x.rt)}</td><td class="n small">${pct(x.rt && x.rt.cov)}</td></tr>`).join("") + "</table>";
-  return seg + tbl + `<p class="small">Range: dal 20° all'80° percentile della distribuzione del motore (circa 2 partite su 3 finiscono lì dentro). I tiri totali comprendono quelli in porta.</p>` + scoresLine(r);
+  return seg + tbl + linesBox(r, mode) + `<p class="small">Range: dal 20° all'80° percentile della distribuzione del motore (circa 2 partite su 3 finiscono lì dentro). I tiri totali comprendono quelli in porta.</p>` + scoresLine(r);
+}
+// Line probabilities of the engine; green = on that market and side the engine has proved reliable
+// (settled live forecasts: landed at least as often as stated), owner 2026-12-20.
+const LINE_KINDS = [["⚽ Gol", "goals_over_", "_over_", /^(home|away)_over_/], ["🎯 Tiri totali", "shots_over_", "_shots_over_"],
+  ["🥅 Tiri in porta", "sot_over_", "_sot_over_"], ["🚩 Angoli", "corners_over_", "_corners_over_"], ["🟨 Cartellini", "cards_over_", "_cards_over_"]];
+function lineChip(key, p) {
+  const yes = p >= .5, line = key.split("_").pop(), side = yes ? "yes" : "no", q = yes ? p : 1 - p;
+  const c = MCAL[`${key}|${side}`], good = c && c.hit >= c.pred - .01;
+  const tip = c ? `storico motore su questa linea: dichiarato ${pct(c.pred)}, preso ${pct(c.hit)} (${c.n} partite)` : "storico insufficiente";
+  return `<span class="lc ${good ? "good" : c ? "weak" : ""}" title="${esc(tip)}">${yes ? "O" : "U"}${line} <b>${pct(q)}</b>${good ? " ✓" : ""}</span>`;
+}
+function linesBox(r, mode) {
+  const Lp = r.lines || {}; if (!Object.keys(Lp).length) return "";
+  const pick = (re) => Object.keys(Lp).filter(k => re.test(k)).sort((a, b) => parseFloat(a.split("_").pop()) - parseFloat(b.split("_").pop()));
+  const rowsH = LINE_KINDS.map(([name, tot, team]) => {
+    if (mode === "teams") {
+      const side = s => pick(new RegExp(`^${s}${team.replace(/\./g, "\\.")}\\d`)).map(k => lineChip(k, Lp[k])).join("");
+      const h = side("home"), a = side("away");
+      return h || a ? `<tr><td>${name}</td><td>${h || "–"}</td><td>${a || "–"}</td></tr>` : "";
+    }
+    const t = pick(new RegExp(`^${tot}\\d`)).map(k => lineChip(k, Lp[k])).join("");
+    return t ? `<tr><td>${name}</td><td>${t}</td></tr>` : "";
+  }).join("");
+  if (!rowsH) return "";
+  return `<h4>Probabilità per linea</h4><table class="dt lines">${mode === "teams" ? `<tr><th></th><th>${esc(r.home)}</th><th>${esc(r.away)}</th></tr>` : ""}${rowsH}</table>
+    <p class="small"><span class="lc good">✓ verde</span> = su quella linea e quel lato il motore si è dimostrato attendibile (preso almeno quanto dichiarato); <span class="lc weak">grigio</span> = preso meno del dichiarato; senza colore = storico insufficiente.</p>`;
 }
 // The picks shown: the engine's reads at or above the threshold, most probable first, at most two.
 function picksOf(r) {
@@ -310,24 +355,25 @@ function trackOf(x) {
 }
 const delta = (a, b, tip) => a == null || b == null ? "" : (() => { const d = (a - b) * 100;
   return `<span class="dlt ${d >= 0 ? "pos" : "neg"}" title="${esc(tip)}">${d >= 0 ? "+" : ""}${d.toFixed(0)} pt</span>`; })();
-function pickCard(x, r) {
+function pickCard(x, r, n) {
   const t = trackOf(x);
-  return `<div class="pc ${x.p >= NO_BET ? "" : "under"}">
+  return `<div class="pc ${x.p >= thr(x.family) ? "" : "under"}">
     <div class="pc-h"><b>${x.strong ? "⭐ " : ""}${esc(x.label)}</b><span class="pc-p">${pct(x.p)}</span></div>
-    <div class="pc-m small">${esc(x.family || "")}${x.main ? " · scelta del motore" : " · alternativa"}${x.p < NO_BET ? ` · sotto il ${pct(NO_BET)}` : ""}</div>
+    <div class="pc-m small">${esc(x.family || "")}${x.main ? " · scelta del motore" : " · alternativa"}${x.p < thr(x.family) ? ` · sotto il ${pct(thr(x.family))}` : ""}</div>
     ${(() => { const m = /^(home|away)_sot_over_(\d+)\.5$/.exec(x.key || ""); return m && x.side === "no"
       ? `<div class="small">📌 Dal bookmaker di solito c'è la linea ${+m[2] + 1}.5: l'under ${+m[2] + 1}.5 è più facile di questa stima.</div>` : ""; })()}
     <table class="cmp"><tr><td>Attendibilità motore</td><td class="n"><b>${pct(x.p)}</b></td><td></td></tr>
       <tr><td>Mercato (quota senza margine)</td><td class="n">${x.market_p != null ? pct(x.market_p) : "–"}</td><td class="n">${delta(x.p, x.market_p, "motore meno mercato: positivo = il motore lo vede più probabile delle quote")}</td></tr>
       <tr><td>Rendimento storico ${t ? `<span class="small">(${esc(t.scope)}, ${t.n} pick)</span>` : ""}</td><td class="n">${t ? pct(t.hit) : "–"}</td><td class="n">${t ? delta(x.p, t.hit, "motore meno rendimento storico: positivo = stima più alta di quanto questo mercato ha reso") : ""}</td></tr>
-      <tr><td>Frequenza di base</td><td class="n">${pct(x.base)}</td><td class="n">${delta(x.p, x.base, "quanto la lettura si stacca dalla frequenza abituale del mercato")}</td></tr></table></div>`;
+      <tr><td>Frequenza di base</td><td class="n">${pct(x.base)}</td><td class="n">${delta(x.p, x.base, "quanto la lettura si stacca dalla frequenza abituale del mercato")}</td></tr></table>
+    ${r.hit == null && !r.score_ft ? `<button class="betb" data-bet="${esc(r.id)}" data-n="${n}">➕ Segna giocata</button>` : ""}</div>`;
 }
 function picksBox(r) {
   const all = picksOf(r);
   if (!all.length) return `<p class="small">${r.date > D.today ? `Pronostico il ${esc(fmtDate(r.date))} alle 8:00.` : "Nessun pronostico del motore per questa partita."}</p>`;
-  const good = all.filter(x => x.p >= NO_BET).sort((a, b) => (b.main - a.main) || (b.p - a.p)).slice(0, 2);  // The engine's choice first.
-  if (good.length) return `<div class="pcs">${good.map(x => pickCard(x, r)).join("")}</div>`;
-  return `<p class="small">⛔ Nessuna lettura sopra il ${pct(NO_BET)} (soglia dallo storico: sotto, i pick non battono le attese). Miglior lettura, solo indicativa:</p><div class="pcs">${pickCard(all[0], r)}</div>`;
+  const good = all.filter(x => x.p >= thr(x.family)).sort((a, b) => (b.main - a.main) || (b.p - a.p)).slice(0, 2);  // The engine's choice first.
+  if (good.length) return `<div class="pcs">${good.map(x => pickCard(x, r, all.indexOf(x))).join("")}</div>`;
+  return `<p class="small">⛔ Nessuna lettura sopra la soglia di consiglio (${pct(NO_BET)}; gol squadra ${pct(thr("Gol squadra"))}: sotto, i pick non battono le attese). Miglior lettura, solo indicativa:</p><div class="pcs">${pickCard(all[0], r, 0)}</div>`;
 }
 function analysisTab(r) {
   const txt = analysis(r).split(/(?<=\.)\s+/).filter(Boolean);
@@ -360,7 +406,11 @@ function oddsTab(r) {
       ${[["1", M.home], ["X", M.draw], ["2", M.away], ["Over 2.5", M.total_ge_3], ["Gol/Gol", M.both_score]].map(([n, p]) => `<tr><td>${n}</td><td class="n">${pct(p)}</td><td class="n">${fair(p)}</td></tr>`).join("")}</table>`
     : '<p class="small">Nessuna quota raccolta per questa partita.</p>';
   const picks = picksOf(r).slice(0, 4).map(x => `<tr><td>${esc(x.label)}</td><td class="n">${fair(x.p)}</td><td class="n">${x.main && r.min_odds ? num(r.min_odds) : num(1 / x.p * 1.05)}</td><td class="n">${x.main && r.odds ? num(r.odds) : "–"}</td></tr>`).join("");
-  return `${mk}${picks ? `<h4>Prezzo dei pronostici</h4><table><tr><th>pronostico</th><th class="n">quota equa motore</th><th class="n">quota minima</th><th class="n">quota vista</th></tr>${picks}</table>
+  const BL = r.book_lines || {};
+  const bl = Object.keys(BL).length ? `<h4>Linee del bookmaker (consenso)</h4><table><tr><th>linea</th><th class="n">over</th><th class="n">under</th><th class="n">motore over</th></tr>` +
+    Object.entries(BL).map(([k, v]) => `<tr><td>${esc(k.replace(/_/g, " "))}</td><td class="n">${num(v.yes)}</td><td class="n">${num(v.no)}</td><td class="n">${r.lines && r.lines[k] != null ? pct(r.lines[k]) : "–"}</td></tr>`).join("") +
+    `</table><p class="small">Il motore sceglie solo linee che il bookmaker elenca davvero (quando le conosce).</p>` : "";
+  return `${mk}${bl}${picks ? `<h4>Prezzo dei pronostici</h4><table><tr><th>pronostico</th><th class="n">quota equa motore</th><th class="n">quota minima</th><th class="n">quota vista</th></tr>${picks}</table>
     <p class="small">Quota minima: la quota equa del motore più il margine di sicurezza. ${r.verdict ? "Verdetto: " + esc(VERD[r.verdict] || r.verdict) + "." : ""}</p>` : ""}`;
 }
 const TABS = [["dati", "Dati"], ["analisi", "Analisi"], ["motore", "Profilo motore"], ["quote", "Quote"]];
@@ -406,18 +456,20 @@ const LEGEND = '<div class="legend"><span>⭐ pronostico forte</span><span>💪 
   rows.forEach(r => (byDay[r.date] = byDay[r.date] || []).push(r));
   const comps = [...new Set(rows.map(r => r.competition))].sort();
   const days = Object.keys(byDay).sort();
-  let cur = D.today.slice(0, 7), sel = byDay[D.today] ? D.today : days.filter(d => d <= D.today).pop(), comp = "", minP = "", q = "";
+  let cur = D.today.slice(0, 7), sel = byDay[D.today] ? D.today : days.filter(d => d <= D.today).pop(), comp = "", minP = 0, q = "", icons = new Set();
   if (!byDay[D.today] && sel) cur = sel.slice(0, 7);
   el.innerHTML = `<h2>Calendario dei pronostici</h2>
     <div class="filters"><input type="search" id="calQ" placeholder="🔎 squadra o campionato…" style="min-width:220px">
     <label>Campionato <select id="calComp"><option value="">tutti</option>${comps.map(c => `<option>${esc(c)}</option>`).join("")}</select></label>
-    <label>Consiglio <select id="calP"><option value="">tutti</option><option value="ok">✅ consigliati (≥ ${pct(NO_BET)})</option><option value="star">⭐ forti</option><option value=".75">≥ 75%</option><option value=".6">≥ 60%</option></select></label>
+    <label>Prob. pronostico ≥ <input type="number" id="calP" min="0" max="100" step="1" placeholder="%" style="width:70px"> %</label>
+    <span class="ifl" id="calI" title="mostra solo le partite con tutte le icone scelte">${ICONS.map(([k, i, t]) => `<button data-i="${k}" title="${esc(t)}">${i}</button>`).join("")}</span>
     <span class="small"><span class="dot" style="background:var(--ok)"></span>≥ 70% presi <span class="dot" style="background:var(--warn)"></span>50–70% <span class="dot" style="background:var(--ko)"></span>&lt; 50%</span></div>
     <div class="card"><div class="cal-h"><button id="prev">‹</button><b id="mon"></b><button id="nextm">›</button></div><div class="cal" id="cal"></div></div>
     <div id="dayList"></div>`;
   const norm = x => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const f = r => (!comp || r.competition === comp)
-    && (!minP || (minP === "ok" ? r.pick && r.pick_p >= NO_BET : minP === "star" ? r.strong && r.pick_p >= NO_BET : r.pick_p >= +minP))
+    && (!minP || (r.pick_p != null && r.pick_p * 100 >= minP))
+    && (!icons.size || (fl => [...icons].every(k => fl[k]))(iconFlags(r)))
     && (!q || norm(`${r.home} ${r.away} ${r.competition}`).includes(q));
   function draw() {
     const [y, m] = cur.split("-").map(Number);
@@ -462,9 +514,81 @@ const LEGEND = '<div class="legend"><span>⭐ pronostico forte</span><span>💪 
   $("#prev", el).onclick = () => shift(-1); $("#nextm", el).onclick = () => shift(1);
   $("#cal", el).onclick = e => { const d = e.target.closest(".day[data-k]"); if (d && !d.classList.contains("none")) { sel = d.dataset.k; draw(); } };
   $("#calComp", el).onchange = e => { comp = e.target.value; draw(); };
-  $("#calP", el).onchange = e => { minP = e.target.value; draw(); };
+  $("#calP", el).oninput = e => { minP = +e.target.value || 0; draw(); };
+  $("#calI", el).onclick = e => { const b = e.target.closest("button[data-i]"); if (!b) return;
+    icons.has(b.dataset.i) ? icons.delete(b.dataset.i) : icons.add(b.dataset.i); b.classList.toggle("on"); draw(); };
   $("#calQ", el).oninput = e => { q = norm(e.target.value.trim()); list(); };
   draw();
+})();
+
+// ---------------- Le mie giocate (owner 2026-12-20): saved in this browser only, export/import as a file.
+const BETS_KEY = "ff_bets_v1";
+const loadBets = () => { try { return JSON.parse(localStorage.getItem(BETS_KEY) || "[]"); } catch (e) { return []; } };
+const saveBets = b => { localStorage.setItem(BETS_KEY, JSON.stringify(b)); if (window.ffBetsDraw) window.ffBetsDraw(); };
+function betOutcome(b) {
+  const r = ROW_BY_ID[b.id]; if (!r) return null;
+  if (r.pick_key === b.key && r.pick_side === b.side && r.hit != null) return r.hit;
+  if (!r.score_ft) return null;
+  const [s, t] = r.score_ft.split("-").map(Number);
+  return pickNow(b.key, b.side, s, t);  // Goal and 1X2 markets settle from the score; counts wait.
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button[data-bet]"); if (!b) return;
+  e.preventDefault();
+  const r = ROW_BY_ID[b.dataset.bet], x = picksOf(r)[+b.dataset.n]; if (!x) return;
+  const odds = parseFloat(String(prompt(`Quota presa per «${x.label}» (${r.home} – ${r.away})`, r.odds && x.main ? r.odds : (1 / x.p).toFixed(2)) || "").replace(",", "."));
+  if (!(odds > 1)) return;
+  const stake = parseFloat(String(prompt("Puntata (unità)", "1") || "").replace(",", "."));
+  if (!(stake > 0)) return;
+  const bets = loadBets(); bets.push({id: r.id, label: x.label, key: x.key, side: x.side, p: x.p, odds, stake, at: new Date().toISOString()});
+  saveBets(bets); b.textContent = "✔ segnata";
+});
+(function () {
+  const el = $("#giocate");
+  function draw() {
+    const B = loadBets().map((b, i) => ({...b, i, r: ROW_BY_ID[b.id], won: betOutcome(b)}));
+    const done = B.filter(b => b.won != null), staked = done.reduce((a, b) => a + b.stake, 0);
+    const pl = done.reduce((a, b) => a + (b.won ? b.stake * (b.odds - 1) : -b.stake), 0);
+    const exp = done.reduce((a, b) => a + b.stake * (b.p * b.odds - 1), 0);
+    el.innerHTML = `<h2>Le mie giocate</h2>
+      <div class="kpis"><div class="kpi"><b>${B.length}</b><span>giocate segnate</span></div><div class="kpi"><b>${done.length ? done.filter(b => b.won).length + "/" + done.length : "–"}</b><span>prese</span></div>
+      <div class="kpi"><b class="${pl >= 0 ? "ok" : "ko"}">${done.length ? (pl >= 0 ? "+" : "") + num(pl) + " u" : "–"}</b><span>profitto reale</span></div>
+      <div class="kpi"><b>${staked ? (pl / staked * 100).toFixed(1) + "%" : "–"}</b><span>ROI reale</span></div>
+      <div class="kpi"><b>${done.length ? (exp >= 0 ? "+" : "") + num(exp) + " u" : "–"}</b><span>atteso dal motore alle tue quote</span></div></div>
+      <p class="small">Segna una giocata dal pulsante «➕ Segna giocata» sotto un pronostico (dettaglio partita). Restano salvate in questo browser: usa Esporta/Importa per spostarle su un altro dispositivo.</p>
+      <div class="filters"><button id="bExp">⬇️ Esporta</button><label>⬆️ Importa <input type="file" id="bImp" accept="application/json"></label></div>
+      ${B.length ? `<div class="tbl"><table><tr><th>data</th><th>partita</th><th>giocata</th><th class="n">prob.</th><th class="n">quota</th><th class="n">punt.</th><th>esito</th><th class="n">±</th><th></th></tr>` +
+        B.slice().reverse().map(b => `<tr><td>${b.r ? esc(b.r.date) : "–"}</td><td>${b.r ? esc(b.r.home + " – " + b.r.away) : esc(b.id)}</td><td>${esc(b.label)}</td><td class="n">${pct(b.p)}</td><td class="n">${num(b.odds)}</td><td class="n">${num(b.stake, 1)}</td>
+          <td>${b.won == null ? '<span class="small">in attesa</span>' : b.won ? '<span class="ok">✓ presa</span>' : '<span class="ko">✗ persa</span>'} ${b.r && b.r.score_ft ? esc(b.r.score_ft) : ""}</td>
+          <td class="n">${b.won == null ? "" : b.won ? "+" + num(b.stake * (b.odds - 1)) : "−" + num(b.stake)}</td><td><button data-del="${b.i}" title="elimina">✕</button></td></tr>`).join("") + "</table></div>" : '<div class="card empty-state">Nessuna giocata segnata.</div>'}`;
+    $("#bExp", el).onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(loadBets(), null, 1)], {type: "application/json"})); a.download = "footballfirst-giocate.json"; a.click(); };
+    $("#bImp", el).onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { const x = JSON.parse(t); if (Array.isArray(x)) saveBets(x); } catch (err) { alert("File non valido"); } }); };
+    el.querySelectorAll("button[data-del]").forEach(b => b.onclick = () => { if (confirm("Eliminare questa giocata?")) { const x = loadBets(); x.splice(+b.dataset.del, 1); saveBets(x); } });
+  }
+  window.ffBetsDraw = draw; draw();
+})();
+
+// ---------------- Mercati: how each family and line has landed against what the engine stated.
+(function () {
+  const el = $("#mercati");
+  const S = settled.filter(r => r.origin === "live" || r.origin === "replay");
+  const weeks = [...new Set(S.map(r => { const d = new Date(r.date + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); }))].sort().slice(-8);
+  const wk = r => { const d = new Date(r.date + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); };
+  const fams = Object.entries(TRACK.family).sort((a, b) => b[1].n - a[1].n);
+  const cell = L => L.length ? `<td class="n" title="${L.length} pick">${pct(L.reduce((a, r) => a + r.hit, 0) / L.length)}<div class="small">${L.length}</div></td>` : '<td class="n small">–</td>';
+  const gap = v => `<td class="n ${v.hit - v.pred >= -.01 ? "ok" : "ko"}">${((v.hit - v.pred) * 100 >= 0 ? "+" : "") + ((v.hit - v.pred) * 100).toFixed(1)}</td>`;
+  const lab = k => { const [key, side] = k.split("|"); return esc(key.replace(/_/g, " ") + (side === "no" ? " (no)" : "")); };
+  el.innerHTML = `<h2>Mercati</h2><p class="small">Pronostici verificati (ricostruzione 2026-27 + live). Scarto = preso meno dichiarato: verde se il mercato ha reso almeno quanto promesso. Soglie di consiglio: ${pct(NO_BET)}${Object.entries(NBF).map(([f, t]) => `, ${esc(f)} ${pct(t)}`).join("")}.</p>
+    <div class="grid"><div class="card"><h3>Per famiglia</h3><table><tr><th>famiglia</th><th class="n">pick</th><th class="n">dichiarato</th><th class="n">preso</th><th class="n">scarto pt</th></tr>
+      ${fams.map(([f, v]) => `<tr><td>${esc(f)}</td><td class="n">${v.n}</td><td class="n">${pct(v.pred)}</td><td class="n">${pct(v.hit)}</td>${gap(v)}</tr>`).join("")}</table></div>
+    <div class="card"><h3>Per mercato (almeno 15 pick)</h3><div class="tbl" style="max-height:340px"><table><tr><th>mercato</th><th class="n">pick</th><th class="n">dichiarato</th><th class="n">preso</th><th class="n">scarto pt</th></tr>
+      ${Object.entries(TRACK.market).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `<tr><td>${lab(k)}</td><td class="n">${v.n}</td><td class="n">${pct(v.pred)}</td><td class="n">${pct(v.hit)}</td>${gap(v)}</tr>`).join("")}</table></div></div></div>
+    <div class="card"><h3>Andamento settimanale (presi)</h3><div class="tbl"><table><tr><th>famiglia</th>${weeks.map(w => `<th class="n">${w.slice(8, 10)}/${w.slice(5, 7)}</th>`).join("")}</tr>
+      ${fams.filter(([, v]) => v.n >= 15).map(([f]) => `<tr><td>${esc(f)}</td>${weeks.map(w => cell(S.filter(r => r.pick_family === f && wk(r) === w))).join("")}</tr>`).join("")}
+      <tr><td><b>tutti</b></td>${weeks.map(w => cell(S.filter(r => wk(r) === w))).join("")}</tr></table></div></div>
+    <div class="card"><h3>Tutte le linee del motore (partite live)</h3><p class="small">Per ogni linea, il lato verso cui il motore pendeva: quanto ha dichiarato e quanto è uscito. Sono queste le percentuali evidenziate in verde nel dettaglio partita.</p>
+      <div class="tbl" style="max-height:420px"><table><tr><th>linea</th><th class="n">partite</th><th class="n">dichiarato</th><th class="n">preso</th><th class="n">scarto pt</th></tr>
+      ${Object.entries(MCAL).sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => `<tr><td>${lab(k)}</td><td class="n">${v.n}</td><td class="n">${pct(v.pred)}</td><td class="n">${pct(v.hit)}</td>${gap(v)}</tr>`).join("")}</table></div></div>`;
 })();
 
 // ---------------- Confronto esito / pronostico

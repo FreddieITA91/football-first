@@ -222,9 +222,11 @@ def best_prices(rows, fixture, now, stamp):
         at = stamp(r["observed_at"])
         kind = r.get("market", "1X2_FT")
         prices = r["decimal"]
-        if (r["match_id"] != fixture["match_id"] or kind not in VIEW_MARKETS
-                or not now - timedelta(hours=6) <= at <= now or not isinstance(prices, list)
-                or len(prices) != len(VIEW_MARKETS[kind])
+        line = kind.startswith("KEY:")  # Bookmaker lines read once in the morning: valid all day.
+        names = [(kind[4:], "yes"), (kind[4:], "no")] if line else VIEW_MARKETS.get(kind)
+        if (r["match_id"] != fixture["match_id"] or names is None
+                or not now - timedelta(hours=LINE_HOURS if line else 6) <= at <= now or not isinstance(prices, list)
+                or len(prices) != len(names)
                 or not all(bounded_number(p, 1.01, 1000) for p in prices)
                 or not MARGIN[0] <= sum(1 / x for x in prices) - 1 <= MARGIN[1]):
             continue
@@ -234,7 +236,8 @@ def best_prices(rows, fixture, now, stamp):
     best, fallback = {}, {}
     for (provider, book, kind), (_, prices) in sorted(latest.items()):
         prices = [net_odds(book, x) for x in prices]
-        quotes = list(zip(VIEW_MARKETS[kind], prices))
+        quotes = list(zip([(kind[4:], "yes"), (kind[4:], "no")] if kind.startswith("KEY:") else VIEW_MARKETS[kind],
+                          prices))
         if kind == "1X2_FT":
             h, d, a = prices
             quotes += [(("home", "no"), 1 / (1 / d + 1 / a)), (("draw", "no"), 1 / (1 / h + 1 / a)),
@@ -251,7 +254,18 @@ VIEW_MARKETS = {"1X2_FT": [("home", "yes"), ("draw", "yes"), ("away", "yes")],
                 "OU25_FT": [("goals_over_2.5", "yes"), ("goals_over_2.5", "no")],
                 "OU35_FT": [("goals_over_3.5", "yes"), ("goals_over_3.5", "no")],
                 "BTTS_FT": [("btts", "yes"), ("btts", "no")]}
-VIEW_GAP = 0.10  # Engine and market this far apart: the pick is flagged as a disagreement.
+VIEW_GAP = 0.10
+LINE_HOURS = 16
+
+
+def offered(prices):
+    """Lines the bookmaker lists per market group ("home_over", "home_sot_over"...), from KEY rows."""
+    out = {}
+    for (key, _side) in prices:
+        group = select.line_group(key)
+        if group:
+            out.setdefault(group, set()).add(key)
+    return out  # Engine and market this far apart: the pick is flagged as a disagreement.
 
 
 def market_view(rows, fixture, now, stamp):
@@ -408,7 +422,7 @@ def selection(fixture, extra, one_x_two, fair, prices, history=(), now=None, sta
                   and stamp(h["final_at"]) <= now]
         derived = select.derived_rates(scores)
     tables = cup.CALIBRATION if derived is not None and extra.get("goals_source") == "cup_profile" else None
-    ranked = select.choose(fixture["competition"], probs, derived, tables)
+    ranked = select.choose(fixture["competition"], probs, derived, tables, offered=offered(prices))
     expected = {k: extra[k]["expected"] for k in select.FIELDS if extra.get(k)}
     if "expected_fouls" in extra:
         expected["fouls"] = extra["expected_fouls"]
@@ -417,6 +431,12 @@ def selection(fixture, extra, one_x_two, fair, prices, history=(), now=None, sta
         return {"chosen": None, "patterns": tags}
     price = select.price_check(ranked, prices)
     out = {**{k: v for k, v in ranked.items() if k != "probabilities"}, "patterns": tags, "price": price}
+    lines = {}
+    for (key, side), q in prices.items():  # Over/under lines the bookmaker lists, for the page.
+        if key not in OUTCOMES and key != "btts":
+            lines.setdefault(key, {})[side] = round(q["odds"], 2)
+    if lines:
+        out["book_lines"] = {k: v for k, v in sorted(lines.items()) if "yes" in v and "no" in v}
     seen = (view or {}).get((ranked["chosen"]["key"], ranked["chosen"]["side"]))
     if seen:  # What the market gives the same pick, beside the engine's own figure.
         gap = ranked["chosen"]["probability"] - seen["probability"]

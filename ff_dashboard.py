@@ -91,6 +91,36 @@ def market_prob(key, side, market):
     return round(p if side == "yes" else 1 - p, 3)
 
 
+def all_probabilities(markets):
+    """Every market key's probability of one forecast (goals and the four count models)."""
+    out = dict(markets.get("goals") or {}) if isinstance(markets.get("goals"), dict) else {}
+    for k in FIELDS_KIND:
+        if isinstance(markets.get(k), dict):
+            out.update(markets[k].get("probabilities") or {})
+    return {k: v for k, v in out.items() if isinstance(v, (int, float)) and 0 < v < 1}
+
+
+def market_calibration(engine, results, min_n=20):
+    """Per market key and the side the engine leaned to: how often that side landed against what it
+    stated, over every settled live forecast (owner 2026-12-20: highlight the trustworthy figures)."""
+    acc = {}
+    for mid, p in engine.items():
+        r = results.get(mid)
+        if not r:
+            continue
+        truth = ff_daily.settled_truth(r["score"], r.get("tactical", []))
+        for key, q in all_probabilities(p.get("markets") or {}).items():
+            if key not in truth:
+                continue
+            side, stated = ("yes", q) if q >= .5 else ("no", 1 - q)
+            landed = truth[key] if side == "yes" else 1 - truth[key]
+            g = acc.setdefault(f"{key}|{side}", [0, 0.0, 0])
+            g[0] += 1
+            g[1] += stated
+            g[2] += landed
+    return {k: {"n": n, "pred": round(s / n, 3), "hit": round(h / n, 3)} for k, (n, s, h) in acc.items() if n >= min_n}
+
+
 def track(rows, min_n=15):
     """Settled picks per market (key and side) and per family: how often each market landed.
 
@@ -161,6 +191,9 @@ def fill(row, p):
         row["why"] = why(ch, sel.get("threshold"))
         row["alt"] = why(alts[0]) if alts else None
         mk = profiles.get("market_only") or profiles.get("market")
+        row["book_lines"] = sel.get("book_lines")
+        row["lines"] = {k: round(v, 3) for k, v in all_probabilities(markets).items()
+                        if not k.startswith(("multigol", "home_multigol", "away_multigol"))}
         row["alts"] = [{**why(a), "market_p": market_prob(a["key"], a["side"], mk)} for a in alts[:3]]
         mv = sel.get("market_view")
         if mv:
@@ -570,7 +603,7 @@ def rows_from_state(state, now):
             r.setdefault("pick_key", None)
             settle(r, results)
         if r.get("pick_p") is not None:
-            r["no_bet"] = int(r["pick_p"] < select.NO_BET)
+            r["no_bet"] = int(r["pick_p"] < select.no_bet_threshold(r.get("pick_family")))
         if r.get("hit") is not None and r.get("odds") and r.get("pick_return") is None:
             r["pick_return"] = round(r["hit"] * r["odds"] - 1, 3)  # Replay rows stored only play_return.
     rows.sort(key=lambda r: (r["date"], r["time"], r["competition"], r["home"]))
@@ -865,6 +898,10 @@ FIELDS_KIND = ("corners", "cards", "shots", "sot")
 
 def build(state, out_dir, now, runs=None):
     rows, daily, engine, results = rows_from_state(state, now)
+    try:
+        mcal = market_calibration(engine, results)
+    except (KeyError, TypeError, ValueError):
+        mcal = {}
     runs = runs_history() if runs is None else runs
     ai_file = Path(state, "dashboard", "ai-review.json")
     ai = json.loads(ai_file.read_text(encoding="utf-8")) if ai_file.is_file() else None
@@ -872,7 +909,7 @@ def build(state, out_dir, now, runs=None):
             "engine_day": daily.get("day"), "engine_generated_at": daily.get("generated_at"),
             "scanned": daily.get("fully_scanned", []), "partial": daily.get("missing_or_partial_competitions", []),
             "rows": rows, "recalibration": recalibration(rows, engine, results), "ai_review": ai,
-            "track": track(rows), "no_bet": select.NO_BET,
+            "track": track(rows), "market_cal": mcal, "no_bet": select.NO_BET, "no_bet_family": select.NO_BET_FAMILY,
             "nb_size": {k: v["size"] for k, v in select.PARAMS["count_models"].items() if k in FIELDS_KIND},
             "coverage": coverage(state, daily, rows), "clv": clv_summary(rows),
             "revisions": revision_stats(rows), "bankroll": bankroll(rows),

@@ -17,6 +17,7 @@ docs/daily_shadow.md, "Market choice and price check". They are not refitted on 
 from collections import defaultdict
 import json
 import math
+import re
 from pathlib import Path
 
 import ff_daily_markets as markets
@@ -202,6 +203,14 @@ MAX_PICK = 0.85
 # picks left out were riskier, not miscalibrated. A weak favourite (<45%) or a model-market split
 # of 10+ points did no better as a filter.
 NO_BET = 0.68
+# Per-family threshold (owner 2026-12-20). Team goals picks at 60-68% landed 75.0% for 64.0% stated
+# (n=80, 2026-27 replay + live), as well as the 68%+ picks; 1X2 at 60-68% landed 65.4% for 64.2%,
+# well under the 68%+ ones (76.7%), so it keeps 68%. Shots on target: too few picks left to move.
+NO_BET_FAMILY = {"Gol squadra": 0.60}
+
+
+def no_bet_threshold(family):
+    return NO_BET_FAMILY.get(family, NO_BET)
 
 # A straight 1, X or 2 is picked only from MIN_STRAIGHT up; below, the next read takes its place
 # (a double chance, team goals...). Owner 2026-12-13: the threshold with the strongest return.
@@ -256,7 +265,16 @@ def calibrated_all(probs, calibration=None):
     return out
 
 
-def choose(competition, probs, rates=None, calibration=None, recalibration=None):
+LINE_GROUP = re.compile(r"^((?:home|away)_(?:sot_)?over|sot_over)_\d+\.5$")
+
+
+def line_group(key):
+    """Market group of a team-goals or shots-on-target line, or None (goal totals, 1X2...)."""
+    m = LINE_GROUP.match(key or "")
+    return m.group(1) if m else None
+
+
+def choose(competition, probs, rates=None, calibration=None, recalibration=None, offered=None):
     """Rank markets for one match. probs: market key -> raw probability. None if nothing to rank.
 
     rates: base rates to use when the frozen parameters have none for the competition.
@@ -288,6 +306,11 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None)
             # Corners are no longer picked (owner 2026-12-13): ten-season replay, picks landed 58.6%
             # for 62.1% stated; without them hit 65.25% -> 65.60% (2017-22) and 65.22% -> 65.65%
             # (2022-27), gain over base rates unchanged. Expected corners stay in the analysis.
+            continue
+        group = line_group(key)
+        if offered and group in offered and key not in offered[group]:
+            # The bookmaker lists this market but not this line (owner 2026-12-20): only playable
+            # lines are picked. Without the bookmaker's lines the rule does nothing.
             continue
         if fam == "Tiri in porta" and yes and key.startswith(("home_", "away_")):
             # Team shots-on-target overs are no longer picked (owner 2026-12-20): bookmakers list the
