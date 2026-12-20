@@ -564,7 +564,10 @@ def cycle(db, rows, rejected, sources, now, competitions=COMPETITIONS, origins=N
         if stamp(f["kickoff"]).astimezone(zone).date().isoformat() in ((day,) if plan is not None else (day,tomorrow)):
             candidates[f["match_id"]].append(f)
     for c in rows["coverage"]:
-        if c["day"]==day and now-stamp(c["observed_at"])<=timedelta(hours=12):
+        # A scan of this Rome day counts for the whole day (owner 2026-12-20): pre-match runs reuse
+        # the morning's cup scan without a call, and late matches kick off more than 12 hours later.
+        seen = stamp(c["observed_at"])
+        if c["day"]==day and seen<=now and seen.astimezone(zone).date().isoformat()==day:
             coverage[c["competition"]].append(c)
     fully_scanned = set()
     for c, reports in coverage.items():

@@ -69,6 +69,17 @@ class Daily(unittest.TestCase):
         return f,{"generated_at":dt(T),"fixture":[{**f,**evidence("fixtures","future",T),"status":"SCHEDULED"}],
                   "result":past,"tactical":tactical,"market":q,"news":[n],"coverage":coverage}
 
+    def test_morning_scan_counts_for_the_whole_rome_day(self):
+        """Owner 2026-12-20: a cup scanned in the morning stays scanned at 23:30 Rome (13.5 h later)."""
+        f, rows=self.inputs()
+        late=T+timedelta(hours=12,minutes=30)
+        rows["coverage"].append({**evidence("fixtures","old",T-timedelta(hours=14)),"competition":"PL",
+                                 "day":"2026-12-03","status":"COMPLETE"})  # Observed on 2 December: not today's.
+        self.write("snapshot.json",{**rows,"generated_at":dt(late)})
+        a=run(self.root,late)
+        self.assertEqual(a["fully_scanned"],["BL1"])
+        self.assertIn("PL",a["missing_or_partial_competitions"])
+
     def test_scan_compare_and_conflict_with_retries(self):
         f, rows=self.inputs()
         self.write("snapshot.json",rows)
