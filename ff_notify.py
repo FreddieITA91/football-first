@@ -1,4 +1,7 @@
-"""Telegram notifications of the dashboard: new forecasts, changed picks, settled picks.
+"""Telegram notifications of the dashboard: strong forecasts, their revisions, a daily report.
+
+Owner 2026-12-20: only strong picks (⭐ and at or above the no-bet threshold) are sent when
+issued or revised; every match of the day is in one report after the 23:55 results run.
 
 Usage: python3 ff_notify.py <published data.json> <new data.json>
 Compares the page that is live with the one about to be published, so it needs no state of
@@ -96,57 +99,95 @@ def grouped(rows, render, gap="\n\n"):
     return "\n\n".join(b[0] + "\n" + gap.join(b[1:]) for b in blocks)
 
 
+def sendable(x):
+    """A pick worth a message: strong and not under the no-bet threshold."""
+    return bool(x and x.get("pick") and not x.get("no_bet") and x.get("strong"))
+
+
+def night_day(old, new):
+    """The Rome day whose results the 23:55 run just collected, or None if this update is not it."""
+    phase = ((new.get("health") or {}).get("cycle") or {}).get("phase") or ""
+    at = new.get("engine_generated_at")
+    if "night" not in phase or not at or at == old.get("engine_generated_at"):
+        return None
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    local = datetime.fromisoformat(at).astimezone(ZoneInfo("Europe/Rome"))
+    return (local.date() - timedelta(days=1) if local.hour < 8 else local.date()).isoformat()
+
+
+def report(new, day):
+    """End-of-day report: every forecast match of the day, its score and the pick's outcome."""
+    rows = sorted([r for r in live_rows(new).values() if r["date"] == day and r.get("pick")],
+                  key=lambda r: (r.get("competition") or "", r["time"], r["home"]))
+    if not rows:
+        return None
+    done = [r for r in rows if r.get("hit") is not None]
+    hits = sum(r["hit"] for r in done)
+    lines = [f"🌙 <b>RESOCONTO</b> · {day_label(day)}",
+             f"{len(rows)} partite · presi {hits}/{len(done)}" + (f" ({pct(hits / len(done))})" if done else "")]
+    for name, keep in (("⭐ forti", sendable), ("✅ sopra soglia", lambda r: not r.get("no_bet"))):
+        sub = [r for r in done if keep(r)]
+        if sub:
+            lines.append(f"{name}: {sum(r['hit'] for r in sub)}/{len(sub)}")
+    waiting = len(rows) - len(done)
+    if waiting:
+        lines.append(f"⏳ {waiting} in attesa di risultato o statistiche (angoli, tiri: 2–5 giorni)")
+    week = [r for r in live_rows(new).values() if r.get("hit") is not None and r.get("pick")
+            and (date.fromisoformat(day) - timedelta(days=6)).isoformat() <= r["date"] <= day]
+    strong_week = [r for r in week if sendable(r)]
+    if week:
+        lines.append(f"📅 ultimi 7 giorni: {sum(r['hit'] for r in week)}/{len(week)}"
+                     + (f" · ⭐ {sum(r['hit'] for r in strong_week)}/{len(strong_week)}" if strong_week else ""))
+    lines.append(LINE)
+    mark = lambda r: "⏳" if r.get("hit") is None else "✅" if r["hit"] else "❌"
+    body = grouped(rows, lambda r: (
+        f"{mark(r)} {esc(r['home'])} <b>{esc(r.get('score_ft') or '–')}</b> {esc(r['away'])}"
+        f"\n      ↳ {esc(r['pick'])} {pct(r.get('pick_p'))}{' ⭐' if sendable(r) else ''}"
+        f"{' · sotto soglia' if r.get('no_bet') else ''}"), gap="\n")
+    return "\n".join(lines) + "\n\n" + body
+
+
 def messages(old, new, today=None):
     """Texts to send (Telegram HTML): at most one per kind, oldest information first."""
     today = today or date.fromisoformat(new.get("today") or date.today().isoformat())
     since = (today - timedelta(days=1)).isoformat()
     before, after = live_rows(old), live_rows(new)
-    fresh, changed, settled = [], [], []
+    fresh, changed = [], []
     order = lambda kv: (kv[1]["date"], kv[1].get("competition") or "", kv[1]["time"], kv[1]["home"])
     for rid, r in sorted(after.items(), key=order):
         if r["date"] < since:
             continue
         o = before.get(rid)
-        # No-bet picks stay on the page only (owner 2026-12-14); a sent pick that turns no bet is withdrawn.
-        bet = lambda x: bool(x and x.get("pick") and not x.get("no_bet"))
-        if bet(r) and not bet(o):
+        # Only strong picks are sent (owner 2026-12-20); a sent pick that stops being one is withdrawn.
+        bet = sendable
+        if r.get("hit") is None and bet(r) and not bet(o):
             fresh.append(r)
         elif bet(o) and r.get("pick") and (r["pick"] != o["pick"] or not bet(r)):
             changed.append((o, r))
-        if r.get("hit") is not None and (o is None or o.get("hit") is None) and bet(r):
-            settled.append(r)
     out = []
     if fresh:
         strong = sum(1 for r in fresh if r.get("strong"))
         days = sorted({r["date"] for r in fresh})
-        lines = [f"⚽ <b>NUOVI PRONOSTICI</b> · {', '.join(day_label(d) for d in days)}",
-                 f"{len(fresh)} partite · ⭐ {strong} forti", LINE]
+        lines = [f"⭐ <b>PRONOSTICI FORTI</b> · {', '.join(day_label(d) for d in days)}",
+                 f"{len(fresh)} partite", LINE]
         out.append("\n".join(lines) + "\n\n" + grouped(fresh, card) +
                    "\n\n<i>⭐ segnale forte · base = frequenza storica dell'esito</i>")
     if changed:
         lines = [f"🔄 <b>REVISIONE PRE-PARTITA</b> · {len(changed)} giocate cambiate", LINE]
         def moved(pair):
             o, r = pair
-            new = card(r, head=False) if not r.get("no_bet") else (
-                f"⛔ no bet: {esc(r['pick'])} {pct(r.get('pick_p'))}, sotto la soglia")
+            new = card(r, head=False) if sendable(r) else (
+                f"⛔ ritirato: ora {esc(r['pick'])} {pct(r.get('pick_p'))}, non più forte")
             return (f"🕘 <b>{esc(r['time'])}  {esc(r['home'])} – {esc(r['away'])}</b>\n"
                     f"❌ <s>{esc(o['pick'])} {pct(o.get('pick_p'))}</s>\n" + new)
         before_pick = {id(r): o for o, r in changed}
         out.append("\n".join(lines) + "\n\n" +
                    grouped([r for _, r in changed], lambda r: moved((before_pick[id(r)], r))))
-    if settled:
-        hits = sum(r["hit"] for r in settled)
-        strong = [r for r in settled if r.get("strong")]
-        lines = [f"📋 <b>ESITI</b> · {hits}/{len(settled)} presi ({pct(hits / len(settled))})"]
-        if strong:
-            lines.append(f"⭐ forti: {sum(r['hit'] for r in strong)}/{len(strong)}")
-        played = [r for r in settled if r.get("play_return") is not None]
-        if played:
-            lines.append(f"💶 giocate: {sum(r['play_return'] for r in played):+.2f} u su {len(played)}")
-        lines.append(LINE)
-        out.append("\n".join(lines) + "\n\n" + grouped(settled, lambda r: (
-            f"{'✅' if r['hit'] else '❌'} {esc(r['home'])} <b>{esc(r.get('score_ft') or '–')}</b> {esc(r['away'])}"
-            f"\n      ↳ {esc(r['pick'])} {pct(r.get('pick_p'))}{' ⭐' if r.get('strong') else ''}"), gap="\n"))
+    day = night_day(old, new)
+    text = report(new, day) if day else None
+    if text:
+        out.append(text)
     return out
 
 
@@ -179,8 +220,8 @@ def main(argv=None, post=None):
         return 0
     if argv[:1] == ["--test"]:
         try:
-            send(token, chat, "✅ FootballFirst: notifiche attive. Riceverai nuovi pronostici, "
-                              "giocate cambiate alla revisione ed esiti.", post)
+            send(token, chat, "✅ FootballFirst: notifiche attive. Riceverai i pronostici forti ⭐, le loro revisioni e "
+                              "il resoconto di fine giornata.", post)
             print("Test notification sent.")
         except urllib.error.HTTPError as exc:  # 401: token wrong; 400: chat id wrong or bot never started.
             print(f"Test notification failed: HTTP {exc.code}.")

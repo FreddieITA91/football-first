@@ -77,7 +77,37 @@ def why(c, threshold=None):
     fam = c.get("family") or select.family(c["key"])
     return {"label": page.side_label(c["key"], c["side"]), "family": fam, "p": round(c["probability"], 3),
             "base": round(c["base_rate"], 3), "reliability": select.PARAMS["reliability"].get(fam, 0.0),
-            "score": round(c["score"], 4), "threshold": threshold}
+            "score": round(c["score"], 4), "threshold": threshold, "key": c["key"], "side": c["side"]}
+
+
+def market_prob(key, side, market):
+    """De-margined price of a side from the market profile (1X2, double chance, over 2.5, BTTS)."""
+    if not market:
+        return None
+    k = {"home": "home", "draw": "draw", "away": "away", "goals_over_2.5": "total_ge_3", "btts": "both_score"}.get(key)
+    if k is None or not isinstance(market.get(k), (int, float)):
+        return None
+    p = market[k]
+    return round(p if side == "yes" else 1 - p, 3)
+
+
+def track(rows, min_n=15):
+    """Settled picks per market (key and side) and per family: how often each market landed.
+
+    The page compares a pick's probability with its market's own record (owner 2026-12-20)."""
+    out = {"market": {}, "family": {}}
+    for r in rows:
+        if r.get("hit") is None or r.get("pick_p") is None or r.get("origin") not in ("live", "replay"):
+            continue
+        for group, k in (("market", f"{r.get('pick_key')}|{r.get('pick_side')}" if r.get("pick_key") else None),
+                         ("family", r.get("pick_family"))):
+            if k:
+                g = out[group].setdefault(k, [0, 0, 0.0])
+                g[0] += 1
+                g[1] += r["hit"]
+                g[2] += r["pick_p"]
+    return {grp: {k: {"n": n, "hit": round(h / n, 3), "pred": round(q / n, 3)} for k, (n, h, q) in d.items()
+                  if grp == "family" or n >= min_n} for grp, d in out.items()}
 
 
 def top_scores(lh, la, n=3):
@@ -130,9 +160,13 @@ def fill(row, p):
                                            for a in alts[:1]))
         row["why"] = why(ch, sel.get("threshold"))
         row["alt"] = why(alts[0]) if alts else None
+        mk = profiles.get("market_only") or profiles.get("market")
+        row["alts"] = [{**why(a), "market_p": market_prob(a["key"], a["side"], mk)} for a in alts[:3]]
         mv = sel.get("market_view")
         if mv:
             row.update(market_p=round(mv["probability"], 3), market_disagree=int(bool(mv["disagree"])))
+        elif market_prob(key, side, mk) is not None:
+            row["market_p"] = market_prob(key, side, mk)
     else:
         row.update(pick=SIDE[key], pick_family="1X2", pick_p=round(prof[key], 3),
                    min_odds=round(max(1 / prof[key] * 1.07, 1.30), 2))
@@ -826,6 +860,9 @@ def coverage(state, daily, rows):
 
 # ---------------------------------------------------------------- output
 
+FIELDS_KIND = ("corners", "cards", "shots", "sot")
+
+
 def build(state, out_dir, now, runs=None):
     rows, daily, engine, results = rows_from_state(state, now)
     runs = runs_history() if runs is None else runs
@@ -835,6 +872,8 @@ def build(state, out_dir, now, runs=None):
             "engine_day": daily.get("day"), "engine_generated_at": daily.get("generated_at"),
             "scanned": daily.get("fully_scanned", []), "partial": daily.get("missing_or_partial_competitions", []),
             "rows": rows, "recalibration": recalibration(rows, engine, results), "ai_review": ai,
+            "track": track(rows), "no_bet": select.NO_BET,
+            "nb_size": {k: v["size"] for k, v in select.PARAMS["count_models"].items() if k in FIELDS_KIND},
             "coverage": coverage(state, daily, rows), "clv": clv_summary(rows),
             "revisions": revision_stats(rows), "bankroll": bankroll(rows),
             "health": health(Path(state, "checkpoint"), runs, now)}

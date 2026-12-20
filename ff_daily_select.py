@@ -182,6 +182,16 @@ def recalibrate(p, fam, recal=None):
     return min(max(1 / (1 + math.exp(-x)), 0.01), 0.99)
 
 
+def tail(p, recal=None):
+    """Shown probability past the tail point rises slowly (owner review 2026-12-20, see the
+    recalibration file): picks stated above 80% landed about 77%, whatever the family."""
+    recal = RECALIBRATION if recal is None else recal
+    rule = (recal or {}).get("adjusted_2026_12_20", {}).get("tail")
+    if not rule or p <= rule["from"]:
+        return p
+    return rule["from"] + rule["slope"] * (p - rule["from"])
+
+
 # Highest probability a pick may have. 0.75 until 2026-12-13; raised to 0.85 (owner): ten-season
 # replay through choose(), 2017-22 / 2022-27: hit 65.6% / 65.7% -> 71.0% / 72.2%, gain over base
 # rates 0.0500 / 0.0388 -> 0.0549 / 0.0463, return at average odds -2.2% / -2.0% -> -3.4% / -2.1%.
@@ -314,6 +324,7 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None)
         # a point (2017-26, 43,630 sides).
         if not (r["family"] in NO_RECAL and calibration is None):
             r["probability"] = recalibrate(r["probability"], r["family"], recalibration)
+        r["probability"] = tail(r["probability"], recalibration)
     best = shown[0]
     ranked[:4] = shown
     # Calibrated probability of each side, for the price check of priced outcomes.

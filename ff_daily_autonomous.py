@@ -276,7 +276,7 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
         if (config.get("bsd") or {}).get("cups"):
             # Europa and Conference League calendar and results (not in the Football-Data.org plan).
             try:
-                found, cups = bsd.collect_cups(folder, config["bsd"], clock, os.environ.get(bsd.TOKEN_ENV),
+                found, cups = bsd.collect_cups(folder, config["bsd"], clock, os.environ.get(bsd.TOKEN_ENV), plan=plan,
                                                fetch=bsd_fetch, **({"sleep": sleep} if sleep else {}))
                 for kind in ("fixture", "result", "coverage", "tactical"):
                     if kind != "tactical" or "tactical" in sources[bsd.PROVIDER][0]:  # Stats: reviewed use only.

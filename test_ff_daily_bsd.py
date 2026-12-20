@@ -146,14 +146,14 @@ class Bsd(Folder):
         self.calls.clear()
         self.now = self.KICK - timedelta(minutes=40)
         rows, _ = self.collect(plan)
-        self.assertEqual([c[0] for c in self.calls], ["/api/v2/events/500/lineups/", "/api/v2/events/500/odds/",
-                                                       "/api/v2/odds/"])
+        # Corner prices are read in the morning only (owner 2026-12-20).
+        self.assertEqual([c[0] for c in self.calls], ["/api/v2/events/500/lineups/", "/api/v2/events/500/odds/"])
         lineups = sorted(n["team"] for n in rows["news"] if n["kind"] == "lineup")
         self.assertEqual(lineups, ["fd-1", "fd-2"])
         self.assertTrue(rows["news"][0]["summary"].startswith("Modulo 4-3-3. Titolari: P10-0"))
         # Only the absence that is new since the morning.
         self.assertEqual([n["summary"] for n in rows["news"] if n["kind"] != "lineup"], ["Verdi: Hamstring"])
-        self.assertEqual(len(rows["market"]), 3)  # 1X2, over 2.5 and corners 9.5.
+        self.assertEqual(len(rows["market"]), 2)  # 1X2 and over 2.5 (corners: morning only).
 
     def test_short_teamsheet_is_ignored(self):
         self.lineups = {**self.lineups, "lineup_status": "confirmed",
@@ -321,6 +321,27 @@ class BsdCups(Bsd):
                                     fetch=self.fetch, sleep=lambda s: None)
         self.assertEqual(status["linked_fixtures"], 1)
         self.assertTrue(any(m["match_id"] == "bsd-800" and m["market"] == "1X2_FT" for m in found["market"]))
+
+    def test_phases_limit_the_cup_work(self):
+        """Owner 2026-12-20: stats only at night, nothing for cups without a due pre-match forecast."""
+        config = {"competitions": ["SA"], "cups": ["EL"], "daily_budget": 100}
+        run = lambda plan: bsd.collect_cups(self.root, config, lambda: self.now, "t" * 40, fetch=self.fetch,
+                                            sleep=lambda s: None, plan=plan)
+        rows, status = run({"label": "morning", "morning_day": "2026-12-03", "prematch": []})
+        self.assertEqual((status["work"], rows["tactical"]), ("morning", []))
+        self.assertFalse([p for p, _ in self.calls if p.endswith("/stats/")])
+        self.assertEqual(len(rows["fixture"]), 1)
+        self.calls.clear()
+        rows, status = run({"label": "prematch", "morning_day": None, "prematch": ["fd-100"]})
+        self.assertEqual((status["calls"], self.calls), (0, []))
+        self.assertEqual([c["competition"] for c in rows["coverage"]], ["EL"])  # Morning report kept.
+        rows, status = run({"label": "prematch", "morning_day": None, "prematch": ["bsd-800"]})
+        self.assertEqual([q.get("status") for _, q in self.calls], [None])  # Calendar only.
+        self.assertEqual(rows["fixture"][0]["match_id"], "bsd-800")
+        self.calls.clear()
+        rows, status = run({"label": "night", "night_day": "2026-12-03", "prematch": []})
+        self.assertTrue([r for r in rows["tactical"] if r["competition"] == "EL"])
+        self.assertFalse([p for p, _ in self.calls if p == "/api/v2/ratings/"])
 
     def test_cups_off_and_unknown_cup_rejected(self):
         self.assertEqual(self.cups({"competitions": ["SA"]})[1]["status"], "off")
