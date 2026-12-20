@@ -122,6 +122,25 @@ class Choice(unittest.TestCase):
         self.assertFalse([r for r in shown if r["family"] == "Tiri"])
         self.assertEqual((out["chosen"]["key"], out["chosen"]["side"]), ("away_sot_over_3.5", "no"))
 
+    def test_only_lines_the_bookmaker_lists_are_picked(self):
+        probs = {"home": .45, "draw": .28, "away": .27, "home_over_1.5": .75, "home_over_0.5": .9}
+        free = select.choose("SA", probs)
+        self.assertEqual(free["chosen"]["key"], "home_over_1.5")
+        listed = select.choose("SA", probs, offered={"home_over": {"home_over_2.5"}})
+        self.assertNotIn("home_over_1.5", [r["key"] for r in [listed["chosen"]] + listed["alternatives"]])
+        self.assertEqual((select.line_group("away_sot_over_4.5"), select.line_group("goals_over_2.5")),
+                         ("away_sot_over", None))
+
+    def test_bookmaker_lines_are_prices_all_day(self):
+        from datetime import datetime, timedelta, timezone
+        import ff_daily_model as model
+        now = datetime(2026, 12, 3, 20, tzinfo=timezone.utc)
+        row = {"match_id": "m", "provider": "bzzoiro-sports-data", "bookmaker": "bsd-consensus",
+               "market": "KEY:home_over_1.5", "decimal": [1.7, 2.05], "observed_at": (now - timedelta(hours=12)).isoformat()}
+        prices = model.best_prices([row], {"match_id": "m"}, now, datetime.fromisoformat)
+        self.assertEqual(sorted(prices), [("home_over_1.5", "no"), ("home_over_1.5", "yes")])
+        self.assertEqual(model.offered(prices), {"home_over": {"home_over_1.5"}})
+
     def test_team_shots_on_target_overs_are_never_picked(self):
         """Owner 2026-12-20: the book's team line is one unit higher; unders stay."""
         probs = {"home": .45, "draw": .28, "away": .27, "home_sot_over_4.5": .8, "away_sot_over_3.5": .75}

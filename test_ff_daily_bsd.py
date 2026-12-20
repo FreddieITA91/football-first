@@ -82,12 +82,19 @@ class Bsd(Folder):
                     "last_update_at": dt(T), "last_change_at": None, "next_update_at": None,
                     "update_interval_seconds": 1800, "update_reason": "pre-match"}
         elif parts.path == "/api/v2/odds/":
-            self.assertEqual((query["market"], query["is_live"]), ("total_corners", "false"))
-            row = lambda line, out, price: {"event_id": 500, "market": "total_corners", "outcome": out, "line": line,
-                                            "decimal_odds": price, "bookmaker_slug": "consensus", "is_live": None}
+            self.assertEqual(("market" in query, query["is_live"]), (False, "false"))  # Every market at once.
+            row = lambda line, out, price, m="total_corners": {"event_id": 500, "market": m, "outcome": out,
+                                                               "line": line, "decimal_odds": price,
+                                                               "bookmaker_slug": "consensus", "is_live": None}
             body = {"next": None, "results": [row(9.5, "over", 1.85), row(9.5, "under", 1.95),
                                               row(10.5, "over", 2.4), row(12.5, "over", 3.1),
-                                              row(8.5, "under", "x")]}
+                                              row(8.5, "under", "x"),
+                                              row(1.5, "over", 1.7, "home_team_total_goals"),
+                                              row(1.5, "under", 2.05, "home_team_total_goals"),
+                                              row(5.5, "over", 2.2, "away_shots_on_target"),
+                                              row(5.5, "under", 1.6, "away_shots_on_target"),
+                                              row(4.5, "over", 1.9, "player_shots_on_target"),
+                                              row(4.5, "under", 1.9, "player_shots_on_target")]}
         else:
             raise AssertionError(parts.path)
         return json.dumps(self.override or body).encode()
@@ -113,7 +120,7 @@ class Bsd(Folder):
         self.assertEqual(kinds, [("fd-1", "suspension", "bsd-7"), ("fd-2", "injury", "bsd-8")])
         self.assertIn("(in dubbio)", [n for n in rows["news"] if n["team"] == "fd-2"][0]["summary"])
         self.assertEqual(sorted((r["market"], r["bookmaker"]) for r in rows["market"]),
-                         [("1X2_FT", "bsd-consensus"), ("CORNERS9.5_FT", "bsd-consensus"),
+                         [("1X2_FT", "bsd-consensus"), ("CORNERS9.5_FT", "bsd-consensus"), ("KEY:away_sot_over_5.5", "bsd-consensus"), ("KEY:home_over_1.5", "bsd-consensus"),
                           ("OU25_FT", "bsd-consensus")])  # Corners: only lines with both sides priced.
         self.assertEqual(next(r for r in rows["market"] if r["market"] == "CORNERS9.5_FT")["decimal"], [1.85, 1.95])
         self.assertEqual(rows["market"][0]["decimal"], [2.1, 3.3, 3.6])
@@ -131,6 +138,17 @@ class Bsd(Folder):
         self.assertEqual(sorted(state["squads"]), ["10", "20"])
         import ff_daily_cup as cup
         self.assertIn("fd-100", cup.load_absences(self.root))
+
+    def test_bookmaker_lines_become_engine_keys(self):
+        rows, status = self.collect({"morning_day": "2026-12-03", "prematch": [], "label": "morning"})
+        lines = {r["market"]: r["decimal"] for r in rows["market"] if r["market"].startswith("KEY:")}
+        self.assertEqual(lines, {"KEY:home_over_1.5": [1.7, 2.05], "KEY:away_sot_over_5.5": [2.2, 1.6]})
+        self.assertEqual(status["line_quotes"], 2)
+        state = json.loads((self.root / bsd.STATE).read_text())
+        self.assertIn("player_shots_on_target", state["odds_catalog"])  # Logged, never priced.
+        self.assertEqual((bsd.line_key("total_goals", 3.5), bsd.line_key("home_corners", 4.5),
+                          bsd.line_key("team_total_away", 2), bsd.line_key("total_shots_on_target", 8.5)),
+                         ("goals_over_3.5", None, None, "sot_over_8.5"))
 
     def test_prematch_waits_for_the_confirmed_teamsheet_then_reads_odds_once(self):
         self.collect({"morning_day": "2026-12-03", "prematch": [], "label": "morning"})

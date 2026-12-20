@@ -116,6 +116,25 @@ def night_day(old, new):
     return (local.date() - timedelta(days=1) if local.hour < 8 else local.date()).isoformat()
 
 
+def weekly_check(new, day, days=28, min_n=10, alarm=0.05):
+    """Per market family over the last four weeks of live picks: stated vs landed, flagged when
+    the family lands 5+ points away from what the engine says."""
+    start = (date.fromisoformat(day) - timedelta(days=days - 1)).isoformat()
+    fam = {}
+    for r in live_rows(new).values():
+        if r.get("hit") is not None and r.get("pick_p") is not None and start <= r["date"] <= day:
+            fam.setdefault(r.get("pick_family") or "?", []).append(r)
+    out = ["", f"🩺 <b>Controllo settimanale</b> (ultimi {days} giorni)"]
+    for name, L in sorted(fam.items(), key=lambda kv: -len(kv[1])):
+        if len(L) < min_n:
+            continue
+        hit, said = sum(r["hit"] for r in L) / len(L), sum(r["pick_p"] for r in L) / len(L)
+        flag = "⚠️" if abs(hit - said) >= alarm else "✅"
+        out.append(f"{flag} {esc(name)}: preso {pct(hit)} per {pct(said)} dichiarato ({len(L)} pick, "
+                   f"{(hit - said) * 100:+.0f} pt)")
+    return out if len(out) > 2 else []
+
+
 def report(new, day):
     """End-of-day report: every forecast match of the day, its score and the pick's outcome."""
     rows = sorted([r for r in live_rows(new).values() if r["date"] == day and r.get("pick")],
@@ -139,6 +158,8 @@ def report(new, day):
     if week:
         lines.append(f"📅 ultimi 7 giorni: {sum(r['hit'] for r in week)}/{len(week)}"
                      + (f" · ⭐ {sum(r['hit'] for r in strong_week)}/{len(strong_week)}" if strong_week else ""))
+    if date.fromisoformat(day).weekday() == 6:  # Sunday: weekly calibration check (owner 2026-12-20).
+        lines += weekly_check(new, day)
     lines.append(LINE)
     mark = lambda r: "⏳" if r.get("hit") is None else "✅" if r["hit"] else "❌"
     body = grouped(rows, lambda r: (
