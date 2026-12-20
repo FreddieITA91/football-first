@@ -289,6 +289,13 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None)
             # for 62.1% stated; without them hit 65.25% -> 65.60% (2017-22) and 65.22% -> 65.65%
             # (2022-27), gain over base rates unchanged. Expected corners stay in the analysis.
             continue
+        if fam == "Tiri in porta" and yes and key.startswith(("home_", "away_")):
+            # Team shots-on-target overs are no longer picked (owner 2026-12-20): bookmakers list the
+            # team line one unit higher (engine over 4.5, book over 5.5). 2026-27 replay + live, 195
+            # team overs at 68.1% stated landed 65.1% on the engine line but only 46.1% (over 4.5 -> 5.5)
+            # and 57.8% (3.5 -> 4.5) on the playable one; none stayed at 68%+. Unders stay: at the
+            # book's higher line they are easier (under 4.5 picks: 61.5% -> 84.6% as under 5.5).
+            continue
         if not yes and "multigol" in key:
             # "Not 2-3 goals" is no bet anyone offers: a multigol is played only on its range
             # (owner 2026-12-10). Ten-season replay: 0.3% of picks, gain 0.0543 -> 0.0542.
