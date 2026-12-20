@@ -1263,7 +1263,7 @@ no other stats source, keep priority.
   percentile, partita o per squadra), Analisi, Profilo motore, Quote. Tolte le barre 1X2 e gol, che
   con il profilo «mercato» riproducevano le quote. Filtri per consiglio, campionato e ricerca.
 - **Telegram.** Solo pick forti (⭐ e sopra soglia) e loro revisioni; un resoconto di tutte le
-  partite dopo il giro delle 23:55.
+  partite dopo il giro delle 23:55, solo conteggi (prese/giocate), senza elenco squadre.
 
 ## Linee del bookmaker, giocate e mercati (2026-12-20, owner)
 
