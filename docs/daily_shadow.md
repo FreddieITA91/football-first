@@ -1243,3 +1243,24 @@ Stats queue (2026-12-14): Serie B results came through the cup path and were rea
 league queue, so on the first day their season backlog held up every league. `BSD_LEAGUES` puts
 them in the league queue (newest first, inside `LEAGUE_STATS_PER_DAY`); only EL and ECL, which have
 no other stats source, keep priority.
+
+## Revisione 2026-12-20 (owner): chiamate, motore, dettaglio, Telegram
+
+- **Chiamate Bzzoiro.** Il 19/12 il motore ha usato 562 delle 600 chiamate, più i punteggi live.
+  Ora: coppe (EL, ECL, Serie B, Coppa Italia) lette al mattino e a notte; nei giri pre-partita
+  solo il calendario delle coppe con una partita in revisione (`cup_work`). Statistiche
+  post-partita solo nel giro delle 23:55 (`STATS_PER_NIGHT` 70, campionati al massimo 40 al
+  giorno). Quote angoli solo al mattino; formazioni pre-partita al massimo 2 letture
+  (`LINEUP_TRIES`); rose per le assenze ogni 7 giorni, al massimo 15 per giro. Punteggi live
+  spenti: il job della pagina non ha più il token Bzzoiro, `ff_live.py` scrive solo il contatore.
+- **Motore.** Su 941 pick verificati (ricostruzione 2026-27 + live): tiri in porta ottimisti
+  (68%+: 69,8% presi per 74,0% dichiarati), shift di famiglia -0,045 -> -0,20; sopra l'80% i pick
+  prendono circa il 77% (1X2 all'83-86%: 70,8% per 84,2%), quindi oltre il 78% la probabilità
+  mostrata cresce di un decimo (`tail`). Soglia di consiglio invariata al 68% (sotto il 60% i pick
+  prendono il 50% per il 56% dichiarato).
+- **Dettaglio partita.** 1-2 pronostici sopra soglia con attendibilità, mercato, rendimento storico
+  del mercato (`track`) e frequenza di base, con lo scarto in punti; sotto-tab Dati (range 20°-80°
+  percentile, partita o per squadra), Analisi, Profilo motore, Quote. Tolte le barre 1X2 e gol, che
+  con il profilo «mercato» riproducevano le quote. Filtri per consiglio, campionato e ricerca.
+- **Telegram.** Solo pick forti (⭐ e sopra soglia) e loro revisioni; un resoconto di tutte le
+  partite dopo il giro delle 23:55.

@@ -27,6 +27,14 @@
   "Gol squadra": 0.029,
   "Over/Under gol": 0.087,
   "Tiri": 0.0,
-  "Tiri in porta": -0.045
+  "Tiri in porta": -0.2
+ },
+ "adjusted_2026_12_20": {
+  "note": "Owner review 2026-12-20 on the 941 settled picks of the dashboard (2026-27 replay + live): shots-on-target picks at 68%+ landed 69.8% for 74.0% stated (n=116; all 227: 63.9% for 66.9%). Family shift -0.045 -> -0.20 (logit gap of the 68%+ picks, about -0.2).",
+  "tail": {
+   "from": 0.78,
+   "slope": 0.1,
+   "why": "Picks stated above 80% landed 76.6% (n=176; 1X2 at 83-86%: 70.8% for 84.2%, n=72): past 78% a shown probability rises only a tenth as fast."
+  }
  }
 }

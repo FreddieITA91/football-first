@@ -52,13 +52,13 @@ BSD_LEAGUES = {"SB"}  # Of those, the leagues: their stats wait in the league qu
 ESTIMATED_DURATION = timedelta(minutes=115)  # As Football-Data.org: BSD lists no final whistle.
 RESULT_DAYS = 3
 RATING_PAGES = 6
-SQUAD_REFRESH = timedelta(days=3)  # Season player totals of a club with absent players.
-SQUAD_CALLS = 40  # At most this many squad reads a run, and never the last 100 calls of the day.  # Global ratings, best first, 500 a page: the cups' clubs are in the top 3,000.
+SQUAD_REFRESH = timedelta(days=7)  # Season player totals of a club with absent players.
+SQUAD_CALLS = 15  # At most this many squad reads a run, and never the last 100 calls of the day.  # Global ratings, best first, 500 a page: the cups' clubs are in the top 3,000.
 TEAM_REFRESH = timedelta(days=7)
 MAPPING_DAYS = 60
 PAGE = 200
 MAX_PAGES = 3
-LINEUP_TRIES = 4
+LINEUP_TRIES = 2  # Pre-match teamsheet reads per match (was 4): context only, not in the model.
 SPACING = 0.5
 OPEN = {"notstarted", "upcoming", "scheduled"}
 
@@ -336,7 +336,8 @@ STATS_PER_RUN, STATS_RECENT = 25, timedelta(days=RESULT_DAYS)
 # League match stats (xG, shots, corners, cards) from the same endpoint, owner 2026-12-13: the
 # season so far once, then the last days; at most LEAGUE_STATS_PER_DAY reads a day, after the
 # cups, so forecasts and live scores keep their budget. Football-data.co.uk stays the other source.
-LEAGUE_STATS_PER_DAY = 80
+LEAGUE_STATS_PER_DAY = 40  # Was 80 (owner 2026-12-20: the day's budget ran out).
+STATS_PER_NIGHT = 70  # The night run reads the day's stats in one go (cups first, then leagues).
 
 
 def stat_sides(payload):
@@ -406,7 +407,7 @@ def queue_league_stats(client, state, folder, comps, day, now, counts):
             counts["league_stats_queued"] += 1
 
 
-def cup_stats(client, state, budget, now, counts):
+def cup_stats(client, state, budget, now, counts, per_run=None):
     """Tactical rows for queued finished cup matches, within the run and budget limits."""
     queue, done = state.setdefault("stats_queue", {}), set(state.setdefault("stats_done", []))
     out = []
@@ -421,7 +422,7 @@ def cup_stats(client, state, budget, now, counts):
         daily = state.setdefault("league_stats", {})
         if daily.get("day") != now.astimezone(ROME).date().isoformat():
             daily.update(day=now.astimezone(ROME).date().isoformat(), reads=0)
-        if counts["stat_reads"] >= STATS_PER_RUN or not room or league and daily["reads"] >= LEAGUE_STATS_PER_DAY:
+        if counts["stat_reads"] >= (per_run or STATS_PER_RUN) or not room or league and daily["reads"] >= LEAGUE_STATS_PER_DAY:
             counts["stats_waiting"] += 1
             continue
         counts["stat_reads"] += 1
@@ -484,12 +485,32 @@ def global_ratings(client, wanted, observed_day):
     return found
 
 
-def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
+def cup_work(plan):
+    """What a run does for the cups (owner 2026-12-20: save calls, results once at night).
+
+    full: calendar, results, stats and ratings (no plan: legacy/manual runs).
+    morning: calendar, results and ratings; post-match stats wait for the night.
+    night: results and post-match stats; no ratings.
+    prematch: only the calendar of the cups with a forecast due (keeps their fixture fresh).
+    """
+    label = (plan or {}).get("label")
+    if plan is None or label in (None, "manual"):
+        return "full"
+    if "night" in str(label) or plan.get("night_day"):
+        return "night"
+    if "morning" in str(label) or plan.get("morning_day"):
+        return "morning"
+    return "prematch"
+
+
+def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep, plan=None):
     """Calendar (Rome yesterday to tomorrow) and results of the configured cups.
 
     Returns ({"fixture", "result", "coverage"}, status); never raises for provider trouble.
     The whole season's results are read once (cup base rates and history), then the last days.
+    `plan` (the scheduled phase) limits the work, see cup_work.
     """
+    work = cup_work(plan)
     comps, budget, _ = validate(config)
     cups = config.get("cups") or []
     rows = {"fixture": [], "result": [], "coverage": [], "tactical": []}
@@ -501,6 +522,18 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
     state = load_state(folder, STATE)
     if state.get("backoff_until") and stamp(state["backoff_until"]) > now:
         return rows, {"status": "backoff"}
+    if work == "prematch":
+        due = set((plan or {}).get("prematch") or [])
+        cal = {f["match_id"]: f["competition"] for f in state.get("cup_calendar", [])}
+        listed_today = [c for c in cups if any(cal.get(m) == c for m in due)]
+        # The others keep this morning's scan report (no call): their coverage stays known.
+        today_iso = now.astimezone(ROME).date().isoformat()
+        rows["coverage"] += [r for c, r in (state.get("cup_coverage") or {}).items()
+                             if c in cups and c not in listed_today and r.get("day") == today_iso]
+        cups = listed_today
+        if not cups:
+            return rows, {"status": "ok", "calls": 0, "work": work, "used_today": state.get("used", 0),
+                          "budget": budget, "errors": []}
     client = Client(state, budget, token, clock, fetch or get, sleep)
     day = now.astimezone(ROME).date()
     errors, counts = set(), defaultdict(int)
@@ -509,7 +542,7 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
     try:
         # Clubs of the covered leagues: refresh a stale domestic mapping so cup clubs get their ids.
         known = None
-        for code in comps:
+        for code in (comps if work != "prematch" else []):
             entry = teams.get(code) or {}
             if entry.get("at") and now - stamp(entry["at"]) <= TEAM_REFRESH:
                 continue
@@ -527,7 +560,9 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
                                                "date_from": (day - timedelta(days=1)).isoformat(),
                                                "date_to": (day + timedelta(days=1)).isoformat()})
             digest, observed = client.bundle[-1]["sha256"], stamp(client.bundle[-1]["observed_at"])
-            if state.get("cup_seasons", {}).get(code) != season:
+            if work == "prematch":  # Calendar only: results and stats come with the night run.
+                past, bad = [], 0
+            elif state.get("cup_seasons", {}).get(code) != season:
                 start = datetime(int(season), 7, 1).date()
                 past, bad = events(client, {"league_id": league, "status": "finished",
                                             "date_from": start.isoformat(), "date_to": day.isoformat()})
@@ -557,7 +592,7 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
             rows["fixture"] += fixtures
             rows["result"] += results
             queue = state.setdefault("stats_queue", {})
-            if code not in state.setdefault("stats_seeded", []):  # The season so far, once.
+            if work != "prematch" and code not in state.setdefault("stats_seeded", []):  # Season so far, once.
                 start = datetime(int(season), 7, 1).date()
                 every, _ = events(client, {"league_id": league, "status": "finished",
                                            "date_from": start.isoformat(), "date_to": day.isoformat()})
@@ -576,17 +611,20 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
             counts["fixtures"] += len(fixtures)
             counts["results"] += len(results)
             counts["mapped_clubs"] += sum(1 for f in fixtures for s in ("home", "away") if f[s].startswith("fd-"))
-            rows["coverage"].append({"provider": PROVIDER, "observed_at": observed.isoformat(), "payload_hash": digest,
-                                     "competition": code, "day": day.isoformat(),
-                                     "status": "PARTIAL" if rejected else "COMPLETE",
-                                     "source_ref": f"{HOST}{BASE}/events/"})
-        queue_league_stats(client, state, folder, comps, day, now, counts)
-        rows["tactical"] = cup_stats(client, state, budget, now, counts)
+            report = {"provider": PROVIDER, "observed_at": observed.isoformat(), "payload_hash": digest,
+                      "competition": code, "day": day.isoformat(),
+                      "status": "PARTIAL" if rejected else "COMPLETE", "source_ref": f"{HOST}{BASE}/events/"}
+            rows["coverage"].append(report)
+            state.setdefault("cup_coverage", {})[code] = report
+        if work in ("full", "night"):  # Post-match stats: once a day, with the results.
+            queue_league_stats(client, state, folder, comps, day, now, counts)
+            rows["tactical"] = cup_stats(client, state, budget, now, counts, per_run=STATS_PER_NIGHT)
         counts["stat_rows"] = len(rows["tactical"])
         # Cross-league Elo of the cups' clubs, once a day (challenger profile, ff_daily_cup.elo_profile).
         wanted = {e for f in rows["fixture"] for e in (f["home"], f["away"])}
         teams_wanted = {t for t, club in ids.items() if club in wanted}
-        if teams_wanted and (state.get("global") or {}).get("day") != day.isoformat():
+        if (work in ("full", "morning") and teams_wanted
+                and (state.get("global") or {}).get("day") != day.isoformat()):
             state["global"] = {"day": day.isoformat(), "ratings": global_ratings(client, teams_wanted, day)}
             counts["rated_clubs"] = len(teams_wanted & set(state["global"]["ratings"]))
     except ApiError as exc:
@@ -602,7 +640,8 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep):
     digest = archive(folder, client.bundle, RAW)
     write(folder, STATE, (j(state) + "\n").encode())
     status = "ok" if not errors else "partial" if rows["fixture"] or rows["result"] else "api_error"
-    return rows, {"status": status, "calls": client.calls, "used_today": state.get("used", 0), "budget": budget,
+    return rows, {"status": status, "calls": client.calls, "work": work, "used_today": state.get("used", 0),
+                  "budget": budget,
                   "errors": sorted(errors), "archive_sha256": digest, **counts}
 
 
@@ -722,11 +761,13 @@ def collect(folder, config, calendar, plan, clock, token, fetch=None, sleep=time
                 rows["market"].extend(found)
                 counts["quotes"] += len(found)
                 # Total corners: not in the match summary above; free consensus rows of the feed.
-                payload, digest, observed = client.call("/odds/", {"event_id": api, "market": "total_corners",
-                                                                   "is_live": "false", "limit": 50})
-                found = corner_rows(payload, digest, fixture, api, observed)
-                rows["market"].extend(found)
-                counts["corner_quotes"] += len(found)
+                # Morning only (owner 2026-12-20): the pre-match run refreshes 1X2 and goals prices.
+                if step == "morning":
+                    payload, digest, observed = client.call("/odds/", {"event_id": api, "market": "total_corners",
+                                                                       "is_live": "false", "limit": 50})
+                    found = corner_rows(payload, digest, fixture, api, observed)
+                    rows["market"].extend(found)
+                    counts["corner_quotes"] += len(found)
                 if step == "prematch":
                     state["odds_done"].append(mid)
             if step == "morning":
