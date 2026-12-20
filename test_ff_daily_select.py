@@ -116,11 +116,18 @@ class Choice(unittest.TestCase):
         self.assertIn(("away_multigol_1-3", "yes"), [(r["key"], r["side"]) for r in shown])
 
     def test_total_shots_are_never_picked(self):
-        probs = {"home": .45, "draw": .28, "away": .27, "away_shots_over_11.5": .68, "away_sot_over_3.5": .62}
+        probs = {"home": .45, "draw": .28, "away": .27, "away_shots_over_11.5": .68, "away_sot_over_3.5": .3}
         out = select.choose("SA", probs)
         shown = [out["chosen"]] + out["alternatives"]
         self.assertFalse([r for r in shown if r["family"] == "Tiri"])
-        self.assertEqual(out["chosen"]["key"], "away_sot_over_3.5")
+        self.assertEqual((out["chosen"]["key"], out["chosen"]["side"]), ("away_sot_over_3.5", "no"))
+
+    def test_team_shots_on_target_overs_are_never_picked(self):
+        """Owner 2026-12-20: the book's team line is one unit higher; unders stay."""
+        probs = {"home": .45, "draw": .28, "away": .27, "home_sot_over_4.5": .8, "away_sot_over_3.5": .75}
+        out = select.choose("SA", probs)
+        shown = [out["chosen"]] + out["alternatives"]
+        self.assertFalse([r for r in shown if "_sot_over_" in r["key"] and r["side"] == "yes"])
 
     def test_straight_1x2_below_minimum_is_not_picked(self):
         probs = {"home": .22, "draw": .25, "away": .53, "away_goals_over_0.5": .74}

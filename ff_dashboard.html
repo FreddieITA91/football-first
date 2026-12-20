@@ -315,6 +315,8 @@ function pickCard(x, r) {
   return `<div class="pc ${x.p >= NO_BET ? "" : "under"}">
     <div class="pc-h"><b>${x.strong ? "⭐ " : ""}${esc(x.label)}</b><span class="pc-p">${pct(x.p)}</span></div>
     <div class="pc-m small">${esc(x.family || "")}${x.main ? " · scelta del motore" : " · alternativa"}${x.p < NO_BET ? ` · sotto il ${pct(NO_BET)}` : ""}</div>
+    ${(() => { const m = /^(home|away)_sot_over_(\d+)\.5$/.exec(x.key || ""); return m && x.side === "no"
+      ? `<div class="small">📌 Dal bookmaker di solito c'è la linea ${+m[2] + 1}.5: l'under ${+m[2] + 1}.5 è più facile di questa stima.</div>` : ""; })()}
     <table class="cmp"><tr><td>Attendibilità motore</td><td class="n"><b>${pct(x.p)}</b></td><td></td></tr>
       <tr><td>Mercato (quota senza margine)</td><td class="n">${x.market_p != null ? pct(x.market_p) : "–"}</td><td class="n">${delta(x.p, x.market_p, "motore meno mercato: positivo = il motore lo vede più probabile delle quote")}</td></tr>
       <tr><td>Rendimento storico ${t ? `<span class="small">(${esc(t.scope)}, ${t.n} pick)</span>` : ""}</td><td class="n">${t ? pct(t.hit) : "–"}</td><td class="n">${t ? delta(x.p, t.hit, "motore meno rendimento storico: positivo = stima più alta di quanto questo mercato ha reso") : ""}</td></tr>
