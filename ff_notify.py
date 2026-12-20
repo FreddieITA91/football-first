@@ -136,7 +136,7 @@ def weekly_check(new, day, days=28, min_n=10, alarm=0.05):
 
 
 def report(new, day):
-    """End-of-day report: every forecast match of the day, its score and the pick's outcome."""
+    """End-of-day report: only the counts (taken / settled), no per-match list (owner 2026-12-20)."""
     rows = sorted([r for r in live_rows(new).values() if r["date"] == day and r.get("pick")],
                   key=lambda r: (r.get("competition") or "", r["time"], r["home"]))
     if not rows:
@@ -160,13 +160,7 @@ def report(new, day):
                      + (f" · ⭐ {sum(r['hit'] for r in strong_week)}/{len(strong_week)}" if strong_week else ""))
     if date.fromisoformat(day).weekday() == 6:  # Sunday: weekly calibration check (owner 2026-12-20).
         lines += weekly_check(new, day)
-    lines.append(LINE)
-    mark = lambda r: "⏳" if r.get("hit") is None else "✅" if r["hit"] else "❌"
-    body = grouped(rows, lambda r: (
-        f"{mark(r)} {esc(r['home'])} <b>{esc(r.get('score_ft') or '–')}</b> {esc(r['away'])}"
-        f"\n      ↳ {esc(r['pick'])} {pct(r.get('pick_p'))}{' ⭐' if sendable(r) else ''}"
-        f"{' · sotto soglia' if r.get('no_bet') else ''}"), gap="\n")
-    return "\n".join(lines) + "\n\n" + body
+    return "\n".join(lines)
 
 
 def messages(old, new, today=None):

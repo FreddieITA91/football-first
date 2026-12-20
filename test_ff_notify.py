@@ -53,9 +53,8 @@ class Notify(unittest.TestCase):
         self.assertIn("RESOCONTO</b> · gio 10/12", text)
         self.assertIn("3 partite · presi 1/2 (50%)", text)
         self.assertIn("⭐ forti: 1/1", text)
-        self.assertIn("✅ Milan <b>2-0</b> Sunderland\n      ↳ 1 75% ⭐", text)
-        self.assertIn("❌ Inter <b>1-0</b>", text)
-        self.assertIn("⏳ Roma", text)
+        self.assertNotIn("Milan", text)  # Counts only, no per-match list (owner 2026-12-20).
+        self.assertNotIn("Inter", text)
         self.assertEqual(notify.messages(night, night, self.TODAY), [])  # Sent once.
 
     def test_sunday_report_has_the_weekly_check(self):
