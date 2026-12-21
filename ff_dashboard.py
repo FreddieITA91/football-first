@@ -123,6 +123,27 @@ def market_calibration(engine, results, min_n=20):
     return {k: {"n": n, "pred": round(s / n, 3), "hit": round(h / n, 3)} for k, (n, s, h) in acc.items() if n >= min_n}
 
 
+def combo_track(rows):
+    """Combos shown so far, once the match is over: how often each landed against its corrected figure."""
+    acc = {k: {"label": name, "shift": shift, "n": 0, "p": 0.0, "hit": 0} for k, (name, _, shift) in ff_markets.COMBOS.items()}
+    for r in rows:
+        if not r.get("combos") or not r.get("score_ft"):
+            continue
+        try:
+            s, t = map(int, r["score_ft"].split("-"))
+        except ValueError:
+            continue
+        for k, c in r["combos"].items():
+            if k in acc:
+                g = acc[k]
+                g["n"] += 1
+                g["p"] += c["p"]
+                g["hit"] += int(ff_markets.COMBOS[k][1](s, t))
+    return {k: {"label": g["label"], "shift": g["shift"], "n": g["n"],
+                "p": round(g["p"] / g["n"], 3) if g["n"] else None,
+                "hit": round(g["hit"] / g["n"], 3) if g["n"] else None} for k, g in acc.items()}
+
+
 def track(rows, min_n=15):
     """Settled picks per market (key and side) and per family: how often each market landed.
 
@@ -194,6 +215,7 @@ def fill(row, p):
         row["alt"] = why(alts[0]) if alts else None
         mk = profiles.get("market_only") or profiles.get("market")
         row["book_lines"] = sel.get("book_lines")
+        row["combos"] = markets.get("combos") or None  # Combos to check on bet365 (owner 2026-12-21).
         row["lines"] = {k: round(v, 3) for k, v in all_probabilities(markets).items()
                         if not k.startswith(("multigol", "home_multigol", "away_multigol"))}
         row["alts"] = [{**why(a), "market_p": market_prob(a["key"], a["side"], mk)} for a in alts[:3]]
@@ -946,7 +968,7 @@ def build(state, out_dir, now, runs=None):
             "engine_day": daily.get("day"), "engine_generated_at": daily.get("generated_at"),
             "scanned": daily.get("fully_scanned", []), "partial": daily.get("missing_or_partial_competitions", []),
             "rows": rows, "recalibration": recalibration(rows, engine, results), "ai_review": ai,
-            "track": track(rows), "giocata": safe_bets(state, rows, results), "market_cal": mcal, "no_bet": select.NO_BET, "no_bet_family": select.no_bet_thresholds(),
+            "track": track(rows), "combo_track": combo_track(rows), "giocata": safe_bets(state, rows, results), "market_cal": mcal, "no_bet": select.NO_BET, "no_bet_family": select.no_bet_thresholds(),
             "autocal": {"enabled": select.auto_enabled(), "shift": (auto or {}).get("shift") or {},
                         "thresholds": (auto or {}).get("thresholds") or {},
                         "history": ((auto or {}).get("history") or [])[-12:]},

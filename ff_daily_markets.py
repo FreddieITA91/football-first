@@ -103,6 +103,34 @@ def goal_markets(m):
     return out
 
 
+# Combos to check on bet365 (owner 2026-12-21). Ten seasons, 8 leagues (2015-26, 33,491 matches), price-derived
+# matrix with MARKET_RHO: these landed above the matrix in both halves (2015-19 / 2020-26) and in 10-11 of 11
+# seasons, at 55-85% stated. Shift = smaller half's gap x n/(n+500). Away mirrors and other combos were
+# weaker or unstable (X2 + under 4.5: -0.2 / +1.9 points) and are left out.
+#   key: (label, test on (home goals, away goals), points added)
+COMBOS = {
+    "combo_1x_mg1-4": ("1X + multigol 1-4", lambda x, y: x >= y and 1 <= x + y <= 4, 0.025),   # +2.6 / +2.6, n 16,189
+    "combo_1x_mg1-3": ("1X + multigol 1-3", lambda x, y: x >= y and 1 <= x + y <= 3, 0.035),   # +5.7 / +5.9, n 816
+    "home_multigol_1-3": ("Casa multigol 1-3", lambda x, y: 1 <= x <= 3, 0.019),               # +2.7 / +1.9, n 32,127
+    "home_multigol_1-2": ("Casa multigol 1-2", lambda x, y: 1 <= x <= 2, 0.022),               # +2.8 / +2.2, n 24,578
+}
+COMBO_BAND = (0.55, 0.85)
+COMBO_SAFETY = 1.03  # Minimum odds asked: break-even x 1.03.
+
+
+def combos(m):
+    """Combos of one price-derived score matrix inside the tested band: model, corrected and minimum odds."""
+    n = len(m)
+    out = {}
+    for key, (name, test, shift) in COMBOS.items():
+        p = sum(m[x][y] for x in range(n) for y in range(n) if test(x, y))
+        if COMBO_BAND[0] <= p <= COMBO_BAND[1]:
+            q = min(p + shift, 0.97)
+            out[key] = {"label": name, "p_model": round(p, 4), "p": round(q, 4),
+                        "min_odds": round(COMBO_SAFETY / q, 2)}
+    return out
+
+
 def implied_rates(home, away, over=None, rho=-0.05):
     """Goal rates whose score matrix reproduces a priced 1X2 (and over 2.5).
 
