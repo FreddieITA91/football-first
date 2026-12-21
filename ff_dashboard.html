@@ -114,6 +114,8 @@ ul.an{margin:6px 0;padding-left:18px;font-size:13px}ul.an li{margin:2px 0}tr.ap 
 .badge.ok{background:color-mix(in srgb,var(--ok) 16%,transparent)}.badge.ko{background:color-mix(in srgb,var(--ko) 14%,transparent)}.badge.wt{background:color-mix(in srgb,var(--warn) 16%,transparent)}
 .day .u{font-weight:700;font-variant-numeric:tabular-nums}
 @media (max-width:760px){.gleg{grid-template-columns:44px minmax(0,1fr) auto}.gleg .hs{display:none}}
+.combos{margin:8px 0}.cb{display:inline-flex;align-items:center;gap:6px;border:1px solid color-mix(in srgb,var(--acc) 35%,var(--line));border-radius:8px;padding:4px 8px;margin:3px 4px 3px 0;font-size:13px;background:color-mix(in srgb,var(--acc) 6%,var(--card))}
+.cb .mo{font-weight:700;color:var(--acc)}.betb.sm{margin:0;padding:0 6px;font-size:12px}.cday summary{color:var(--ink);font-size:14px;margin:0}.cday[open] summary{margin-bottom:6px}
 </style>
 </head>
 <body>
@@ -392,6 +394,19 @@ function pickCard(x, r, n) {
       <tr><td>Frequenza di base</td><td class="n">${pct(x.base)}</td><td class="n">${delta(x.p, x.base, "quanto la lettura si stacca dalla frequenza abituale del mercato")}</td></tr></table>
     ${r.hit == null && !r.score_ft ? `<button class="betb" data-bet="${esc(r.id)}" data-n="${n}">➕ Segna giocata</button>` : ""}</div>`;
 }
+// Combos to check on bet365 (owner 2026-12-21): 10 seasons, they landed 2-3 points above the price-derived matrix.
+const CTRACK = D.combo_track || {};
+function comboBox(r, compact) {
+  const C = Object.entries(r.combos || {}).sort((a, b) => b[1].p - a[1].p);
+  if (!C.length) return "";
+  const open = r.hit == null && !r.score_ft;
+  const chip = ([k, c]) => `<span class="cb" title="motore ${pct(c.p_model)} + correzione storica = ${pct(c.p, 1)}; quota bet365 minima per giocare: pareggio × 1,03">
+    <b>${esc(c.label)}</b> ${pct(c.p)} · <span class="mo">min ${num(c.min_odds)}</span>${r.score_ft ? " " + (pickNow(k, "yes", ...r.score_ft.split("-").map(Number)) ? "✅" : "❌") : ""}
+    ${open && !compact ? `<button class="betb sm" data-combo="${esc(r.id)}|${esc(k)}">➕</button>` : ""}</span>`;
+  return compact ? C.map(chip).join(" ") : `<div class="combos"><h4>🧩 Combinati da controllare su bet365</h4>${C.map(chip).join("")}
+    <p class="small">Giocali solo se la quota bet365 è almeno la «min» indicata. Su 10 stagioni sono usciti 2–3 punti sopra la stima del motore; se bet365 li paga di più c'è un vantaggio, altrimenti no. Segna con ➕ la quota trovata (anche senza giocare) per verificarlo.</p></div>`;
+}
+
 function picksBox(r) {
   const all = picksOf(r);
   if (!all.length) return `<p class="small">${r.date > D.today ? `Pronostico il ${esc(fmtDate(r.date))} alle 8:00.` : "Nessun pronostico del motore per questa partita."}</p>`;
@@ -442,7 +457,7 @@ function tabBody(r, tab, mode) {
   return tab === "analisi" ? analysisTab(r) : tab === "motore" ? engineTab(r) : tab === "quote" ? oddsTab(r) : dataTab(r, mode);
 }
 function matchBody(r) {
-  return `<div class="body" data-id="${esc(r.id)}">${picksBox(r)}
+  return `<div class="body" data-id="${esc(r.id)}">${picksBox(r)}${comboBox(r)}
     <div class="dtabs">${TABS.map(([k, n], i) => `<button data-tab="${k}" class="${i ? "" : "on"}">${n}</button>`).join("")}</div>
     <div class="dpane">${tabBody(r, "dati", "match")}</div></div>`;
 }
@@ -458,6 +473,15 @@ document.addEventListener("click", e => {
     body.querySelector(".dpane").innerHTML = tabBody(r, "dati", b.dataset.mode);
   }
 });
+
+function comboDay(L) {
+  const M = L.filter(r => r.combos && Object.keys(r.combos).length);
+  if (!M.length) return "";
+  const T = Object.values(CTRACK).filter(t => t.n);
+  return `<details class="card cday"><summary>🧩 <b>Combinati da controllare su bet365</b> · ${M.length} partite</summary>
+    <p class="small">Per ogni partita i combinati che su 10 stagioni sono usciti più spesso della stima (1X + multigol 1-4 e 1-3, casa multigol 1-3 e 1-2). Gioca solo se bet365 paga almeno la quota «min».${T.length ? " Finora: " + T.map(t => `${esc(t.label)} ${pct(t.hit)} preso su ${t.n} (stimato ${pct(t.p)})`).join(" · ") + "." : ""}</p>
+    <div class="tbl"><table>${M.map(r => `<tr><td class="small">${esc(r.time)}</td><td><b>${esc(r.home)} – ${esc(r.away)}</b> <span class="small">${esc(r.competition)}</span></td><td>${comboBox(r, true)}</td></tr>`).join("")}</table></div></details>`;
+}
 
 // One aligned row per match; tap it to open the analysis below.
 // Row colour (owner 2026-12-21): ⭐ recommended gold, above threshold green, no bet grey.
@@ -563,7 +587,7 @@ const LEGEND = '<div class="legend"><span><i class="lgc" style="background:color
     if (!sel || !L.length) { $("#dayList", el).innerHTML = note + '<div class="card empty-state">Seleziona un giorno con partite.</div>'; return; }
     const picks = L.filter(r => r.pick), done = L.filter(r => r.hit != null), plays = L.filter(r => r.verdict === "play").length;
     $("#dayList", el).innerHTML = `${note}<h3>${sel === D.today ? "Oggi · " : ""}${fmtDate(sel)} · ${L.length} partite · ${picks.length} pronostici${done.length ? ` · ${done.filter(r => r.hit).length}/${done.length} presi` : ""}${plays ? ` · ${plays} giocate` : ""}</h3>
-      ${giocataCard(GIO[sel])}${LEGEND}<div class="mlist" style="margin-top:6px">${LIST_HEAD}${L.map(matchRow).join("")}</div>`;
+      ${giocataCard(GIO[sel])}${comboDay(L)}${LEGEND}<div class="mlist" style="margin-top:6px">${LIST_HEAD}${L.map(matchRow).join("")}</div>`;
     if (window.ffLiveLoad) window.ffLiveLoad();
   }
   const shift = k => { let [y, m] = cur.split("-").map(Number); m += k; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } cur = `${y}-${String(m).padStart(2, "0")}`; draw(); };
@@ -639,6 +663,16 @@ document.addEventListener("click", e => {
   const bets = loadBets(); bets.push({id: r.id, label: x.label, key: x.key, side: x.side, p: x.p, odds, stake, at: new Date().toISOString()});
   saveBets(bets); b.textContent = "✔ segnata";
 });
+document.addEventListener("click", e => {
+  const b = e.target.closest("button[data-combo]"); if (!b) return;
+  e.preventDefault();
+  const [id, key] = b.dataset.combo.split("|"), r = ROW_BY_ID[id], c = r && (r.combos || {})[key]; if (!c) return;
+  const odds = parseFloat(String(prompt(`Quota bet365 per «${c.label}» (${r.home} – ${r.away}). Minima per giocare: ${num(c.min_odds)}`, "") || "").replace(",", "."));
+  if (!(odds > 1)) return;
+  const stake = parseFloat(String(prompt("Puntata (unità; 0 = segno solo la quota)", odds >= c.min_odds ? "1" : "0") || "0").replace(",", "."));
+  const bets = loadBets(); bets.push({id: r.id, label: c.label, key, side: "yes", p: c.p, odds, stake: stake > 0 ? stake : 0, combo: true, at: new Date().toISOString()});
+  saveBets(bets); b.textContent = "✔";
+});
 (function () {
   const el = $("#giocate");
   function draw() {
@@ -684,7 +718,10 @@ document.addEventListener("click", e => {
       <tr><td><b>tutti</b></td>${weeks.map(w => cell(S.filter(r => wk(r) === w))).join("")}</tr></table></div></div>
     <div class="card"><h3>Tutte le linee del motore (partite live)</h3><p class="small">Per ogni linea, il lato verso cui il motore pendeva: quanto ha dichiarato e quanto è uscito. Sono queste le percentuali evidenziate in verde nel dettaglio partita.</p>
       <div class="tbl" style="max-height:420px"><table><tr><th>linea</th><th class="n">partite</th><th class="n">dichiarato</th><th class="n">preso</th><th class="n">scarto pt</th></tr>
-      ${Object.entries(MCAL).sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => `<tr><td>${lab(k)}</td><td class="n">${v.n}</td><td class="n">${pct(v.pred)}</td><td class="n">${pct(v.hit)}</td>${gap(v)}</tr>`).join("")}</table></div></div>`;
+      ${Object.entries(MCAL).sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => `<tr><td>${lab(k)}</td><td class="n">${v.n}</td><td class="n">${pct(v.pred)}</td><td class="n">${pct(v.hit)}</td>${gap(v)}</tr>`).join("")}</table></div></div>
+    <div class="card"><h3>🧩 Combinati (partite concluse)</h3><p class="small">Stima corretta mostrata (p) contro quanto è uscito. Correzione applicata alla stima del motore (dal test a ritroso su 10 stagioni): ${Object.values(CTRACK).map(t => `${esc(t.label)} +${num(t.shift * 100, 1)} pt`).join(" · ")}.</p>
+      <table><tr><th>combinato</th><th class="n">partite</th><th class="n">stimato</th><th class="n">preso</th><th class="n">scarto pt</th></tr>
+      ${Object.values(CTRACK).map(v => v.n ? `<tr><td>${esc(v.label)}</td><td class="n">${v.n}</td><td class="n">${pct(v.p)}</td><td class="n">${pct(v.hit)}</td>${gap({hit: v.hit, pred: v.p})}</tr>` : `<tr><td>${esc(v.label)}</td><td class="n">0</td><td colspan="3" class="small">ancora nessuna partita conclusa</td></tr>`).join("")}</table></div>`;
 })();
 
 // ---------------- Confronto esito / pronostico
@@ -844,6 +881,7 @@ function pickNow(key, side, s, t) {
   let yes = null;
   if (key === "home") yes = s > t; else if (key === "draw") yes = s === t; else if (key === "away") yes = s < t;
   else if (key === "btts") yes = s > 0 && t > 0;
+  else if (/^combo_1x_mg\d-\d$/.test(key)) { const [a, z] = key.slice(-3).split("-").map(Number); yes = s >= t && s + t >= a && s + t <= z; }
   else if (m) yes = (m[1] === "home" ? s : m[1] === "away" ? t : s + t) > +m[2];
   else if (g) { const n = g[1] === "home" ? s : g[1] === "away" ? t : s + t; yes = n >= +g[2] && n <= +g[3]; }
   return yes == null ? null : side === "yes" ? yes : !yes;

@@ -16,6 +16,10 @@ PROFILES = ("base", "xg", "market", "combined", "strength", "blend")
 # prior weight in matches, Dixon-Coles rho), then tested once on 2026-27:
 # strength Brier 0.609 -> 0.604 on 432 matches. Not refitted on later outcomes.
 STRENGTH = {"decay": 0.01, "prior": 4.0, "rho": -0.05}
+# Dixon-Coles rho of the score matrix read from the price (owner 2026-12-21). Bet365 1X2 + over 2.5, 8 leagues:
+# summed Brier of 20 goal and combo events 3.98849 -> 3.98802 (2015-19, where it was chosen among -0.05, -0.10,
+# -0.15, -0.20) and 3.99066 -> 3.98998 (2020-26); the draw read 24.7% for 26.3% landed, now 25.7%.
+MARKET_RHO = -0.10
 KEYS = OUTCOMES + ("total_ge_3", "both_score")
 MARGIN = (-0.02, 0.25)
 # Feeds that publish one averaged price over many bookmakers: one such quote stands
@@ -370,6 +374,8 @@ def secondary(fixture, history, now, stamp, matrix, source, fair=None):
     goals = markets.goal_markets(matrix)
     out = {"goals_source": source, "goals": {k: v for k, v in goals.items() if k not in OUTCOMES},
            "expected_goals": sum((x + y) * matrix[x][y] for x in range(len(matrix)) for y in range(len(matrix)))}
+    if source == "market_implied":  # Combos to check on bet365: corrections measured on the price-derived matrix only.
+        out["combos"] = markets.combos(matrix)
     stats = {}
     for field in ("corners", "cards", "shots", "shots_on_target", "fouls"):
         stats[field] = venue_stat(history, fixture, now, stamp, field)
@@ -456,7 +462,7 @@ def market_only(fixture, history, prices, odds, now, stamp):
     over, both = league_rates(history, fixture, now, stamp)
     priced = market_total(odds, fixture, now, stamp)
     over = over if priced is None else priced
-    implied = markets.score_matrix(*markets.implied_rates(normalized[0], normalized[2], priced), STRENGTH["rho"])
+    implied = markets.score_matrix(*markets.implied_rates(normalized[0], normalized[2], priced, MARKET_RHO), MARKET_RHO)
     extra = secondary(fixture, history, now, stamp, implied, "market_implied", normalized)
     one_x_two = {k: normalized[i] for i, k in enumerate(OUTCOMES)}
     extra["selection"] = selection(fixture, extra, one_x_two, normalized, best_prices(odds, fixture, now, stamp),
@@ -591,8 +597,8 @@ def _forecast(fixture, history, odds, signals, now, stamp):
         diagnostics["market_agreement"] = 1 - sum(abs(model[k] - normalized[i]) for i, k in enumerate(OUTCOMES)) / 2
     base_matrix = markets.score_matrix(forms["base"]["lambda_home"], forms["base"]["lambda_away"], 0.0)
     if prices and GOAL_SOURCE == "market_implied":
-        matrix, source = markets.score_matrix(*markets.implied_rates(normalized[0], normalized[2], total),
-                                              STRENGTH["rho"]), "market_implied"
+        matrix, source = markets.score_matrix(*markets.implied_rates(normalized[0], normalized[2], total, MARKET_RHO),
+                                              MARKET_RHO), "market_implied"
     elif team:
         matrix, source = markets.mix(base_matrix, markets.score_matrix(
             team["lambda_home"], team["lambda_away"], STRENGTH["rho"])), "blend"

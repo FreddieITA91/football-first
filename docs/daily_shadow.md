@@ -1322,3 +1322,19 @@ domenica saltata), salva `recalibration-auto.json` nel checkpoint:
 - **Pagina**: righe colorate (⭐ oro, sopra soglia verde, no bet grigio), card della giocata nel
   giorno, calendario in pick presi o unità, scheda «Giocata e capitale» con andamento. Il resoconto
   Telegram della sera riporta la giocata e il capitale.
+
+## Combinati da controllare su bet365
+
+Quando la matrice dei punteggi viene dalle quote (`market_implied`), il motore calcola anche quattro combinati
+(`ff_daily_markets.COMBOS`): 1X + multigol 1-4, 1X + multigol 1-3, casa multigol 1-3, casa multigol 1-2.
+Su 10 stagioni di 8 campionati (33.491 partite, football-data.co.uk) sono usciti più spesso di quanto dice
+la matrice, in quasi tutte le stagioni. Per questo la probabilità mostrata è quella della matrice più la correzione
+misurata: metà più bassa dello scarto, ridotta con n/(n+500). Il combinato compare solo se la stima della matrice è fra il 55% e l'85%.
+La «quota minima» è la quota di pareggio × 1,03: conviene giocarlo solo se bet365 paga almeno quella.
+La pagina li mostra nel dettaglio partita e nella lista del giorno. La scheda Mercati confronta la stima con quanto è uscito.
+Con ➕ si segna la quota bet365 trovata in «Le mie giocate» (puntata 0 per segnarla soltanto), così si verifica se il vantaggio esiste davvero alle quote reali.
+X2 + under 4.5 è escluso perché il risultato cambia troppo fra i due periodi.
+
+Nella stessa revisione la matrice dalle quote usa `MARKET_RHO = -0.10` al posto di −0.05. Prima il pareggio
+era stimato al 24,7% contro il 26,3% uscito; ora è al 25,7%. Il punteggio di Brier migliora sia sul 2015-19
+(dove il valore è stato scelto) sia sul 2020-26.
