@@ -1302,3 +1302,23 @@ domenica saltata), salva `recalibration-auto.json` nel checkpoint:
 - Ogni esecuzione è registrata (scheda Ricalibrazione, resoconto Telegram della domenica).
   Interruttore: `auto.enabled` in `ff_daily_recalibration.json`. I parametri dei modelli non
   vengono toccati.
+
+## Giocata del giorno e capitale virtuale (2026-12-21, owner)
+
+`ff_daily_giocata.py`, a ogni giro fino al via della prima partita della giocata, salva
+`giocata.json` nel checkpoint:
+
+- **Gambe**: pronostici ⭐ (scelta del motore o un'alternativa della stessa partita) sopra la
+  soglia della loro famiglia e con una quota reale da almeno 1,10: bet365, poi il miglior
+  bookmaker singolo, poi la media dei bookmaker (BSD). Senza quota la gamba non entra.
+- **Giocata**: singole e multiple fino a 3 partite con probabilità complessiva da 55% e quota da
+  1,40; vince il miglior valore atteso (probabilità × quota − 1).
+- **Puntata**: rischio basso (≥70%) 2 u, medio (≥55%) 1 u, alto 0,5 u; ×1,5 se il valore atteso
+  supera +3%; al massimo il 5% del capitale. Capitale di partenza 100 u.
+- **Ricostruzione**: i giorni dal 9/12 senza giocata salvata sono ricostruiti una volta con la
+  stessa regola dai pronostici salvati e dalle quote viste prima della prima partita del giorno.
+  Sui dati 9–20/12 nessuna giocata aveva valore atteso positivo (1X2 e gol sono letti dalle quote
+  stesse): il valore atteso è mostrato con ogni giocata.
+- **Pagina**: righe colorate (⭐ oro, sopra soglia verde, no bet grigio), card della giocata nel
+  giorno, calendario in pick presi o unità, scheda «Giocata e capitale» con andamento. Il resoconto
+  Telegram della sera riporta la giocata e il capitale.

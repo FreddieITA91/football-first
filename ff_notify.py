@@ -171,6 +171,11 @@ def report(new, day):
     if week:
         lines.append(f"📅 ultimi 7 giorni: {sum(r['hit'] for r in week)}/{len(week)}"
                      + (f" · ⭐ {sum(r['hit'] for r in strong_week)}/{len(strong_week)}" if strong_week else ""))
+    g = next((x for x in ((new.get("giocata") or {}).get("days") or []) if x.get("day") == day), None)
+    if g and g.get("legs"):  # Bet of the day and virtual bankroll (owner 2026-12-21).
+        res = {"won": f"vinta {g['profit']:+.2f} u", "lost": f"persa {g['profit']:+.2f} u"}.get(g.get("status"), "in attesa")
+        lines.append(f"🎯 giocata del giorno ({esc(g.get('kind'))}, quota {g['odds']:.2f}, {g['stake']:g} u): {res}"
+                     f" · capitale {g['bankroll']:.2f} u")
     if date.fromisoformat(day).weekday() == 6:  # Sunday: weekly calibration check (owner 2026-12-20).
         lines += weekly_check(new, day)
         lines += autocal_lines(new, day)

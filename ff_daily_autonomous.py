@@ -22,6 +22,7 @@ import ff_daily_bsd as bsd
 import ff_daily_schedule as schedule
 import ff_daily_select as select
 import ff_daily_autocal as autocal
+import ff_daily_giocata as giocata
 
 LIMIT = 12 * 1024 * 1024
 KINDS = ("coverage", "fixture", "result", "tactical", "market", "news", "player")
@@ -360,6 +361,13 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                     health["autocal"] = {k: entry[k] for k in ("day", "n", "kept", "changes")}
             except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):
                 health["autocal"] = {"status": "failed"}
+        # Bet of the day and virtual bankroll (owner 2026-12-21): built until the first leg kicks off.
+        try:
+            bet = giocata.update(folder, clock())
+            if bet:
+                health["giocata"] = {"day": bet["day"], "legs": len(bet.get("legs") or []), "stake": bet.get("stake")}
+        except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,ZeroDivisionError,sqlite3.Error):
+            health["giocata"] = {"status": "failed"}
         if schedule_mode == "scheduled":
             schedule.done(folder, plan)
         health.update(state="ok" if len(healthy_origins)>=2 and not health["missing_feed_roles"]
