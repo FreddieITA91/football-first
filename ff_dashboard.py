@@ -26,6 +26,7 @@ import ff_daily
 import ff_daily_markets as ff_markets
 import ff_daily_page as page
 import ff_daily_select as select
+import ff_daily_autocal as autocal
 
 ROME = ZoneInfo("Europe/Rome")
 COMP = {"CL": "Champions League", "EL": "Europa League", "ECL": "Conference League", "ELC": "Championship", "SB": "Serie B", "CI": "Coppa Italia",
@@ -897,6 +898,8 @@ FIELDS_KIND = ("corners", "cards", "shots", "sot")
 
 
 def build(state, out_dir, now, runs=None):
+    auto = autocal.load(Path(state, "checkpoint"))
+    select.use_auto(auto)  # Thresholds of the weekly live recalibration (owner 2026-12-21).
     rows, daily, engine, results = rows_from_state(state, now)
     try:
         mcal = market_calibration(engine, results)
@@ -909,7 +912,10 @@ def build(state, out_dir, now, runs=None):
             "engine_day": daily.get("day"), "engine_generated_at": daily.get("generated_at"),
             "scanned": daily.get("fully_scanned", []), "partial": daily.get("missing_or_partial_competitions", []),
             "rows": rows, "recalibration": recalibration(rows, engine, results), "ai_review": ai,
-            "track": track(rows), "market_cal": mcal, "no_bet": select.NO_BET, "no_bet_family": select.NO_BET_FAMILY,
+            "track": track(rows), "market_cal": mcal, "no_bet": select.NO_BET, "no_bet_family": select.no_bet_thresholds(),
+            "autocal": {"enabled": select.auto_enabled(), "shift": (auto or {}).get("shift") or {},
+                        "thresholds": (auto or {}).get("thresholds") or {},
+                        "history": ((auto or {}).get("history") or [])[-12:]},
             "nb_size": {k: v["size"] for k, v in select.PARAMS["count_models"].items() if k in FIELDS_KIND},
             "coverage": coverage(state, daily, rows), "clv": clv_summary(rows),
             "revisions": revision_stats(rows), "bankroll": bankroll(rows),

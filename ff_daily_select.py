@@ -183,6 +183,43 @@ def recalibrate(p, fam, recal=None):
     return min(max(1 / (1 + math.exp(-x)), 0.01), 0.99)
 
 
+# Weekly live auto-recalibration (owner 2026-12-21, ff_daily_autocal): a logit shift per family learned
+# on the settled live picks, on top of the file above, and per-family pick thresholds. Loaded from the
+# checkpoint at the start of each cycle; None (tests, a disabled switch) leaves everything as before.
+AUTO = None
+
+
+def auto_enabled(recal=None):
+    recal = RECALIBRATION if recal is None else recal
+    return bool(((recal or {}).get("auto") or {}).get("enabled", False))
+
+
+def use_auto(value):
+    """Install the live auto-recalibration (dict from ff_daily_autocal.load) or remove it (None)."""
+    global AUTO
+    ok = isinstance(value, dict) and isinstance(value.get("shift", {}), dict) and auto_enabled()
+    AUTO = value if ok else None
+
+
+def auto_shift(fam, auto=None):
+    auto = AUTO if auto is None else auto
+    try:
+        return max(-0.5, min(0.5, float(((auto or {}).get("shift") or {}).get(fam, 0.0))))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def shown_probability(raw, fam, recal=None, auto=None, price_read=True):
+    """Probability shown for a pick: file recalibration (not for price-read families), the live
+    family shift, then the tail rule. Same path for the engine and the weekly refit."""
+    p = raw if (fam in NO_RECAL and price_read) else recalibrate(raw, fam, recal)
+    s = auto_shift(fam, auto)
+    if s:
+        q = min(max(p, 1e-6), 1 - 1e-6)
+        p = min(max(1 / (1 + math.exp(-(math.log(q / (1 - q)) + s))), 0.01), 0.99)
+    return tail(p, recal)
+
+
 def tail(p, recal=None):
     """Shown probability past the tail point rises slowly (owner review 2026-12-20, see the
     recalibration file): picks stated above 80% landed about 77%, whatever the family."""
@@ -210,7 +247,16 @@ NO_BET_FAMILY = {"Gol squadra": 0.60}
 
 
 def no_bet_threshold(family):
+    auto = ((AUTO or {}).get("thresholds") or {}).get(family)
+    if isinstance(auto, (int, float)) and 0.5 <= auto <= 0.8:
+        return float(auto)
     return NO_BET_FAMILY.get(family, NO_BET)
+
+
+def no_bet_thresholds():
+    """Thresholds that differ from NO_BET, static and auto, for the page."""
+    fams = set(NO_BET_FAMILY) | set(((AUTO or {}).get("thresholds") or {}))
+    return {f: no_bet_threshold(f) for f in sorted(fams) if no_bet_threshold(f) != NO_BET}
 
 # A straight 1, X or 2 is picked only from MIN_STRAIGHT up; below, the next read takes its place
 # (a double chance, team goals...). Owner 2026-12-13: the threshold with the strongest return.
@@ -352,9 +398,7 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None,
         r["raw_probability"] = r["probability"]
         # A side read from the price keeps it (see NO_RECAL): Shin 1X2 prices at 60-90% landed within
         # a point (2017-26, 43,630 sides).
-        if not (r["family"] in NO_RECAL and calibration is None):
-            r["probability"] = recalibrate(r["probability"], r["family"], recalibration)
-        r["probability"] = tail(r["probability"], recalibration)
+        r["probability"] = shown_probability(r["probability"], r["family"], recalibration, price_read=calibration is None)
     best = shown[0]
     ranked[:4] = shown
     # Calibrated probability of each side, for the price check of priced outcomes.

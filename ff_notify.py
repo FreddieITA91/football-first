@@ -135,6 +135,19 @@ def weekly_check(new, day, days=28, min_n=10, alarm=0.05):
     return out if len(out) > 2 else []
 
 
+def autocal_lines(new, day):
+    """What the weekly live recalibration of this Sunday changed (owner 2026-12-21)."""
+    hist = ((new.get("autocal") or {}).get("history") or [])
+    entry = hist[-1] if hist else {}
+    if entry.get("day") != day:
+        return []
+    out = ["", f"🔧 <b>Ricalibrazione automatica</b> ({entry.get('n', 0)} pick verificati)"]
+    out += [f"• {esc(c)}" for c in entry.get("changes") or []] or ["• nessuna modifica"]
+    if not entry.get("kept"):
+        out.append(f"• correzioni invariate: {esc(entry.get('reason') or '')}")
+    return out
+
+
 def report(new, day):
     """End-of-day report: only the counts (taken / settled), no per-match list (owner 2026-12-20)."""
     rows = sorted([r for r in live_rows(new).values() if r["date"] == day and r.get("pick")],
@@ -160,6 +173,7 @@ def report(new, day):
                      + (f" · ⭐ {sum(r['hit'] for r in strong_week)}/{len(strong_week)}" if strong_week else ""))
     if date.fromisoformat(day).weekday() == 6:  # Sunday: weekly calibration check (owner 2026-12-20).
         lines += weekly_check(new, day)
+        lines += autocal_lines(new, day)
     return "\n".join(lines)
 
 
