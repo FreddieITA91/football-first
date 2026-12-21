@@ -27,6 +27,7 @@ import ff_daily_markets as ff_markets
 import ff_daily_page as page
 import ff_daily_select as select
 import ff_daily_autocal as autocal
+import ff_daily_giocata as giocata
 
 ROME = ZoneInfo("Europe/Rome")
 COMP = {"CL": "Champions League", "EL": "Europa League", "ECL": "Conference League", "ELC": "Championship", "SB": "Serie B", "CI": "Coppa Italia",
@@ -897,6 +898,39 @@ def coverage(state, daily, rows):
 FIELDS_KIND = ("corners", "cards", "shots", "sot")
 
 
+def bets(state, rows, results):
+    """Bet of the day per day, settled, with the virtual bankroll after each (owner 2026-12-21)."""
+    data = giocata.load(Path(state, "checkpoint"))
+    if not data:
+        return None
+    by_mid = {r.get("match_id"): r for r in rows if r.get("match_id")}
+    out, cap, series = [], giocata.START, []
+    for day in sorted(data["days"]):
+        e = data["days"][day]
+        st = giocata.settle(e, results)
+        cap = round(cap + st["profit"], 2)
+        legs = []
+        for leg, hit in zip(e.get("legs") or [], st["hits"]):
+            r = by_mid.get(leg["match_id"]) or {}
+            legs.append({**{k: leg[k] for k in ("p", "odds", "book", "main", "ev", "family")},
+                         "label": page.side_label(leg["key"], leg["side"]), "home": r.get("home", "?"),
+                         "away": r.get("away", "?"), "competition": r.get("competition") or leg.get("competition"),
+                         "time": r.get("time"), "id": r.get("id"), "score": r.get("score_ft"), "hit": hit})
+        out.append({**{k: e.get(k) for k in ("day", "p", "odds", "ev", "stake", "risk", "kind", "value", "reason",
+                                              "best_seen", "candidates", "rebuilt", "bankroll_before")},
+                    "legs": legs, "status": st["status"], "profit": st["profit"], "bankroll": cap})
+        if e.get("legs"):
+            series.append([day, cap])
+    return {"start": giocata.START, "days": out, "series": series}
+
+
+def safe_bets(state, rows, results):
+    try:
+        return bets(state, rows, results)
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
 def build(state, out_dir, now, runs=None):
     auto = autocal.load(Path(state, "checkpoint"))
     select.use_auto(auto)  # Thresholds of the weekly live recalibration (owner 2026-12-21).
@@ -912,7 +946,7 @@ def build(state, out_dir, now, runs=None):
             "engine_day": daily.get("day"), "engine_generated_at": daily.get("generated_at"),
             "scanned": daily.get("fully_scanned", []), "partial": daily.get("missing_or_partial_competitions", []),
             "rows": rows, "recalibration": recalibration(rows, engine, results), "ai_review": ai,
-            "track": track(rows), "market_cal": mcal, "no_bet": select.NO_BET, "no_bet_family": select.no_bet_thresholds(),
+            "track": track(rows), "giocata": safe_bets(state, rows, results), "market_cal": mcal, "no_bet": select.NO_BET, "no_bet_family": select.no_bet_thresholds(),
             "autocal": {"enabled": select.auto_enabled(), "shift": (auto or {}).get("shift") or {},
                         "thresholds": (auto or {}).get("thresholds") or {},
                         "history": ((auto or {}).get("history") or [])[-12:]},
