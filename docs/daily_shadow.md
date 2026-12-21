@@ -1282,3 +1282,23 @@ no other stats source, keep priority.
   linea sono evidenziate in verde quando quella linea finora è uscita almeno
   quanto dichiarato. Nuove schede «Le mie giocate» (salvate nel browser) e
   «Mercati» (andamento per famiglia, mercato, settimana e linea).
+
+## Ricalibrazione automatica settimanale (2026-12-21, owner)
+
+`ff_daily_autocal.py`, eseguita dal giro notturno della domenica (o dalla prima notte dopo una
+domenica saltata), salva `recalibration-auto.json` nel checkpoint:
+
+- **Correzione per famiglia** (logit, sopra `ff_daily_recalibration.json`, che resta la base delle
+  dieci stagioni): bersaglio stimato sui pick live verificati, ristretto verso zero con 150
+  pick fittizi (150 pick → metà del peso, 600 → 80%), al massimo 0,10 logit a settimana
+  (~2 punti a 70%) e 0,50 in tutto. Vale per tutte le famiglie, 1X2 compreso, prima della regola
+  della coda (>78%). La scelta e l'ordine dei mercati non cambiano.
+- **Verifica**: la correzione stimata senza le ultime 2 settimane deve prevederle (log loss)
+  almeno come quella in uso, con almeno 30 pick recenti e 50 precedenti; altrimenti resta la
+  precedente.
+- **Soglia per famiglia**: ±2 punti (limiti 58–76%) solo se i pick nei 4 punti sotto (o sopra)
+  la soglia sono almeno 40 e sono usciti sopra (o sotto) il dichiarato con margine unilaterale
+  al 90%.
+- Ogni esecuzione è registrata (scheda Ricalibrazione, resoconto Telegram della domenica).
+  Interruttore: `auto.enabled` in `ff_daily_recalibration.json`. I parametri dei modelli non
+  vengono toccati.

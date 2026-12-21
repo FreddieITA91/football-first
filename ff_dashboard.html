@@ -924,7 +924,17 @@ function pickNow(key, side, s, t) {
 // ---------------- Ricalibrazione (motore + AI)
 (function () {
   const el = $("#ricalibrazione"), R = D.recalibration || {}, A = D.ai_review;
-  let h = `<h2>Ricalibrazione dei parametri</h2><p class="note">Il motore ricalcola a ogni ciclo, sui pronostici già verificati (probabilità grezze, prima di ogni correzione), la calibrazione che renderebbe le sue probabilità più vicine agli esiti. La correzione in uso cambia solo con una modifica del codice del motore, mai in automatico; i parametri congelati dei modelli non vengono toccati.</p>`;
+  let h = `<h2>Ricalibrazione dei parametri</h2><p class="note">Il motore ricalcola a ogni ciclo, sui pronostici già verificati (probabilità grezze, prima di ogni correzione), la calibrazione che renderebbe le sue probabilità più vicine agli esiti. Sopra la correzione stimata sulle dieci stagioni, ogni domenica notte il motore aggiunge una <b>ricalibrazione automatica</b> sui pronostici live: i parametri congelati dei modelli non vengono toccati.</p>`;
+  const AC = D.autocal || {};
+  {
+    const ptAt70 = v => (1 / (1 + Math.exp(-(Math.log(.7 / .3) + v))) - .7) * 100;
+    const H = (AC.history || []).slice().reverse();
+    const sh = Object.entries(AC.shift || {}).filter(([, v]) => Math.abs(v) >= .005);
+    h += `<div class="card"><h3>Ricalibrazione automatica settimanale ${AC.enabled ? "" : "(spenta)"}</h3>
+      <p class="small">Ogni domenica notte, a risultati arrivati: correzione per famiglia sui pick live (con 150 pick il dato live pesa metà, con 600 l'80%; al massimo ~2 punti a settimana) e soglia di consiglio per famiglia (±2 punti solo con almeno 40 pick a cavallo della soglia e un vantaggio, o uno svantaggio, chiaro). La nuova correzione entra solo se, stimata senza le ultime 2 settimane, le prevede almeno come quella in uso.</p>
+      <p class="small">In uso: ${sh.length ? sh.map(([k, v]) => `${esc(k)} ${ptAt70(v) >= 0 ? "+" : ""}${num(ptAt70(v), 1)} pt a 70%`).join(" · ") : "nessuna correzione live"} · soglie ${pct(NO_BET)}${Object.entries(NBF).map(([f, t]) => `, ${esc(f)} ${pct(t)}`).join("")}.</p>
+      ${H.length ? `<div class="tbl"><table><tr><th>domenica</th><th>pick</th><th>esito</th><th>modifiche</th></tr>${H.map(e => `<tr><td>${esc(e.day)}</td><td>${e.n}</td><td class="small">${e.kept ? "✅ applicata" : "⏸ invariata"} · ${esc(e.reason || "")}${e.logloss_old != null ? ` (log loss ${e.logloss_old} → ${e.logloss_new})` : ""}</td><td class="small">${(e.changes || []).map(esc).join("<br>") || "nessuna"}</td></tr>`).join("")}</table></div>` : `<p class="small">Prima esecuzione domenica notte.</p>`}</div>`;
+  }
   if (R.current) {
     const C = R.current, fs = Object.entries(C.family_shift || {}).map(([k, v]) => `${esc(k)} ${v >= 0 ? "+" : ""}${num(v)}`).join(" · ");
     h += `<div class="card"><h3>Ricalibrazione in uso dal ${esc(C.version)}</h3>

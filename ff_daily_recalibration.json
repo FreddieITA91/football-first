@@ -36,5 +36,9 @@
    "slope": 0.1,
    "why": "Picks stated above 80% landed 76.6% (n=176; 1X2 at 83-86%: 70.8% for 84.2%, n=72): past 78% a shown probability rises only a tenth as fast."
   }
+ },
+ "auto": {
+  "enabled": true,
+  "note": "Weekly live refit on Sunday night (ff_daily_autocal, owner 2026-12-21): per-family logit shift and pick thresholds, saved in the checkpoint as recalibration-auto.json. Set enabled to false to switch it off; the engine then uses this file only."
  }
 }

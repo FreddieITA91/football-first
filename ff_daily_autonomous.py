@@ -20,6 +20,8 @@ import ff_daily_fdcouk as fdcouk
 import ff_daily_apifootball as apif
 import ff_daily_bsd as bsd
 import ff_daily_schedule as schedule
+import ff_daily_select as select
+import ff_daily_autocal as autocal
 
 LIMIT = 12 * 1024 * 1024
 KINDS = ("coverage", "fixture", "result", "tactical", "market", "news", "player")
@@ -346,8 +348,18 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                                               and k not in config.get("optional_feed_roles", [])),
                   "optional_feed_roles":sorted(config.get("optional_feed_roles", []))}
         json_write(folder,"autonomous-health.json",health)
+        # Weekly live recalibration (owner 2026-12-21): the last saved one shapes every pick of the cycle.
+        select.use_auto(autocal.load(folder))
         report = ff_daily.run(folder, now=clock(), competitions=configured_targets,
                               verified_private_hosted=verified_private_hosted, plan=plan, phase=label)
+        if label == "night" and plan and plan.get("night_day"):
+            # Sunday night, results in: refit the live family shifts and pick thresholds.
+            try:
+                entry = autocal.update(folder, clock(), plan["night_day"], rules=ff_daily.read(folder/"source-policy.json",100000))
+                if entry:
+                    health["autocal"] = {k: entry[k] for k in ("day", "n", "kept", "changes")}
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):
+                health["autocal"] = {"status": "failed"}
         if schedule_mode == "scheduled":
             schedule.done(folder, plan)
         health.update(state="ok" if len(healthy_origins)>=2 and not health["missing_feed_roles"]
