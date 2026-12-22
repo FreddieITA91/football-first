@@ -64,7 +64,7 @@ def shin(prices):
     return tuple(v / sum(p) for v in p)
 GOAL_SOURCE = "market_implied"  # Score matrix for goal markets when a price exists; see docs.  # Accepted bookmaker overround; exchanges sit near zero.
 COMPETITIONS = ("PL", "PD", "SA", "BL1", "FL1", "CL", "EL", "ECL", "DED", "PPL", "ELC", "WC", "EC", "SB", "CI",
-                "FAC", "FLC", "CDR", "DFB", "CDF", "TDP", "TDL")
+                "FAC", "FLC", "CDR", "DFB", "CDF", "TDP", "TDL", "SCI")
 
 
 def bounded_number(x, low, high):

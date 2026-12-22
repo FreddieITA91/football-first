@@ -19,6 +19,7 @@ COMPETITION = {"PL": "Premier League", "PD": "LaLiga", "SA": "Serie A", "BL1": "
                "FL1": "Ligue 1", "DED": "Eredivisie", "PPL": "Primeira Liga", "ELC": "Championship", "SB": "Serie B", "CI": "Coppa Italia",
                "FAC": "FA Cup", "FLC": "Carabao Cup", "CDR": "Copa del Rey", "DFB": "DFB-Pokal",
                "CDF": "Coupe de France", "TDP": "Taça de Portugal", "TDL": "Taça da Liga",
+               "SCI": "Supercoppa Italiana",
                "CL": "Champions League", "EL": "Europa League", "ECL": "Conference League",
                "WC": "Mondiali", "EC": "Europei"}
 SKIP_LABEL = {"not_eligible": "già iniziate, finite o non programmate",

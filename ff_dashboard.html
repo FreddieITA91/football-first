@@ -330,7 +330,7 @@ function statLines(r) {
 }
 function dataTab(r, mode) {
   const L = statLines(r);
-  if (!L.length) return `<p class="small">Statistiche attese non disponibili${/Europa|Conference|Champions|Coppa|Cup|Copa|Pokal|Coupe|Taça/.test(r.competition || "") ? " per questa coppa (storico delle squadre in raccolta)" : " (storico statistiche insufficiente)"}.</p>`;
+  if (!L.length) return `<p class="small">Statistiche attese non disponibili${/Europa|Conference|Champions|[Cc]oppa|Cup|Copa|Pokal|Coupe|Taça/.test(r.competition || "") ? " per questa coppa (storico delle squadre in raccolta)" : " (storico statistiche insufficiente)"}.</p>`;
   const seg = `<div class="seg" data-seg><button data-mode="match" class="${mode === "match" ? "on" : ""}">Partita</button><button data-mode="teams" class="${mode === "teams" ? "on" : ""}">Per squadra</button></div>`;
   const tbl = mode === "teams"
     ? `<table class="dt"><tr><th></th><th class="n" colspan="2">${esc(r.home)}</th><th class="n" colspan="2">${esc(r.away)}</th></tr>
