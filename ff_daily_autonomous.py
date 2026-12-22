@@ -222,7 +222,13 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
         if schedule_mode == "scheduled":
             label, plan = schedule.phase(folder, start)
             if label is None:
-                # Nothing due: no request and no file written, so nothing is committed.
+                # Nothing due: no request and no file written, so nothing is committed. Once after a change
+                # of the bet rule the day's bet is redone from the store (no request) so it shows at once.
+                if (giocata.load(folder) or {}).get("rule") != giocata.RULE:
+                    try:
+                        giocata.update(folder, clock())
+                    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+                        pass
                 return {"state":"idle","day":start.astimezone(schedule.ROME).date().isoformat(),
                         "calendar_count":0,"predictions_added":0,"scored_history":None}
         elif schedule_mode == "manual":

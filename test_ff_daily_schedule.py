@@ -330,6 +330,22 @@ class ScheduledAutonomous(unittest.TestCase):
         self.assertEqual(health["phase"], "prematch")
         self.assertEqual(json.loads((self.root / "daily.json").read_text())["skips"], {"revised": 1})
 
+    def test_idle_redoes_the_bet_once_after_a_rule_change(self):
+        self.job()
+        path = self.root / "giocata.json"
+        data = json.loads(path.read_text())
+        data["rule"] = 0
+        path.write_text(json.dumps(data))
+        self.calls.clear()
+        self.at = T + timedelta(minutes=10)
+        self.assertEqual(self.job()["state"], "idle")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(json.loads(path.read_text())["rule"], auto.giocata.RULE)
+        before = path.read_bytes()
+        self.at = T + timedelta(minutes=20)
+        self.assertEqual(self.job()["state"], "idle")
+        self.assertEqual(path.read_bytes(), before)  # Same rule: idle writes nothing.
+
     def test_manual_cycle_never_revises(self):
         health = auto.run(self.root, clock=lambda: self.at, request=self.fetch, schedule_mode="manual")
         self.assertEqual((health["phase"], health["predictions_added"]), ("manual", 1))
