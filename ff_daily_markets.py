@@ -125,21 +125,54 @@ COMBO_TOP = 3
 COMBO_TWINS = (("combo_1x_mg1-3", "combo_1x_u3.5"),)
 
 
-def combos(m):
-    """The COMBO_TOP likeliest combos of one price-derived score matrix inside the tested band:
-    model, corrected probability and minimum odds."""
+LIVE_SHIFT = {}  # Weekly live correction per combo (ff_daily_autocal), replacing the ten-season one.
+
+
+def use_combo_shift(value):
+    """Install the live combo corrections (key -> points as a fraction), or remove them (None)."""
+    LIVE_SHIFT.clear()
+    for k, v in (value or {}).items():
+        if k in COMBOS and isinstance(v, (int, float)):
+            LIVE_SHIFT[k] = float(v)
+
+
+def combo_shift(key):
+    return LIVE_SHIFT.get(key, COMBOS[key][2])
+
+
+def combo_models(m):
+    """Matrix probability of every combo inside the tested band, shown or not: what the live
+    recalibration learns from (owner 2026-12-22)."""
     n = len(m)
     out = {}
-    for key, (name, test, shift) in COMBOS.items():
+    for key, (_, test, _) in COMBOS.items():
         p = sum(m[x][y] for x in range(n) for y in range(n) if test(x, y))
         if COMBO_BAND[0] <= p <= COMBO_BAND[1]:
-            q = min(p + shift, 0.97)
-            out[key] = {"label": name, "p_model": round(p, 4), "p": round(q, 4),
-                        "min_odds": round(COMBO_SAFETY / q, 2)}
+            out[key] = round(p, 4)
+    return out
+
+
+def combos(m):
+    """The COMBO_TOP likeliest combos of one price-derived score matrix inside the tested band:
+    model, corrected probability and minimum odds. A combo whose correction fell to zero or below
+    (no edge left in the live results) is not shown."""
+    out = {}
+    for key, p in combo_models(m).items():
+        shift = combo_shift(key)
+        if shift <= 0:
+            continue
+        q = min(p + shift, 0.97)
+        out[key] = {"label": COMBOS[key][0], "p_model": p, "p": round(q, 4), "min_odds": round(COMBO_SAFETY / q, 2)}
     for a, b in COMBO_TWINS:
         if a in out and b in out:
             del out[a if out[a]["p"] < out[b]["p"] else b]
     return dict(sorted(out.items(), key=lambda kv: -kv[1]["p"])[:COMBO_TOP])
+
+
+def combo_hit(key, score):
+    """0/1 outcome of a combo on a final score (home goals, away goals); None for an unknown key."""
+    c = COMBOS.get(key)
+    return None if c is None else int(c[1](*score))
 
 
 def implied_rates(home, away, over=None, rho=-0.05):

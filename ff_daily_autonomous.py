@@ -356,7 +356,7 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
                   "optional_feed_roles":sorted(config.get("optional_feed_roles", []))}
         json_write(folder,"autonomous-health.json",health)
         # Weekly live recalibration (owner 2026-12-21): the last saved one shapes every pick of the cycle.
-        select.use_auto(autocal.load(folder))
+        autocal.apply(autocal.load(folder))
         report = ff_daily.run(folder, now=clock(), competitions=configured_targets,
                               verified_private_hosted=verified_private_hosted, plan=plan, phase=label)
         if label == "night" and plan and plan.get("night_day"):

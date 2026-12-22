@@ -79,11 +79,25 @@ class Giocata(unittest.TestCase):
         entry = giocata.build_day(giocata.rome_day(fc[0]["kickoff"]), fc, rows, NOW, {}, {})
         self.assertEqual((entry["pool"], entry["kind"]), ("sopra soglia", "singola"))
 
+    def test_alternative_is_saved_with_the_leg_and_tracked(self):
+        f = forecast("a", 3, p=0.69)
+        f["markets"]["combos"] = {"combo_1x_mg1-4": {"label": "1X + multigol 1-4", "p": 0.6946, "min_odds": 1.48},
+                                  "home_multigol_1-3": {"label": "Casa multigol 1-3", "p": 0.7307, "min_odds": 1.41}}
+        leg = giocata.legs([f], [quote("a", "b365", [1.39, 4.6, 7.3])], NOW)[0]
+        self.assertEqual((leg["alt"]["key"], leg["alt"]["min_odds"]), ("home_multigol_1-3", 1.41))
+        e = {"legs": [leg], "stake": 1.0, "odds": 1.39}
+        st = giocata.settle(e, {"a": {"score": [4, 0]}})
+        self.assertEqual((st["hits"], st["alt_hits"]), ([1], [0]))  # The bet won, the alternative (1-3 home goals) did not.
+        t = giocata.alt_track({"d": e}, {"a": {"score": [4, 0]}})
+        self.assertEqual((t["n"], t["leg_hit"], t["alt_hit"], t["alt_p"]), (1, 1.0, 0.0, 0.731))
+        self.assertEqual(giocata.alt_track({"d": e}, {})["n"], 0)
+        self.assertIsNone(giocata.alternative(f["markets"]["combos"], 0.75))
+
     def test_settles_and_moves_the_bankroll(self):
         e = {"legs": [{"match_id": "a", "key": "home", "side": "yes"}, {"match_id": "b", "key": "goals_over_2.5", "side": "no"}],
              "stake": 2.0, "odds": 1.8}
         res = {"a": {"score": [2, 0]}, "b": {"score": [1, 1]}}
-        self.assertEqual(giocata.settle(e, res), {"status": "won", "profit": 1.6, "hits": [1, 1]})
+        self.assertEqual(giocata.settle(e, res), {"status": "won", "profit": 1.6, "hits": [1, 1], "alt_hits": [None, None]})
         self.assertEqual(giocata.settle(e, {"a": {"score": [0, 1]}})["status"], "lost")
         self.assertEqual(giocata.settle(e, {"a": {"score": [1, 0]}})["status"], "pending")
         days = {"2026-12-19": e, "2026-12-20": {**e, "stake": 1.0}, "2026-12-21": {"legs": []}}
@@ -115,6 +129,8 @@ class Giocata(unittest.TestCase):
                                                    "stake": 2.0, "status": "won", "profit": 0.9, "bankroll": 100.9}]}}
         text = notify.report(new, "2026-12-10")
         self.assertIn("🎯 giocata del giorno (singola, quota 1.45, 2 u): vinta +0.90 u · capitale 100.90 u", text)
+        new["giocata"]["days"][0]["legs"] = [{"alt": {"label": "Casa multigol 1-3", "p": 0.73, "hit": 0}}]
+        self.assertIn("🧩 alternativa Casa multigol 1-3 (73%): non presa ❌", notify.report(new, "2026-12-10"))
 
 
 if __name__ == "__main__":

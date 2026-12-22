@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import ff_daily_autocal as autocal
+import ff_daily_markets as markets
 import ff_daily_select as select
 import ff_notify as notify
 
@@ -129,6 +130,38 @@ class AutoCal(unittest.TestCase):
         self.assertIn("nessuna modifica", text)
         self.assertIn("correzioni invariate: pochi", text)
         self.assertEqual(notify.autocal_lines(new, "2027-01-03"), [])
+
+
+
+class ComboRecalibration(unittest.TestCase):
+    def tearDown(self):
+        markets.use_combo_shift(None)
+
+    def test_moves_towards_the_live_gap_slowly_and_hides_a_combo_without_edge(self):
+        key = "combo_1x_u3.5"
+        prior = markets.COMBOS[key][2]
+        rows = [{"date": "2026-12-01", "key": key, "p": 0.6, "hit": int(i < 400)} for i in range(1000)]  # Landed 40%: -20 points.
+        new = autocal.combo_fit(rows, {})
+        self.assertAlmostEqual(new[key], round(prior - autocal.COMBO_STEP, 4))  # At most COMBO_STEP a week.
+        self.assertEqual(autocal.combo_fit(rows[:autocal.COMBO_MIN - 1], {}), {})  # Too few: unchanged.
+        markets.use_combo_shift(new)
+        self.assertEqual(markets.combo_shift(key), new[key])
+        m = markets.score_matrix(1.5, 0.9, -0.1)
+        self.assertIn(key, markets.combo_models(m))
+        self.assertNotIn(key, markets.combos(m))  # Correction at or under zero: no longer shown.
+        markets.use_combo_shift(None)
+        self.assertEqual(markets.combo_shift(key), prior)
+
+    def test_weekly_update_saves_and_reports_combo_corrections(self):
+        import tempfile
+        from datetime import datetime, timezone
+        rows = [{"date": "2026-12-20", "key": "home_multigol_1-2", "p": 0.58, "hit": 1} for _ in range(200)]
+        with tempfile.TemporaryDirectory() as d:
+            e = autocal.update(d, datetime(2026, 12, 20, 23, tzinfo=timezone.utc), "2026-12-20", rows=[], combos=rows)
+            data = autocal.load(d)
+        self.assertGreater(data["combo_shift"]["home_multigol_1-2"], markets.COMBOS["home_multigol_1-2"][2])
+        self.assertTrue(any("Casa multigol 1-2" in c for c in e["changes"]))
+        self.assertEqual(e["combos"]["home_multigol_1-2"]["n"], 200)
 
 
 if __name__ == "__main__":

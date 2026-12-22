@@ -176,6 +176,11 @@ def report(new, day):
         res = {"won": f"vinta {g['profit']:+.2f} u", "lost": f"persa {g['profit']:+.2f} u"}.get(g.get("status"), "in attesa")
         lines.append(f"🎯 giocata del giorno ({esc(g.get('kind'))}, quota {g['odds']:.2f}, {g['stake']:g} u): {res}"
                      f" · capitale {g['bankroll']:.2f} u")
+        for leg in g["legs"]:  # Its likeliest combo alternative, tracked next to it (owner 2026-12-22).
+            alt = leg.get("alt") or {}
+            if alt.get("hit") is not None:
+                lines.append(f"🧩 alternativa {esc(alt.get('label'))} ({alt['p'] * 100:.0f}%): "
+                             + ("presa ✅" if alt["hit"] else "non presa ❌"))
     if date.fromisoformat(day).weekday() == 6:  # Sunday: weekly calibration check (owner 2026-12-20).
         lines += weekly_check(new, day)
         lines += autocal_lines(new, day)

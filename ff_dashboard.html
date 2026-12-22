@@ -608,6 +608,15 @@ const LEGEND = '<div class="legend"><span><i class="lgc" style="background:color
   draw();
 })();
 
+// Bet of the day against its likeliest combo alternative, on the matches already over (owner 2026-12-22).
+function altTrack(T) {
+  if (!T) return "";
+  const row = (name, hit, p) => `<tr><td>${name}</td><td class="n">${pct(p)}</td><td class="n">${pct(hit)}</td><td class="n ${hit - p >= -.01 ? "ok" : "ko"}">${((hit - p) * 100 >= 0 ? "+" : "") + ((hit - p) * 100).toFixed(1)}</td></tr>`;
+  return `<div class="card"><h3>🧩 Giocata contro alternativa</h3>
+    <p class="small">Partite della giocata che avevano un'alternativa combinata più probabile: quante volte è uscita la gamba della giocata e quante l'alternativa. Gli esiti di tutti i combinati entrano ogni domenica nella ricalibrazione automatica: la correzione di ogni combinato si sposta verso quanto è uscito davvero, e un combinato che perde il vantaggio non viene più proposto.</p>
+    ${T.n ? `<table><tr><th></th><th class="n">stimato</th><th class="n">preso</th><th class="n">scarto pt</th></tr>${row("giocata", T.leg_hit, T.leg_p)}${row("alternativa", T.alt_hit, T.alt_p)}</table><p class="small">${T.n} partite concluse.</p>` : '<p class="small">Ancora nessuna partita conclusa con un\'alternativa.</p>'}</div>`;
+}
+
 // ---------------- Giocata del giorno e capitale virtuale (owner 2026-12-21)
 (function () {
   const el = $("#capitale"), G = D.giocata;
@@ -629,13 +638,14 @@ const LEGEND = '<div class="legend"><span><i class="lgc" style="background:color
     ${pts.length > 1 ? `<text x="${X(1)}" y="${H - 10}">${esc(fmtDate(pts[1][0]))}</text><text x="${X(pts.length - 1) - 70}" y="${H - 10}">${esc(fmtDate(pts[pts.length - 1][0]))}</text>` : ""}</svg>`;
   const today = GIO[D.today];
   el.innerHTML = `<h2>Giocata del giorno e capitale virtuale</h2>
-    <p class="small">Ogni giorno il motore compone la giocata dai pronostici ⭐ sopra soglia che hanno una quota (prima bet365, poi il miglior bookmaker, poi la media dei bookmaker): singola o multipla fino a 3, con probabilità complessiva da 55% e quota da 1,40, scegliendo quella col miglior valore atteso alle quote. Puntata per rischio: basso (≥70%) 2 u, medio (≥55%) 1 u, alto 0,5 u; ×1,5 se il valore atteso supera +3%. La giocata si fissa al via della prima partita. Capitale di partenza ${G.start} u (1 u = 1%).</p>
+    <p class="small">Ogni giorno il motore compone la giocata dai pronostici ⭐ sopra soglia che hanno una quota (prima bet365, poi il miglior bookmaker, poi la media dei bookmaker): singola o multipla fino a 3, con probabilità complessiva da 55% e quota da 1,40, scegliendo la più probabile (nelle giornate con pochi pronostici: quota da 1,30, poi probabilità sotto il 55%). Sotto la giocata, l'alternativa più probabile fra i combinati della stessa partita, tracciata accanto alla giocata. Puntata per rischio: basso (≥70%) 2 u, medio (≥55%) 1 u, alto 0,5 u; ×1,5 se il valore atteso supera +3%. La giocata si fissa al via della prima partita. Capitale di partenza ${G.start} u (1 u = 1%).</p>
     <div class="kpis"><div class="kpi"><b class="${prof >= 0 ? "ok" : "ko"}">${num(cap, 2)} u</b><span>capitale (${fmtU(prof)})</span></div>
       <div class="kpi"><b>${won.length}/${done.length}</b><span>giocate vinte</span></div>
       <div class="kpi"><b>${staked ? (prof / staked * 100).toFixed(1) + "%" : "–"}</b><span>rendimento sul puntato</span></div>
       <div class="kpi"><b>${played.length - done.length}</b><span>in corso</span></div>
       <div class="kpi"><b>${G.days.length - played.length}</b><span>giorni senza giocata</span></div></div>
     ${today ? giocataCard(today, true) : ""}
+    ${altTrack(G.alt_track)}
     <div class="card"><h3>Andamento del capitale</h3>${pts.length > 1 ? chart : '<p class="small">Il grafico parte con la prima giocata chiusa.</p>'}</div>
     <div class="tbl"><table><tr><th>giorno</th><th>giocata</th><th class="n">quota</th><th class="n">prob.</th><th class="n">val. atteso</th><th class="n">puntata</th><th>esito</th><th class="n">capitale</th></tr>
     ${G.days.slice().reverse().map(g => `<tr><td>${esc(g.day)}${g.rebuilt ? ' <span class="small">(ricostr.)</span>' : ""}</td>
@@ -1073,6 +1083,7 @@ function pickNow(key, side, s, t) {
     h += `<div class="card"><h3>Ricalibrazione automatica settimanale ${AC.enabled ? "" : "(spenta)"}</h3>
       <p class="small">Ogni domenica notte, a risultati arrivati: correzione per famiglia sui pick live (con 150 pick il dato live pesa metà, con 600 l'80%; al massimo ~2 punti a settimana) e soglia di consiglio per famiglia (±2 punti solo con almeno 40 pick a cavallo della soglia e un vantaggio, o uno svantaggio, chiaro). La nuova correzione entra solo se, stimata senza le ultime 2 settimane, le prevede almeno come quella in uso.</p>
       <p class="small">In uso: ${sh.length ? sh.map(([k, v]) => `${esc(k)} ${ptAt70(v) >= 0 ? "+" : ""}${num(ptAt70(v), 1)} pt a 70%`).join(" · ") : "nessuna correzione live"} · soglie ${pct(NO_BET)}${Object.entries(NBF).map(([f, t]) => `, ${esc(f)} ${pct(t)}`).join("")}.</p>
+      <p class="small">Combinati (correzione aggiunta alla stima del motore; dieci stagioni → in uso; a zero il combinato non viene più proposto): ${Object.values(AC.combos || {}).map(c => `${esc(c.label)} ${c.prior >= 0 ? "+" : ""}${num(c.prior * 100, 1)} → <b>${c.now >= 0 ? "+" : ""}${num(c.now * 100, 1)}</b> pt${c.now <= 0 ? " (non proposto)" : ""}`).join(" · ")}.</p>
       ${H.length ? `<div class="tbl"><table><tr><th>domenica</th><th>pick</th><th>esito</th><th>modifiche</th></tr>${H.map(e => `<tr><td>${esc(e.day)}</td><td>${e.n}</td><td class="small">${e.kept ? "✅ applicata" : "⏸ invariata"} · ${esc(e.reason || "")}${e.logloss_old != null ? ` (log loss ${e.logloss_old} → ${e.logloss_new})` : ""}</td><td class="small">${(e.changes || []).map(esc).join("<br>") || "nessuna"}</td></tr>`).join("")}</table></div>` : `<p class="small">Prima esecuzione domenica notte.</p>`}</div>`;
   }
   if (R.current) {
