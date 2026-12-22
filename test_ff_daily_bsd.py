@@ -460,6 +460,15 @@ class ConsensusPrice(unittest.TestCase):
 
 
 class BsdArchive(Folder):
+    def test_a_long_statistics_queue_does_not_reset_the_state(self):
+        # 22/12/2026: 390 KB with the national cups, against a limit of 400 KB.
+        state = {"used": 130, "stats_queue": {f"bsd-{i}": {"home": "x" * 200} for i in range(3000)}}
+        path = self.root / bsd.STATE
+        path.write_text(json.dumps(state))
+        path.chmod(0o600)
+        self.assertGreater(path.stat().st_size, 600_000)
+        self.assertEqual(bsd.load_state(self.root, bsd.STATE), state)
+
     def test_hosted_checkpoint_keeps_bsd_state_and_bundles(self):
         import ff_github_shadow
         data = gzip.compress(b"[]", mtime=0)

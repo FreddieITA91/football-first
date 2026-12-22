@@ -31,6 +31,7 @@ TOKEN_ENV = "FF_APIF_TOKEN"
 STATE = "apif-state.json"
 RAW = "raw-apif"
 LIMIT = 6_000_000
+STATE_LIMIT = 4_000_000  # Over it the state reads as empty: quota, club ids and queues would restart.
 ROME = ZoneInfo("Europe/Rome")
 # API-Football league ids for the Football-Data.org competition codes.
 LEAGUES = {"PL": 39, "PD": 140, "SA": 135, "BL1": 78, "FL1": 61, "DED": 88, "PPL": 94, "ELC": 40, "CL": 2}
@@ -312,7 +313,7 @@ def load_state(folder, name=STATE):
     if not (path.exists() or path.is_symlink()):
         return {}
     try:
-        state = read(path, 400000)
+        state = read(path, STATE_LIMIT)
         return state if isinstance(state, dict) else {}
     except (OSError, ValueError, TypeError):
         return {}
