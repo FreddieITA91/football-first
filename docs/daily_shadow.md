@@ -1147,6 +1147,18 @@ European cups only: on domestic cups it is untested, which the live log will sho
 add "CI" to `bsd.cups` and to `target_competitions` in `config/autonomous.json` and to the BSD
 source's competitions in `config/source-policy.json`.
 
+## National cups (from 2026-12-22)
+
+Owner 2026-12-22. Same path and model as the Coppa Italia, calendar, results and consensus odds
+from BSD: FA Cup (FAC, league 39), Carabao Cup (FLC, 40), Copa del Rey (CDR, 41), DFB-Pokal
+(DFB, 43), Coupe de France (CDF, 44), Taca de Portugal (TDP, 92), Taca da Liga (TDL, 93).
+Only matches with at least one club of a followed league are kept: the early rounds are hundreds
+of amateur matches. Untested on domestic cups, like the Coppa Italia. Cost: about 4 calls a day
+per cup plus the odds, teamsheets and statistics of the matches kept.
+Not available: BSD lists neither the KNVB Beker nor the national super cups (Supercoppa Italiana,
+Supercopa de Espana...), checked 2026-12-22 on its public league list and day page.
+To enable, same three lists as the Coppa Italia; merge this code first, an unknown code stops the run.
+
 ## Price markets read from the price (2026-12-14 audit)
 
 Owner request after Hull-Tottenham 14/12: X2 shown at 83% from a 79.5% price, the 2 marked worth

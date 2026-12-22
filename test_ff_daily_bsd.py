@@ -198,7 +198,7 @@ class Bsd(Folder):
         self.assertEqual(bsd.validate({"competitions": ["SA", "CL"]}), (["SA", "CL"], 400, True))
         self.assertEqual(bsd.validate({"competitions": ["SA"], "cups": ["EL", "CI"]})[0], ["SA"])  # Coppa Italia
         with self.assertRaises(ValueError):
-            bsd.validate({"competitions": ["SA"], "cups": ["CDR"]})
+            bsd.validate({"competitions": ["SA"], "cups": ["XXX"]})
         for bad in ({"competitions": ["XX"]}, {"competitions": ["SA"], "daily_budget": 9},
                     {"competitions": ["SA"], "odds": "yes"}, {"competitions": ["SA"], "season": 2026}):
             with self.assertRaises(ValueError):
@@ -279,6 +279,36 @@ class BsdCups(Bsd):
         rows2, _ = self.cups()  # Same day: ratings are not read again.
         self.assertEqual(sum(p == "/api/v2/ratings/" for p, _ in self.calls), 1)
         self.assertEqual(state["names"]["bsd-77"], "T77")
+
+    def test_national_cup_keeps_only_matches_of_followed_clubs(self):
+        def fetch(url, token):
+            query = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+            if query.get("league_id") != "39":
+                return self.fetch(url, token)
+            done = lambda i, h, a: {**event(i, T - timedelta(days=1), h, a, league=39, status="finished"),
+                                    "home_score": 1, "away_score": 0}
+            rows = ([done(890, 501, 502), done(891, 503, 20)] if query.get("status") == "finished" else
+                    [event(900, self.EL_KICK, 501, 502, league=39), event(901, self.EL_KICK, 10, 503, league=39)])
+            return json.dumps({"next": None, "results": rows}).encode()
+        config = {"competitions": ["SA"], "cups": ["FAC"], "daily_budget": 100}
+        rows, status = bsd.collect_cups(self.root, config, lambda: self.now, "t" * 40, fetch=fetch,
+                                        sleep=lambda s: None)
+        self.assertEqual(status["status"], "ok")
+        self.assertEqual([(f["match_id"], f["competition"], f["home"]) for f in rows["fixture"]],
+                         [("bsd-901", "FAC", "fd-1")])
+        self.assertEqual([r["match_id"] for r in rows["result"]], ["bsd-891"])
+        self.assertEqual(rows["coverage"][0]["status"], "COMPLETE")
+        state = json.loads((self.root / bsd.STATE).read_text())
+        self.assertNotIn("bsd-890", [*state["stats_queue"], *state["stats_done"]])
+        self.assertNotIn("501", state["cup_ids"])
+
+    def test_every_national_cup_is_known_everywhere(self):
+        import ff_daily_cup, ff_daily_page, ff_dashboard
+        for code in bsd.NATIONAL_CUPS:
+            self.assertIn(code, ff_daily.COMPETITIONS)
+            self.assertIn(code, ff_daily_cup.CUPS)
+            self.assertIn(code, ff_dashboard.CUPS)
+            self.assertEqual(ff_daily_page.COMPETITION[code], ff_dashboard.COMP[code])
 
     def test_finished_cup_matches_get_their_statistics_once(self):
         rows, status = self.cups()
