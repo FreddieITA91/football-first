@@ -507,7 +507,8 @@ function giocataCard(g, withDay) {
     <div class="gio-f"><span class="badge">${esc(g.kind)} · quota <b>${num(g.odds)}</b></span><span class="badge">probabilità ${pct(g.p)}</span>
       <span class="badge ${g.value ? "ok" : ""}" title="probabilità × quota − 1: quanto rende in media ogni unità puntata secondo il motore">valore atteso ${ev >= 0 ? "+" : ""}${ev.toFixed(1)}%${g.value ? " ✓" : " (senza vantaggio sulla quota)"}</span>
       <span class="badge ${g.risk === "basso" ? "ok" : g.risk === "alto" ? "ko" : "wt"}">rischio ${esc(g.risk)} · puntata <b>${num(g.stake, 1)} u</b></span>
-      <span class="small">capitale ${num(g.bankroll_before, 2)} → ${num(g.bankroll, 2)} u</span></div></div>`;
+      <span class="small">capitale ${num(g.bankroll_before, 2)} → ${num(g.bankroll, 2)} u</span></div>
+    ${g.note || g.pool === "sopra soglia" ? `<p class="small">ℹ️ ${[g.pool === "sopra soglia" ? "nessuna combinazione fra i ⭐: scelta fra tutti i pronostici sopra soglia" : "", g.note || ""].filter(Boolean).map(esc).join(" · ")}.</p>` : ""}</div>`;
 }
 
 function matchRow(r) {

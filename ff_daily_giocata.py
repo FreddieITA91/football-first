@@ -3,17 +3,19 @@
 Each cycle before the day's first kickoff the engine builds the day's bet from its strong picks:
 
 - legs: strong forecasts (⭐) whose pick, or an alternative of the same match, is above its family's
-  threshold and has a real price. Price order: bet365, then the best single bookmaker, then the
+  threshold and has a real price. When the strong picks alone give no bet, every forecast above its
+  threshold is a candidate (owner 2026-12-22: a bet every day, the most likely one). Price order: bet365, then the best single bookmaker, then the
   bookmakers' average (consensus feed). Picks without any price cannot be legs: a made-up price
   would make the bankroll fiction.
 - bet: every single and every multiple of 2-3 legs from different matches with a combined
-  probability of at least MIN_P and odds of at least MIN_ODDS; the one with the best expected value
-  p x odds - 1 at its prices is the bet of the day. Live data 2026-12-09..20: no strong pick had a
+  probability of at least MIN_P and odds of at least MIN_ODDS; the most likely one is the bet of the
+  day (owner 2026-12-22), the best expected value p x odds - 1 breaking ties. Live data 2026-12-09..20: no strong pick had a
   positive expected value at its price (1X2 and goal picks are read from the price itself), so a
   value-only rule would never bet; the expected value is shown with every bet instead.
 - stake: by risk (combined probability >= 70% low: 2 units, >= 55% medium: 1, else 0.5; 1 unit =
   1% of the 100-unit start), x1.5 when the expected value is at least MIN_EV, at most 5% of the
-  bankroll.
+  bankroll. Days with few matches fall back to odds from FALLBACK_ODDS, then to a probability under
+  MIN_P, so that there is a bet whenever a priced pick exists (owner 2026-12-22).
 
 The bet is fixed once its first leg kicks off. Past days without a saved bet are rebuilt once
 with the same rule from the stored forecasts and the prices seen before each day's first kickoff
@@ -37,8 +39,10 @@ START = 100.0
 MIN_EV = 0.03          # "Value" bet: expected value at its prices of at least +3%.
 MIN_P = 0.55           # Combined probability of the bet.
 MIN_ODDS = 1.40        # Combined odds: below, the bet pays too little for the risk it still carries.
+FALLBACK_ODDS = 1.30   # Days with few matches: a likely bet a bit under MIN_ODDS beats no bet (owner 2026-12-22).
 MIN_LEG_ODDS = 1.10    # A leg priced under this adds risk for almost nothing.
 MAX_LEGS = 3
+RULE = 3               # Bumped when the choice changes: past rebuilt days and days without a bet are redone.
 STAKE = {"basso": 2.0, "medio": 1.0, "alto": 0.5}  # Units by risk.
 VALUE_BONUS = 1.5
 MIN_STAKE, MAX_STAKE = 0.5, 5.0
@@ -106,12 +110,12 @@ def price_of(q):
     return None, None
 
 
-def legs(forecasts, market_rows, now):
-    """Best playable leg per strong forecast not yet started (highest expected value)."""
+def legs(forecasts, market_rows, now, strong_only=True):
+    """Most likely playable leg per forecast not yet started (strong ones only unless told otherwise)."""
     out = []
     for f in forecasts:
         sel = (f.get("markets") or {}).get("selection") or {}
-        if not sel.get("strong") or not sel.get("chosen"):
+        if (strong_only and not sel.get("strong")) or not sel.get("chosen"):
             continue
         if datetime.fromisoformat(f["kickoff"]) <= now:
             continue
@@ -127,7 +131,7 @@ def legs(forecasts, market_rows, now):
             leg = {"match_id": f["match_id"], "kickoff": f["kickoff"], "competition": f.get("competition"),
                    "key": x["key"], "side": x["side"], "family": fam, "p": round(p, 4), "odds": round(odds, 3),
                    "book": book, "main": i == 0, "ev": round(p * odds - 1, 4)}
-            if best is None or leg["ev"] > best["ev"]:
+            if best is None or (leg["p"], leg["ev"]) > (best["p"], best["ev"]):
                 best = leg
         if best:
             out.append(best)
@@ -142,7 +146,7 @@ def choose(cands, bankroll):
     """Bet of the day from the candidate legs, or (None, reason, best option seen).
 
     Among singles and multiples with a combined probability of at least MIN_P and odds of at least
-    MIN_ODDS, the one with the best expected value at its prices. Stake by risk (STAKE units),
+    MIN_ODDS, the most likely one (best expected value on ties). Stake by risk (STAKE units),
     VALUE_BONUS times that when the expected value clears MIN_EV."""
     options = []
     for n in range(1, min(MAX_LEGS, len(cands)) + 1):
@@ -151,19 +155,26 @@ def choose(cands, bankroll):
             odds = math.prod(x["odds"] for x in combo)
             options.append((combo, p, odds, p * odds - 1))
     if not options:
-        return None, "nessun pronostico forte sopra soglia con una quota", None
+        return None, "nessun pronostico sopra soglia con una quota", None
     top = max(options, key=lambda o: o[3])
     seen = {"legs": len(top[0]), "p": round(top[1], 4), "odds": round(top[2], 3), "ev": round(top[3], 4)}
-    good = [o for o in options if o[1] >= MIN_P and o[2] >= MIN_ODDS]
+    good, note = [], None
+    for min_p, min_odds, why in ((MIN_P, MIN_ODDS, None),
+                                 (MIN_P, FALLBACK_ODDS, f"quota sotto {MIN_ODDS:.2f}: giornata con pochi pronostici"),
+                                 (0.0, MIN_ODDS, f"probabilità sotto {MIN_P:.0%}: giornata con pochi pronostici")):
+        good = [o for o in options if o[1] >= min_p and o[2] >= min_odds]
+        if good:
+            note = why
+            break
     if not good:
-        return None, f"nessuna combinazione con quota da {MIN_ODDS:.2f} e probabilità da {MIN_P:.0%}", seen
-    combo, p, odds, ev = max(good, key=lambda o: (o[3], o[1]))
+        return None, f"nessuna combinazione con quota da {FALLBACK_ODDS:.2f}", seen
+    combo, p, odds, ev = max(good, key=lambda o: (round(o[1], 4), o[3]))
     level = risk(p)
     stake = STAKE[level] * (VALUE_BONUS if ev >= MIN_EV else 1)
     stake = min(MAX_STAKE, max(MIN_STAKE, round(min(stake, bankroll * 0.05) * 2) / 2))
     return {"legs": [dict(x) for x in sorted(combo, key=lambda x: x["kickoff"])], "p": round(p, 4),
             "odds": round(odds, 3), "ev": round(ev, 4), "stake": stake, "risk": level, "value": ev >= MIN_EV,
-            "kind": "singola" if len(combo) == 1 else f"multipla ({len(combo)})"}, None, seen
+            "kind": "singola" if len(combo) == 1 else f"multipla ({len(combo)})", "note": note}, None, seen
 
 
 def settle(entry, results):
@@ -194,11 +205,17 @@ def bankroll(days, results, before=None):
 
 def build_day(day, forecasts, market_rows, now, days, results):
     todays = [f for f in forecasts if rome_day(f["kickoff"]) == day]
-    cands = legs(todays, market_rows, now)
     cap = bankroll(days, results, before=day)
+    cands = legs(todays, market_rows, now)
     bet, reason, seen = choose(cands, cap)
+    pool = "forti"
+    if not bet:
+        wide = legs(todays, market_rows, now, strong_only=False)
+        if len(wide) > len(cands):
+            cands, pool = wide, "sopra soglia"
+            bet, reason, seen = choose(cands, cap)
     entry = {"day": day, "made_at": now.astimezone(timezone.utc).isoformat(), "bankroll_before": cap,
-             "candidates": len(cands)}
+             "candidates": len(cands), "pool": pool}
     if bet:
         entry.update(bet)
     else:
@@ -240,6 +257,10 @@ def update(folder, now, store=None):
     data = load(folder) or {"start": START, "days": {}}
     days = data["days"]
     today = now.astimezone(ROME).date().isoformat()
+    if data.get("rule") != RULE:
+        for day in [d for d, e in days.items() if e.get("rebuilt") or (not e.get("legs") and d < today)]:
+            del days[day]
+        data["rule"] = RULE
     by_day = {}
     for f in forecasts:
         try:

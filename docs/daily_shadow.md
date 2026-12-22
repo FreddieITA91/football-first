@@ -1323,6 +1323,12 @@ domenica saltata), salva `recalibration-auto.json` nel checkpoint:
   giorno, calendario in pick presi o unità, scheda «Giocata e capitale» con andamento. Il resoconto
   Telegram della sera riporta la giocata e il capitale.
 
+
+Dal 22/12/26 la scelta segue la probabilità: fra le singole e le multiple ammesse vince la più probabile
+(a parità, il valore atteso migliore). Se fra i ⭐ non c'è nessuna combinazione, si allarga a tutti i pronostici sopra soglia.
+Nelle giornate con poche partite c'è un ripiego: prima quota da 1,30 con probabilità da 55%, poi quota da 1,40 con probabilità
+sotto il 55% (rischio alto, 0,5 u). La pagina lo segnala sotto la giocata. Giorni senza nessun pronostico quotato restano senza giocata.
+
 ## Combinati da controllare su bet365
 
 Quando la matrice dei punteggi viene dalle quote (`market_implied`), il motore calcola anche quattro combinati
