@@ -47,7 +47,10 @@ LEAGUES = {"PL": 1, "PPL": 2, "PD": 3, "SA": 4, "BL1": 5, "FL1": 6, "CL": 7, "DE
 # Competitions whose calendar and results come from BSD (config "cups"). Serie B (owner 2026-12-14)
 # is a league: it follows this path only because Football-Data.org's free plan does not list it.
 # Coppa Italia (owner 2026-12-16): Football-Data.org's free plan has no domestic cups.
-CUP_LEAGUES = {"EL": 8, "ECL": 83, "SB": 100, "CI": 42}
+# National cups (owner 2026-12-22): FA Cup, Carabao Cup, Copa del Rey, DFB-Pokal, Coupe de France,
+# Taca de Portugal, Taca da Liga. BSD does not list the national super cups nor the KNVB Beker.
+NATIONAL_CUPS = {"FAC": 39, "FLC": 40, "CDR": 41, "DFB": 43, "CDF": 44, "TDP": 92, "TDL": 93}
+CUP_LEAGUES = {"EL": 8, "ECL": 83, "SB": 100, "CI": 42, **NATIONAL_CUPS}
 BSD_LEAGUES = {"SB"}  # Of those, the leagues: their stats wait in the league queue (they have the CSV too).
 ESTIMATED_DURATION = timedelta(minutes=115)  # As Football-Data.org: BSD lists no final whistle.
 RESULT_DAYS = 3
@@ -183,6 +186,15 @@ def club_ids(state):
         for team, fd_id in ((entry or {}).get("map") or {}).items():
             seen[team].add(fd_id)
     return {team: ids.pop() for team, ids in seen.items() if len(ids) == 1}
+
+
+def followed(listed, code, mapped, ids):
+    """National cups: only matches with a club of a followed league. The early rounds are hundreds
+    of amateur matches: no model for them, and their statistics would use up the day's reads."""
+    if code not in NATIONAL_CUPS:
+        return listed
+    return [e for e in listed if any(str(ids.get(e[s]) or mapped.get(e[s]) or "").startswith("fd-")
+                                     for s in ("home", "away"))]
 
 
 def cup_rows(listed, code, digest, observed, ids, now):
@@ -616,6 +628,7 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep, pla
                                             "date_from": (day - timedelta(days=RESULT_DAYS)).isoformat(),
                                             "date_to": day.isoformat()})
             rejected += bad
+            listed, past = (followed(x, code, mapped, ids) for x in (listed, past))
             counts["rejected_fixtures"] += rejected
             state.setdefault("event_season", {}).update(
                 {str(e["id"]): e["season_id"] for e in listed if e.get("season_id")})
@@ -640,7 +653,7 @@ def collect_cups(folder, config, clock, token, fetch=None, sleep=time.sleep, pla
                 start = datetime(int(season), 7, 1).date()
                 every, _ = events(client, {"league_id": league, "status": "finished",
                                            "date_from": start.isoformat(), "date_to": day.isoformat()})
-                results_all = cup_rows(every, code, client.bundle[-1]["sha256"],
+                results_all = cup_rows(followed(every, code, mapped, ids), code, client.bundle[-1]["sha256"],
                                        stamp(client.bundle[-1]["observed_at"]), ids, now)[1]
                 state["stats_seeded"].append(code)
             else:
