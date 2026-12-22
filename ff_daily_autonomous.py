@@ -19,6 +19,7 @@ import ff_daily_odds as odds
 import ff_daily_fdcouk as fdcouk
 import ff_daily_apifootball as apif
 import ff_daily_bsd as bsd
+import ff_daily_tsdb as tsdb
 import ff_daily_schedule as schedule
 import ff_daily_select as select
 import ff_daily_autocal as autocal
@@ -84,6 +85,12 @@ def reviewed(config, folder, now):
         if feed.get("cups") and not {"fixture", "result"} <= sources[module.PROVIDER][0]:
             raise ValueError("Cup calendar from a lineup feed needs reviewed fixture and result use")
         lineup_feeds[module.PROVIDER] = feed
+    if config.get("thesportsdb") is not None:
+        if (tsdb.PROVIDER not in raw_ok or not {"fixture", "result"} <= sources[tsdb.PROVIDER][0]
+                or sources[tsdb.PROVIDER][2] > now):
+            raise ValueError("No reviewed calendar, result and raw-archive permission")
+        tsdb.validate(config["thesportsdb"])
+        lineup_feeds[tsdb.PROVIDER] = config["thesportsdb"]
     optional = config.get("optional_feed_roles", [])
     if type(optional) is not list or not set(optional) <= {"news", "player"}:
         raise ValueError("Only news and player may be declared optional")
@@ -198,7 +205,7 @@ def check_store(folder):
 
 
 def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_private_hosted=False,
-        schedule_mode=None, apif_fetch=None, bsd_fetch=None, sleep=None):
+        schedule_mode=None, apif_fetch=None, bsd_fetch=None, tsdb_fetch=None, sleep=None):
     """schedule_mode: None runs everything (legacy); "scheduled" follows ff_daily_schedule;
     "manual" collects everything and issues today's forecasts without revising."""
     if os.environ.get("GITHUB_ACTIONS")=="true" and not verified_private_hosted:
@@ -293,6 +300,14 @@ def run(folder, *, clock=utc, request=fetch, fd_collect=fd.collect, verified_pri
             except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,sqlite3.Error):
                 cups = {"status": "not_ready_or_unavailable"}
             status[bsd.PROVIDER] = {**cups}
+        if config.get("thesportsdb") is not None:  # Supercoppa Italiana: optional, never stops the cycle.
+            try:
+                found, status[tsdb.PROVIDER] = tsdb.collect(folder, config["thesportsdb"], clock, plan=plan,
+                                                            fetch=tsdb_fetch, **({"sleep": sleep} if sleep else {}))
+                for kind in ("fixture", "result", "coverage"):
+                    rows[kind].extend(found[kind])
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
+                status[tsdb.PROVIDER] = {"status": "not_ready_or_unavailable"}
         if config.get("odds") is not None:
             try:
                 market, status[odds.PROVIDER]=odds.collect(

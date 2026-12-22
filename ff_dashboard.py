@@ -34,6 +34,7 @@ ROME = ZoneInfo("Europe/Rome")
 COMP = {"CL": "Champions League", "EL": "Europa League", "ECL": "Conference League", "ELC": "Championship", "SB": "Serie B", "CI": "Coppa Italia",
         "FAC": "FA Cup", "FLC": "Carabao Cup", "CDR": "Copa del Rey", "DFB": "DFB-Pokal",
         "CDF": "Coupe de France", "TDP": "Taça de Portugal", "TDL": "Taça da Liga",
+        "SCI": "Supercoppa Italiana",
         "PD": "LaLiga", "SA": "Serie A", "PL": "Premier League", "BL1": "Bundesliga", "FL1": "Ligue 1",
         "DED": "Eredivisie", "PPL": "Primeira Liga", "WC": "Mondiali", "EC": "Europei"}
 SIDE = {"home": "1", "draw": "X", "away": "2"}
@@ -509,12 +510,16 @@ def health(ck, runs, now):
 
 
 def cup_calendar(ck):
-    """Europa and Conference League fixtures and club names read from Bzzoiro (bsd-state.json)."""
-    try:
-        bsd = json.loads(Path(ck, "bsd-state.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}, []
-    return bsd.get("names") or {}, bsd.get("cup_calendar") or []
+    """Cup fixtures and club names read from Bzzoiro and TheSportsDB (their state files)."""
+    names, fixtures = {}, []
+    for file in ("bsd-state.json", "tsdb-state.json"):
+        try:
+            state = json.loads(Path(ck, file).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        names.update(state.get("names") or {})
+        fixtures += state.get("cup_calendar") or []
+    return names, fixtures
 
 
 def rows_from_state(state, now):
@@ -598,7 +603,7 @@ def rows_from_state(state, now):
         row["source"] = "Nessun pronostico del motore" + (f": {skips[mid]}" if mid in skips else
                                                            " (in attesa del giro delle 8:00 o storico insufficiente)") + "."
         added[row["id"]] = row
-    for f in cup_fixtures:  # Cups from Bzzoiro: same rule as the Football-Data.org calendar.
+    for f in cup_fixtures:  # Cups from Bzzoiro and TheSportsDB: same rule as the Football-Data.org calendar.
         try:
             ko = ff_daily.stamp(f["kickoff"])
         except (KeyError, ValueError):
@@ -609,7 +614,7 @@ def rows_from_state(state, now):
         row = blank(f, names)
         teams[row["id"]] = f
         row["source"] = "Nessun pronostico del motore" + (f": {skips[f['match_id']]}" if f["match_id"] in skips else
-                                                           " (calendario Bzzoiro; pronostico dal giro delle 8:00)") + "."
+                                                           " (calendario di coppa; pronostico dal giro delle 8:00)") + "."
         added[row["id"]] = row
 
     rows[:] = [r for r in rows if r["id"] not in added] + list(added.values())
@@ -845,7 +850,8 @@ def recalibration(rows, engine, results):
 # ---------------------------------------------------------------- coverage
 
 SOURCE_LABEL = {"football-data-org": "football-data.org", "football-data-co-uk": "football-data.co.uk",
-                "api-football": "API-Football", "bzzoiro-sports-data": "Bzzoiro"}
+                "api-football": "API-Football", "bzzoiro-sports-data": "Bzzoiro",
+                "thesportsdb": "TheSportsDB"}
 CUPS = {*cup.CUPS, "WC", "EC"}
 # Competitions the user follows that no source covers yet, and where they could come from.
 WANTED = {"EL": "Bzzoiro (gratis, già in uso) la elenca; football-data.org dal piano Standard",
@@ -872,6 +878,8 @@ def coverage(state, daily, rows):
         if name == "bzzoiro-sports-data":
             bsd = config.get("bsd") or {}
             comps &= set(bsd.get("competitions") or []) | set(bsd.get("cups") or [])
+        if name == "thesportsdb":
+            comps &= set((config.get("thesportsdb") or {}).get("cups") or [])
         uses = set(src.get("uses") or [])
         if name == "football-data-co-uk" and not (config.get("fdcouk_odds") or {}).get("results"):
             uses -= {"result", "tactical"}

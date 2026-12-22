@@ -1155,9 +1155,25 @@ from BSD: FA Cup (FAC, league 39), Carabao Cup (FLC, 40), Copa del Rey (CDR, 41)
 Only matches with at least one club of a followed league are kept: the early rounds are hundreds
 of amateur matches. Untested on domestic cups, like the Coppa Italia. Cost: about 4 calls a day
 per cup plus the odds, teamsheets and statistics of the matches kept.
-Not available: BSD lists neither the KNVB Beker nor the national super cups (Supercoppa Italiana,
-Supercopa de Espana...), checked 2026-12-22 on its public league list and day page.
+Not available: BSD lists neither the KNVB Beker nor the national super cups (for the
+Supercoppa Italiana see below), checked 2026-12-22 on its public league list and day page.
 To enable, same three lists as the Coppa Italia; merge this code first, an unknown code stops the run.
+
+## Supercoppa Italiana (TheSportsDB, 2026-12-23)
+
+`ff_daily_tsdb.py`, code SCI, league 4507: calendar and regulation-time results from TheSportsDB's
+documented free API (public key 123, 30 requests a minute). Checked 2026-12-23: Inter-Lazio of
+22/12/2026 and matches of the two previous editions, with a shoot-out listed as PEN with the
+90-minute score. Four calls in the morning run and four at night; a pre-match run calls only when a
+Supercoppa forecast is due. The source is optional: an error is reported and the cycle goes on.
+No odds: the cup profile is the forecast, untested on domestic cups. The venue is neutral, without
+home advantage, unless the home club plays at its own ground in Italy (`GROUNDS`).
+Each season, update `CLUBS` for the promoted clubs. The provider's terms allow storing API data and
+describe the free key as for developing and testing projects.
+
+To enable, after merging this code: `"thesportsdb": {"cups": ["SCI"]}` and "SCI" in
+`target_competitions` in `autonomous.json`, and a `thesportsdb` source in `source-policy.json`
+with `uses: ["fixture", "result"]` and `archive_raw: true`.
 
 ## Price markets read from the price (2026-12-14 audit)
 

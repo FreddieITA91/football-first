@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 import ff_daily_markets as markets
 
 FROZEN = json.loads((Path(__file__).resolve().parent / "ff_daily_cup.json").read_text(encoding="utf-8"))
-CUPS = ("CL", "EL", "ECL", "CI", "FAC", "FLC", "CDR", "DFB", "CDF", "TDP", "TDL")
+CUPS = ("CL", "EL", "ECL", "CI", "FAC", "FLC", "CDR", "DFB", "CDF", "TDP", "TDL", "SCI")
 K = FROZEN["k"]
 MIN_GAMES = 1
 PARAMS = FROZEN["params"]
@@ -82,9 +82,11 @@ def profile(history, fixture, now, stamp):
     level = lambda d: p["league"].get(d[0], OTHER) if d[3] >= MIN_GAMES else OTHER
     attack = lambda d: d[1] if d[3] >= MIN_GAMES else 0.0
     defence = lambda d: d[2] if d[3] >= MIN_GAMES else 0.0
-    lh = math.exp(p["mu"] + p["home"] + p["attack"] * attack(home) + p["defence"] * defence(away)
+    # Neutral ground (Supercoppa abroad): the home term is shared, so the expected total stays the same.
+    edge_h, edge_a = (p["home"] / 2, p["home"] / 2) if fixture.get("neutral") is True else (p["home"], 0.0)
+    lh = math.exp(p["mu"] + edge_h + p["attack"] * attack(home) + p["defence"] * defence(away)
                   + level(home) - level(away))
-    la = math.exp(p["mu"] + p["attack"] * attack(away) + p["defence"] * defence(home) + level(away) - level(home))
+    la = math.exp(p["mu"] + edge_a + p["attack"] * attack(away) + p["defence"] * defence(home) + level(away) - level(home))
     matrix = markets.score_matrix(lh, la, 0.0)
     out = {"home": 0.0, "draw": 0.0, "away": 0.0, "total_ge_3": 0.0, "both_score": 0.0}
     for x, row in enumerate(matrix):
@@ -137,7 +139,7 @@ def elo_profile(history, fixture, now, stamp):
     rh, ra = RATINGS.get(fixture["home"]), RATINGS.get(fixture["away"])
     if not rh or not ra or stamp(rh[1]) > now or stamp(ra[1]) > now:
         return None
-    gap = rh[0] + ELO_HOME - ra[0]
+    gap = rh[0] + (0.0 if fixture.get("neutral") is True else ELO_HOME) - ra[0]
     expected = 1 / (1 + 10 ** (-gap / 400))
     own = [r["score"] for r in history if r["competition"] == fixture["competition"]
            and stamp(r["final_at"]) < now and stamp(r["observed_at"]) <= now][-300:]
