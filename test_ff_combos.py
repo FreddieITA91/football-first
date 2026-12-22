@@ -15,6 +15,16 @@ class CombosTest(unittest.TestCase):
             self.assertAlmostEqual(v["p"], min(v["p_model"] + markets.COMBOS[k][2], 0.97), places=3)
             self.assertAlmostEqual(v["min_odds"], round(markets.COMBO_SAFETY / v["p"], 2))
 
+    def test_top_three_likeliest_without_twins(self):
+        for lh, la in ((1.2, 0.9), (1.8, 1.0), (1.5, 1.3), (2.2, 0.7), (1.0, 0.8)):
+            c = markets.combos(markets.score_matrix(lh, la, model.MARKET_RHO))
+            ps = [v["p"] for v in c.values()]
+            self.assertLessEqual(len(c), markets.COMBO_TOP)
+            self.assertEqual(ps, sorted(ps, reverse=True))
+            self.assertFalse({"combo_1x_mg1-3", "combo_1x_u3.5"} <= set(c))
+        self.assertTrue(markets.COMBOS["combo_1x_o2.5"][1](2, 1) and not markets.COMBOS["combo_1x_o2.5"][1](1, 1))
+        self.assertTrue(markets.COMBOS["combo_1x_u3.5"][1](0, 0) and not markets.COMBOS["combo_1x_u3.5"][1](1, 2))
+
     def test_out_of_band_dropped(self):
         m = markets.score_matrix(4.0, 0.2, -0.1)  # home 1-2 goals is unlikely: outside the tested band
         self.assertNotIn("home_multigol_1-2", markets.combos(m))
