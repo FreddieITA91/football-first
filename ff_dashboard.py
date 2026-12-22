@@ -920,6 +920,22 @@ def coverage(state, daily, rows):
 FIELDS_KIND = ("corners", "cards", "shots", "sot")
 
 
+def alternative(row, p):
+    """The likeliest combo of the leg's match above the leg's probability, to play instead when bet365 pays
+    at least its minimum odds (owner 2026-12-22). Combos have no real price, so the bet itself stays."""
+    better = [(c["p"], k, c) for k, c in (row.get("combos") or {}).items() if c.get("p", 0) > p]
+    if not better:
+        return None
+    _, key, c = max(better)
+    hit = None
+    try:
+        s, t = map(int, row["score_ft"].split("-"))
+        hit = int(ff_markets.COMBOS[key][1](s, t))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        pass
+    return {"key": key, "label": c["label"], "p": c["p"], "min_odds": c["min_odds"], "hit": hit}
+
+
 def bets(state, rows, results):
     """Bet of the day per day, settled, with the virtual bankroll after each (owner 2026-12-21)."""
     data = giocata.load(Path(state, "checkpoint"))
@@ -937,7 +953,8 @@ def bets(state, rows, results):
             legs.append({**{k: leg[k] for k in ("p", "odds", "book", "main", "ev", "family")},
                          "label": page.side_label(leg["key"], leg["side"]), "home": r.get("home", "?"),
                          "away": r.get("away", "?"), "competition": r.get("competition") or leg.get("competition"),
-                         "time": r.get("time"), "id": r.get("id"), "score": r.get("score_ft"), "hit": hit})
+                         "time": r.get("time"), "id": r.get("id"), "score": r.get("score_ft"), "hit": hit,
+                         "alt": alternative(r, leg["p"])})
         out.append({**{k: e.get(k) for k in ("day", "p", "odds", "ev", "stake", "risk", "kind", "value", "reason", "note", "pool",
                                               "best_seen", "candidates", "rebuilt", "bankroll_before")},
                     "legs": legs, "status": st["status"], "profit": st["profit"], "bankroll": cap})

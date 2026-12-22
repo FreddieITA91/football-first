@@ -116,6 +116,7 @@ ul.an{margin:6px 0;padding-left:18px;font-size:13px}ul.an li{margin:2px 0}tr.ap 
 @media (max-width:760px){.gleg{grid-template-columns:44px minmax(0,1fr) auto}.gleg .hs{display:none}}
 .combos{margin:8px 0}.cb{display:inline-flex;align-items:center;gap:6px;border:1px solid color-mix(in srgb,var(--acc) 35%,var(--line));border-radius:8px;padding:4px 8px;margin:3px 4px 3px 0;font-size:13px;background:color-mix(in srgb,var(--acc) 6%,var(--card))}
 .cb .mo{font-weight:700;color:var(--acc)}.betb.sm{margin:0;padding:0 6px;font-size:12px}.cday summary{color:var(--ink);font-size:14px;margin:0}.cday[open] summary{margin-bottom:6px}
+.gio-alt{margin:8px 0 4px;padding:8px 10px;border:1px dashed color-mix(in srgb,var(--acc) 50%,var(--line));border-radius:8px;font-size:13px;background:color-mix(in srgb,var(--acc) 6%,var(--card))}.gio-alt .q{font-weight:700;color:var(--acc)}
 </style>
 </head>
 <body>
@@ -502,8 +503,11 @@ function giocataCard(g, withDay) {
       <span class="hs small">${pct(l.p)}${l.main ? "" : " · alternativa"}</span>
       <span><span class="q">${num(l.odds)}</span>${BOOK(l.book)} ${l.hit == null ? "" : l.hit ? "✅" : "❌"}${l.score ? ` <span class="small">${esc(l.score)}</span>` : ""}</span></div>`).join("");
   const ev = g.ev * 100;
+  const alts = g.legs.filter(l => l.alt).map(l => `<div class="gio-alt">🧩 <b>Alternativa più probabile</b>${g.legs.length > 1 ? ` per ${esc(l.home)} – ${esc(l.away)}` : ""}:
+      <b>${esc(l.alt.label)}</b> (${pct(l.alt.p)}) invece di «${esc(l.label)}» (${pct(l.p)}). Giocala al posto ${g.legs.length > 1 ? "di questa gamba" : "della giocata"} se bet365 paga almeno <span class="q">${num(l.alt.min_odds)}</span>${l.alt.hit == null ? "" : l.alt.hit ? " ✅" : " ❌"}
+      <div class="small">Il capitale virtuale segue la giocata sopra, che ha una quota reale; per il combinato le fonti non danno quote.</div></div>`).join("");
   return `<div class="gio">${head}<span class="badge ${st[0]}">${st[1]}</span></div>
-    <div class="gio-legs">${legs}</div>
+    <div class="gio-legs">${legs}</div>${alts}
     <div class="gio-f"><span class="badge">${esc(g.kind)} · quota <b>${num(g.odds)}</b></span><span class="badge">probabilità ${pct(g.p)}</span>
       <span class="badge ${g.value ? "ok" : ""}" title="probabilità × quota − 1: quanto rende in media ogni unità puntata secondo il motore">valore atteso ${ev >= 0 ? "+" : ""}${ev.toFixed(1)}%${g.value ? " ✓" : " (senza vantaggio sulla quota)"}</span>
       <span class="badge ${g.risk === "basso" ? "ok" : g.risk === "alto" ? "ko" : "wt"}">rischio ${esc(g.risk)} · puntata <b>${num(g.stake, 1)} u</b></span>
