@@ -45,5 +45,15 @@ class CombosTest(unittest.TestCase):
         self.assertEqual(t["combo_1x_mg1-3"]["n"], 0)
 
 
+    def test_alternative_is_the_likeliest_combo_above_the_leg(self):
+        row = {"score_ft": "2-1", "combos": {"combo_1x_mg1-4": {"label": "a", "p": 0.6946, "min_odds": 1.48},
+                                             "home_multigol_1-3": {"label": "b", "p": 0.7307, "min_odds": 1.41}}}
+        alt = dash.alternative(row, 0.689)
+        self.assertEqual((alt["key"], alt["min_odds"], alt["hit"]), ("home_multigol_1-3", 1.41, 1))
+        self.assertIsNone(dash.alternative(row, 0.75))
+        self.assertIsNone(dash.alternative({"combos": None}, 0.5))
+        self.assertIsNone(dash.alternative({**row, "score_ft": None}, 0.6)["hit"])
+
+
 if __name__ == "__main__":
     unittest.main()
