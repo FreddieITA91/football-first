@@ -938,7 +938,7 @@ def bets(state, rows, results):
                          "label": page.side_label(leg["key"], leg["side"]), "home": r.get("home", "?"),
                          "away": r.get("away", "?"), "competition": r.get("competition") or leg.get("competition"),
                          "time": r.get("time"), "id": r.get("id"), "score": r.get("score_ft"), "hit": hit})
-        out.append({**{k: e.get(k) for k in ("day", "p", "odds", "ev", "stake", "risk", "kind", "value", "reason",
+        out.append({**{k: e.get(k) for k in ("day", "p", "odds", "ev", "stake", "risk", "kind", "value", "reason", "note", "pool",
                                               "best_seen", "candidates", "rebuilt", "bankroll_before")},
                     "legs": legs, "status": st["status"], "profit": st["profit"], "bankroll": cap})
         if e.get("legs"):

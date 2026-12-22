@@ -56,11 +56,28 @@ class Giocata(unittest.TestCase):
         self.assertEqual((bet["kind"], bet["risk"], bet["stake"], bet["value"]), ("singola", "basso", 3.0, True))
         bet, why, seen = giocata.choose([leg("a", 0.9, 1.11)], 100)
         self.assertIsNone(bet)
-        self.assertIn("1.40", why)
+        self.assertIn("1.30", why)
         self.assertEqual(seen["odds"], 1.11)
         self.assertEqual(giocata.choose([], 100)[0], None)
         bet, _, _ = giocata.choose([leg("a", 0.75, 1.45)], 20)
         self.assertEqual(bet["stake"], 1.0)  # At most 5% of the bankroll.
+
+    def test_most_likely_bet_and_fallbacks_on_thin_days(self):
+        leg = lambda m, p, o: {"match_id": m, "kickoff": NOW.isoformat(), "p": p, "odds": o, "key": "home", "side": "yes"}
+        bet, _, _ = giocata.choose([leg("a", 0.72, 1.45), leg("b", 0.60, 1.90)], 100)
+        self.assertEqual((bet["kind"], bet["p"], bet["note"]), ("singola", 0.72, None))  # Most likely, not best value.
+        bet, _, _ = giocata.choose([leg("a", 0.69, 1.39), leg("b", 0.78, 1.17)], 100)
+        self.assertEqual((bet["kind"], bet["odds"]), ("singola", 1.39))  # 22/12/26: 1.39 single beats a 54% double.
+        self.assertIn("1.40", bet["note"])
+        bet, _, _ = giocata.choose([leg("a", 0.70, 1.22), leg("b", 0.70, 1.21)], 100)
+        self.assertEqual((bet["kind"], bet["risk"]), ("multipla (2)", "alto"))
+        self.assertIn("55%", bet["note"])
+
+    def test_thin_day_widens_to_every_pick_above_threshold(self):
+        fc = [forecast("a", 3, strong=False), forecast("b", 3, strong=False)]
+        rows = [quote(m, "b365", [1.5, 4.0, 6.0]) for m in "ab"]
+        entry = giocata.build_day(giocata.rome_day(fc[0]["kickoff"]), fc, rows, NOW, {}, {})
+        self.assertEqual((entry["pool"], entry["kind"]), ("sopra soglia", "singola"))
 
     def test_settles_and_moves_the_bankroll(self):
         e = {"legs": [{"match_id": "a", "key": "home", "side": "yes"}, {"match_id": "b", "key": "goals_over_2.5", "side": "no"}],
