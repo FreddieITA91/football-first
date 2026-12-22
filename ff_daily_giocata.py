@@ -30,6 +30,7 @@ import sqlite3
 from zoneinfo import ZoneInfo
 
 import ff_daily
+import ff_daily_markets as markets
 import ff_daily_model as model
 import ff_daily_select as select
 
@@ -42,7 +43,7 @@ MIN_ODDS = 1.40        # Combined odds: below, the bet pays too little for the r
 FALLBACK_ODDS = 1.30   # Days with few matches: a likely bet a bit under MIN_ODDS beats no bet (owner 2026-12-22).
 MIN_LEG_ODDS = 1.10    # A leg priced under this adds risk for almost nothing.
 MAX_LEGS = 3
-RULE = 3               # Bumped when the choice changes: past rebuilt days and days without a bet are redone.
+RULE = 4               # Bumped when the choice changes: past rebuilt days and days without a bet are redone.
 STAKE = {"basso": 2.0, "medio": 1.0, "alto": 0.5}  # Units by risk.
 VALUE_BONUS = 1.5
 MIN_STAKE, MAX_STAKE = 0.5, 5.0
@@ -134,8 +135,23 @@ def legs(forecasts, market_rows, now, strong_only=True):
             if best is None or (leg["p"], leg["ev"]) > (best["p"], best["ev"]):
                 best = leg
         if best:
+            alt = alternative((f.get("markets") or {}).get("combos"), best["p"])
+            if alt:
+                best["alt"] = alt
             out.append(best)
     return out
+
+
+def alternative(combos, p):
+    """The likeliest combo of the leg's match above the leg's probability (owner 2026-12-22): shown under
+    the bet to play instead when bet365 pays its minimum odds, and tracked next to the bet. It has no
+    real price, so the bet and the bankroll stay on the priced leg."""
+    better = [(c["p"], k, c) for k, c in (combos or {}).items()
+              if k in markets.COMBOS and isinstance(c, dict) and c.get("p", 0) > p]
+    if not better:
+        return None
+    _, key, c = max(better)
+    return {"key": key, "label": c.get("label"), "p": c["p"], "min_odds": c.get("min_odds")}
 
 
 def risk(p):
@@ -180,18 +196,39 @@ def choose(cands, bankroll):
 def settle(entry, results):
     """won / lost / pending and profit in units, from the stored results."""
     if not entry.get("legs"):
-        return {"status": "none", "profit": 0.0, "hits": []}
-    hits = []
+        return {"status": "none", "profit": 0.0, "hits": [], "alt_hits": []}
+    hits, alt_hits = [], []
     for leg in entry["legs"]:
         r = results.get(leg["match_id"])
         truth = ff_daily.settled_truth(r["score"], r.get("tactical", [])) if r else {}
         y = truth.get(leg["key"])
         hits.append(None if y is None else int(y if leg["side"] == "yes" else 1 - y))
+        alt_hits.append(markets.combo_hit(leg["alt"]["key"], r["score"]) if r and leg.get("alt") else None)
+    out = {"hits": hits, "alt_hits": alt_hits}
     if 0 in hits:
-        return {"status": "lost", "profit": -entry["stake"], "hits": hits}
+        return {**out, "status": "lost", "profit": -entry["stake"]}
     if None in hits:
-        return {"status": "pending", "profit": 0.0, "hits": hits}
-    return {"status": "won", "profit": round(entry["stake"] * (entry["odds"] - 1), 2), "hits": hits}
+        return {**out, "status": "pending", "profit": 0.0}
+    return {**out, "status": "won", "profit": round(entry["stake"] * (entry["odds"] - 1), 2)}
+
+
+def alt_track(days, results):
+    """Settled legs that had an alternative: how often the bet's leg and the alternative landed."""
+    n = leg_hit = alt_hit = 0
+    leg_p = alt_p = 0.0
+    for e in days.values():
+        st = settle(e, results)
+        for leg, h, a in zip(e.get("legs") or [], st["hits"], st["alt_hits"]):
+            if leg.get("alt") and h is not None and a is not None:
+                n += 1
+                leg_hit += h
+                alt_hit += a
+                leg_p += leg["p"]
+                alt_p += leg["alt"]["p"]
+    if not n:
+        return {"n": 0}
+    return {"n": n, "leg_hit": round(leg_hit / n, 3), "alt_hit": round(alt_hit / n, 3),
+            "leg_p": round(leg_p / n, 3), "alt_p": round(alt_p / n, 3)}
 
 
 def bankroll(days, results, before=None):

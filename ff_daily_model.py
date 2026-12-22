@@ -376,6 +376,7 @@ def secondary(fixture, history, now, stamp, matrix, source, fair=None):
            "expected_goals": sum((x + y) * matrix[x][y] for x in range(len(matrix)) for y in range(len(matrix)))}
     if source == "market_implied":  # Combos to check on bet365: corrections measured on the price-derived matrix only.
         out["combos"] = markets.combos(matrix)
+        out["combo_models"] = markets.combo_models(matrix)
     stats = {}
     for field in ("corners", "cards", "shots", "shots_on_target", "fouls"):
         stats[field] = venue_stat(history, fixture, now, stamp, field)

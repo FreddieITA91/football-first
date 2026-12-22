@@ -948,19 +948,19 @@ def bets(state, rows, results):
         st = giocata.settle(e, results)
         cap = round(cap + st["profit"], 2)
         legs = []
-        for leg, hit in zip(e.get("legs") or [], st["hits"]):
+        for leg, hit, alt_hit in zip(e.get("legs") or [], st["hits"], st["alt_hits"]):
             r = by_mid.get(leg["match_id"]) or {}
             legs.append({**{k: leg[k] for k in ("p", "odds", "book", "main", "ev", "family")},
                          "label": page.side_label(leg["key"], leg["side"]), "home": r.get("home", "?"),
                          "away": r.get("away", "?"), "competition": r.get("competition") or leg.get("competition"),
                          "time": r.get("time"), "id": r.get("id"), "score": r.get("score_ft"), "hit": hit,
-                         "alt": alternative(r, leg["p"])})
+                         "alt": ({**leg["alt"], "hit": alt_hit} if leg.get("alt") else alternative(r, leg["p"]))})
         out.append({**{k: e.get(k) for k in ("day", "p", "odds", "ev", "stake", "risk", "kind", "value", "reason", "note", "pool",
                                               "best_seen", "candidates", "rebuilt", "bankroll_before")},
                     "legs": legs, "status": st["status"], "profit": st["profit"], "bankroll": cap})
         if e.get("legs"):
             series.append([day, cap])
-    return {"start": giocata.START, "days": out, "series": series}
+    return {"start": giocata.START, "days": out, "series": series, "alt_track": giocata.alt_track(data["days"], results)}
 
 
 def safe_bets(state, rows, results):
@@ -972,7 +972,7 @@ def safe_bets(state, rows, results):
 
 def build(state, out_dir, now, runs=None):
     auto = autocal.load(Path(state, "checkpoint"))
-    select.use_auto(auto)  # Thresholds of the weekly live recalibration (owner 2026-12-21).
+    autocal.apply(auto)  # Thresholds of the weekly live recalibration (owner 2026-12-21).
     rows, daily, engine, results = rows_from_state(state, now)
     try:
         mcal = market_calibration(engine, results)
@@ -988,6 +988,8 @@ def build(state, out_dir, now, runs=None):
             "track": track(rows), "combo_track": combo_track(rows), "giocata": safe_bets(state, rows, results), "market_cal": mcal, "no_bet": select.NO_BET, "no_bet_family": select.no_bet_thresholds(),
             "autocal": {"enabled": select.auto_enabled(), "shift": (auto or {}).get("shift") or {},
                         "thresholds": (auto or {}).get("thresholds") or {},
+                        "combos": {k: {"label": v[0], "prior": v[2], "now": ff_markets.combo_shift(k)}
+                                   for k, v in ff_markets.COMBOS.items()},
                         "history": ((auto or {}).get("history") or [])[-12:]},
             "nb_size": {k: v["size"] for k, v in select.PARAMS["count_models"].items() if k in FIELDS_KIND},
             "coverage": coverage(state, daily, rows), "clv": clv_summary(rows),

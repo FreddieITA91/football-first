@@ -1349,3 +1349,17 @@ Esclusi anche tutti i combinati con 12 o X2 e 1 + over 1.5, che il motore sovras
 Nella stessa revisione la matrice dalle quote usa `MARKET_RHO = -0.10` al posto di −0.05. Prima il pareggio
 era stimato al 24,7% contro il 26,3% uscito; ora è al 25,7%. Il punteggio di Brier migliora sia sul 2015-19
 (dove il valore è stato scelto) sia sul 2020-26.
+
+## Alternativa tracciata e ricalibrazione dei combinati
+
+Ogni gamba della giocata del giorno salva anche la sua alternativa più probabile: il combinato della stessa partita
+con probabilità più alta della gamba, con la quota minima bet365. Il capitale resta sulla giocata, che ha una quota reale.
+L'esito dell'alternativa è registrato accanto a quello della giocata: nella pagina (scheda Giocata e capitale, riquadro
+«Giocata contro alternativa») e nel resoconto Telegram di fine giornata.
+
+Il motore salva la stima di tutti i combinati in fascia per ogni partita, anche quelli non mostrati (`combo_models`).
+Ogni domenica notte la ricalibrazione automatica (`ff_daily_autocal.combo_fit`) sposta la correzione di ogni combinato
+verso lo scarto reale (uscito meno stima del motore). Il valore delle dieci stagioni pesa come 500 partite, si muove
+al massimo di 2 punti a settimana e resta fra −10 e +10 punti. Un combinato la cui correzione arriva a zero non viene
+più proposto (niente vantaggio), ma resta tracciato e torna se gli esiti cambiano. Le modifiche compaiono nella scheda
+Ricalibrazione e nel resoconto Telegram della domenica.

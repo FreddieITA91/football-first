@@ -13,6 +13,12 @@ A new shift is kept only if, refitted without the last HOLD_DAYS (14) days, it p
 least as well as the one in use (log loss); otherwise the previous one stays. Every run, kept or
 not, is logged in the file's history (shown on the page and in the Sunday Telegram report).
 The models' frozen parameters (counts, base rates, reliability) are never touched here.
+
+Combos (owner 2026-12-22): the correction added to each combo's matrix probability starts from the
+ten-season one (ff_daily_markets.COMBOS) and moves towards the live gap (landed minus matrix) of every
+settled forecast where the combo was in band, shown or not, with COMBO_PRIOR pseudo-matches behind the
+ten-season value and at most COMBO_STEP a week. A combo whose correction reaches zero is no longer shown
+(no edge left); it keeps being tracked and comes back if the live results turn.
 """
 from datetime import date, datetime, timedelta, timezone
 import json
@@ -21,6 +27,7 @@ from pathlib import Path
 import sqlite3
 
 import ff_daily
+import ff_daily_markets as markets
 import ff_daily_select as select
 
 FILE = "recalibration-auto.json"
@@ -36,6 +43,10 @@ THR_MIN, THR_MAX = 0.58, 0.76
 BAND_N = 40
 Z = 1.2816          # One-sided 90%.
 KEEP = 60           # History entries kept.
+COMBO_PRIOR = 500   # Pseudo-matches behind the ten-season combo correction.
+COMBO_STEP = 0.02   # Largest weekly move of a combo correction (2 points).
+COMBO_LIMIT = (-0.10, 0.10)
+COMBO_MIN = 30      # Settled live matches before a combo correction moves.
 
 
 def load(folder):
@@ -81,6 +92,57 @@ def picks(db_path, rules, now):
             continue
     out.sort(key=lambda x: x["date"])
     return out
+
+
+def combo_rows(db_path, rules, now):
+    """Settled live forecasts with combos: date, combo, matrix probability and outcome."""
+    db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        results = ff_daily.known_results(db, ff_daily.policy(rules), now, 1)[0]
+        bodies = list(db.execute("select id, body from forecasts"))
+    finally:
+        db.close()
+    out = []
+    for mid, body in bodies:
+        r = results.get(mid)
+        if not r:
+            continue
+        try:
+            p = json.loads(body)
+            mk = p.get("markets") or {}
+            models = mk.get("combo_models") or {k: c["p_model"] for k, c in (mk.get("combos") or {}).items()}
+            for key, pm in models.items():
+                hit = markets.combo_hit(key, r["score"])
+                if hit is not None:
+                    out.append({"date": p["kickoff"][:10], "key": key, "p": float(pm), "hit": hit})
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    out.sort(key=lambda x: x["date"])
+    return out
+
+
+def combo_fit(rows, previous):
+    """New correction per combo: ten-season value shrunk towards the live gap, at most COMBO_STEP a week."""
+    out = dict(previous)
+    by = {}
+    for x in rows:
+        by.setdefault(x["key"], []).append(x)
+    for key, L in by.items():
+        if key not in markets.COMBOS or len(L) < COMBO_MIN:
+            continue
+        n, prior = len(L), markets.COMBOS[key][2]
+        gap = sum(x["hit"] - x["p"] for x in L) / n
+        target = (n * gap + COMBO_PRIOR * prior) / (n + COMBO_PRIOR)
+        prev = previous.get(key, prior)
+        new = prev + max(-COMBO_STEP, min(COMBO_STEP, target - prev))
+        out[key] = round(max(COMBO_LIMIT[0], min(COMBO_LIMIT[1], new)), 4)
+    return out
+
+
+def apply(data):
+    """Install a loaded auto-recalibration in the engine: family shifts, thresholds and combo corrections."""
+    select.use_auto(data)
+    markets.use_combo_shift((data or {}).get("combo_shift"))
 
 
 def prob(x, shift):
@@ -155,7 +217,7 @@ def due(current, day):
     return d.weekday() == 6 or bool(last and (d - date.fromisoformat(last)).days >= 8)
 
 
-def update(folder, now, day, rules=None, rows=None):
+def update(folder, now, day, rules=None, rows=None, combos=None):
     """Refit and save the weekly auto-recalibration. Returns the history entry (or None if not due)."""
     folder = Path(folder)
     current = load(folder) or {}
@@ -164,6 +226,13 @@ def update(folder, now, day, rules=None, rows=None):
     if rows is None:
         rules = rules if rules is not None else ff_daily.read(folder / "source-policy.json", 100000)
         rows = picks(folder / "shadow.sqlite3", rules, now)
+    if combos is None:
+        try:
+            rules = rules if rules is not None else ff_daily.read(folder / "source-policy.json", 100000)
+            combos = combo_rows(folder / "shadow.sqlite3", rules, now)
+        except (OSError, ValueError, sqlite3.Error):
+            combos = []
+    combos = [x for x in combos if x["date"] <= day]
     rows = [x for x in rows if x["date"] <= day]
     prev_shift = {k: float(v) for k, v in (current.get("shift") or {}).items()}
     prev_thr = {k: float(v) for k, v in (current.get("thresholds") or {}).items()}
@@ -192,6 +261,20 @@ def update(folder, now, day, rules=None, rows=None):
         b = thr.get(fam, select.NO_BET_FAMILY.get(fam, select.NO_BET))
         if abs(b - a) >= 0.005:
             changes.append(f"{fam}: soglia {a:.0%} → {b:.0%}")
+    prev_combo = {k: float(v) for k, v in (current.get("combo_shift") or {}).items()}
+    combo_shift = combo_fit(combos, prev_combo)
+    for key in sorted(set(combo_shift) | set(prev_combo)):
+        a = prev_combo.get(key, markets.COMBOS[key][2]) if key in markets.COMBOS else 0.0
+        b = combo_shift.get(key, a)
+        if abs(b - a) >= 0.0005:
+            changes.append(f"{markets.COMBOS[key][0]}: correzione {a * 100:+.1f} → {b * 100:+.1f} pt"
+                           + (" (non più proposto)" if b <= 0 < a else " (di nuovo proposto)" if a <= 0 < b else ""))
+    combo_stats = {}
+    for x in combos:
+        g = combo_stats.setdefault(x["key"], [0, 0, 0.0])
+        g[0] += 1
+        g[1] += x["hit"]
+        g[2] += x["p"]
     fams = {}
     for x in rows:
         g = fams.setdefault(x["family"], [0, 0, 0.0])
@@ -203,12 +286,14 @@ def update(folder, now, day, rules=None, rows=None):
              "logloss_new": round(ll_new, 4) if ll_new is not None else None,
              "kept": kept, "reason": reason, "changes": changes,
              "shift": shift, "thresholds": thr,
-             "families": {f: {"n": n, "hit": round(h / n, 3), "pred": round(q / n, 3)} for f, (n, h, q) in fams.items()}}
+             "families": {f: {"n": n, "hit": round(h / n, 3), "pred": round(q / n, 3)} for f, (n, h, q) in fams.items()},
+             "combo_shift": combo_shift,
+             "combos": {k: {"n": n, "hit": round(h / n, 3), "model": round(q / n, 3)} for k, (n, h, q) in combo_stats.items()}}
     history = (current.get("history") or [])[-(KEEP - 1):] + [entry]
-    data = {"version": day, "shift": shift, "thresholds": thr, "history": history}
+    data = {"version": day, "shift": shift, "thresholds": thr, "combo_shift": combo_shift, "history": history}
     tmp = folder / (FILE + ".tmp")
     tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
     tmp.replace(folder / FILE)
-    select.use_auto(data)
+    apply(data)
     return entry
 
