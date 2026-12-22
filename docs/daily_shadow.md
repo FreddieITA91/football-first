@@ -1341,6 +1341,11 @@ La pagina li mostra nel dettaglio partita e nella lista del giorno. La scheda Me
 Con ➕ si segna la quota bet365 trovata in «Le mie giocate» (puntata 0 per segnarla soltanto), così si verifica se il vantaggio esiste davvero alle quote reali.
 X2 + under 4.5 è escluso perché il risultato cambia troppo fra i due periodi.
 
+Dal 22/12/26 ci sono anche 1X + over 2.5 (+1,2 / +1,2 punti) e 1X + under 3.5 (+1,0 / +0,8). Per ogni partita si mostrano
+i 3 combinati più probabili. Fra 1X + multigol 1-3 e 1X + under 3.5, che differiscono solo per lo 0-0, resta il più probabile.
+Esclusi: 1X + over 1.5 e 1X + multigol 2-5, che con la correzione del pareggio scendono a +0,2 / +0,3 nel 2020-26.
+Esclusi anche tutti i combinati con 12 o X2 e 1 + over 1.5, che il motore sovrastima o che sono instabili.
+
 Nella stessa revisione la matrice dalle quote usa `MARKET_RHO = -0.10` al posto di −0.05. Prima il pareggio
 era stimato al 24,7% contro il 26,3% uscito; ora è al 25,7%. Il punteggio di Brier migliora sia sul 2015-19
 (dove il valore è stato scelto) sia sul 2020-26.
