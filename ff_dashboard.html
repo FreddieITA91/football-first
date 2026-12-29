@@ -374,7 +374,13 @@ function picksOf(r) {
   const alts = (r.alts || (r.alt ? [r.alt] : [])).map(a => ({...a, main: false}));
   return [main, ...alts].filter(x => x.p != null);
 }
+// Multigol (owner 2026-12-29): its few picks (19 for "Ospite multigol 1-3") or the record of the whole team-goals
+// family say little about it, so it is measured on every settled match, stated against landed.
 function trackOf(x) {
+  if (/multigol_/.test(x.key || "")) {
+    const c = MCAL[`${x.key}|${x.side}`];
+    return c ? {...c, all: true} : null;
+  }
   const m = x.key && TRACK.market[`${x.key}|${x.side}`];
   if (m) return {...m, scope: "questo mercato"};
   const f = TRACK.family[x.family];
@@ -391,7 +397,7 @@ function pickCard(x, r, n) {
       ? `<div class="small">📌 Dal bookmaker di solito c'è la linea ${+m[2] + 1}.5: l'under ${+m[2] + 1}.5 è più facile di questa stima.</div>` : ""; })()}
     <table class="cmp"><tr><td>Attendibilità motore</td><td class="n"><b>${pct(x.p)}</b></td><td></td></tr>
       <tr><td>Mercato (quota senza margine)</td><td class="n">${x.market_p != null ? pct(x.market_p) : "–"}</td><td class="n">${delta(x.p, x.market_p, "motore meno mercato: positivo = il motore lo vede più probabile delle quote")}</td></tr>
-      <tr><td>Rendimento storico ${t ? `<span class="small">(${esc(t.scope)}, ${t.n} pick)</span>` : ""}</td><td class="n">${t ? pct(t.hit) : "–"}</td><td class="n">${t ? delta(x.p, t.hit, "motore meno rendimento storico: positivo = stima più alta di quanto questo mercato ha reso") : ""}</td></tr>
+      <tr><td>Rendimento storico ${t ? `<span class="small">(${t.all ? `${t.n} partite concluse, stimato in media ${pct(t.pred)}` : `${esc(t.scope)}, ${t.n} pick`})</span>` : ""}</td><td class="n">${t ? pct(t.hit) : "–"}</td><td class="n">${!t ? "" : t.all ? delta(t.pred, t.hit, "stima media meno uscito su tutte le partite: positivo = il motore sovrastima questo mercato") : delta(x.p, t.hit, "motore meno rendimento storico: positivo = stima più alta di quanto questo mercato ha reso")}</td></tr>
       <tr><td>Frequenza di base</td><td class="n">${pct(x.base)}</td><td class="n">${delta(x.p, x.base, "quanto la lettura si stacca dalla frequenza abituale del mercato")}</td></tr></table>
     ${r.hit == null && !r.score_ft ? `<button class="betb" data-bet="${esc(r.id)}" data-n="${n}">➕ Segna giocata</button>` : ""}</div>`;
 }
@@ -480,7 +486,7 @@ function comboDay(L) {
   if (!M.length) return "";
   const T = Object.values(CTRACK).filter(t => t.n);
   return `<details class="card cday"><summary>🧩 <b>Combinati da controllare su bet365</b> · ${M.length} partite</summary>
-    <p class="small">Per ogni partita i 3 combinati più probabili fra quelli che su 10 stagioni sono usciti più spesso della stima (1X + multigol 1-4 o 1-3, 1X + over 2.5, 1X + under 3.5, casa multigol 1-3 o 1-2). Gioca solo se bet365 paga almeno la quota «min».${T.length ? " Finora: " + T.map(t => `${esc(t.label)} ${pct(t.hit)} preso su ${t.n} (stimato ${pct(t.p)})`).join(" · ") + "." : ""}</p>
+    <p class="small">Per ogni partita i 3 combinati più probabili fra quelli che su 10 stagioni sono usciti più spesso della stima (1X + multigol 1-4 o 1-3, 1X + over 2.5, 1X + under 3.5, casa multigol 1-3 o 1-2). Gioca solo se bet365 paga almeno la quota «min».${T.length ? " Finora: " + T.map(t => `${esc(t.label)} ${pct(t.hit)} preso su ${t.n} (stimato ${pct(t.p)}${t.n < 30 ? ", pochi dati" : ""})`).join(" · ") + "." : ""}</p>
     <div class="tbl"><table>${M.map(r => `<tr><td class="small">${esc(r.time)}</td><td><b>${esc(r.home)} – ${esc(r.away)}</b> <span class="small">${esc(r.competition)}</span></td><td>${comboBox(r, true)}</td></tr>`).join("")}</table></div></details>`;
 }
 
@@ -736,7 +742,7 @@ document.addEventListener("click", e => {
       ${Object.entries(MCAL).sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => `<tr><td>${lab(k)}</td><td class="n">${v.n}</td><td class="n">${pct(v.pred)}</td><td class="n">${pct(v.hit)}</td>${gap(v)}</tr>`).join("")}</table></div></div>
     <div class="card"><h3>🧩 Combinati (partite concluse)</h3><p class="small">Stima corretta mostrata (p) contro quanto è uscito. Correzione applicata alla stima del motore (dal test a ritroso su 10 stagioni): ${Object.values(CTRACK).map(t => `${esc(t.label)} +${num(t.shift * 100, 1)} pt`).join(" · ")}.</p>
       <table><tr><th>combinato</th><th class="n">partite</th><th class="n">stimato</th><th class="n">preso</th><th class="n">scarto pt</th></tr>
-      ${Object.values(CTRACK).map(v => v.n ? `<tr><td>${esc(v.label)}</td><td class="n">${v.n}</td><td class="n">${pct(v.p)}</td><td class="n">${pct(v.hit)}</td>${gap({hit: v.hit, pred: v.p})}</tr>` : `<tr><td>${esc(v.label)}</td><td class="n">0</td><td colspan="3" class="small">ancora nessuna partita conclusa</td></tr>`).join("")}</table></div>`;
+      ${Object.values(CTRACK).map(v => v.n ? `<tr><td>${esc(v.label)}${v.n < 30 ? ' <span class="small" title="meno di 30 partite: la percentuale può cambiare molto">(pochi dati)</span>' : ""}</td><td class="n">${v.n}</td><td class="n">${pct(v.p)}</td><td class="n">${pct(v.hit)}</td>${gap({hit: v.hit, pred: v.p})}</tr>` : `<tr><td>${esc(v.label)}</td><td class="n">0</td><td colspan="3" class="small">ancora nessuna partita conclusa</td></tr>`).join("")}</table></div>`;
 })();
 
 // ---------------- Confronto esito / pronostico
