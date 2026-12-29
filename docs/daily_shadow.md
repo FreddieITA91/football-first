@@ -1378,6 +1378,12 @@ Nella stessa revisione la matrice dalle quote usa `MARKET_RHO = -0.10` al posto 
 era stimato al 24,7% contro il 26,3% uscito; ora è al 25,7%. Il punteggio di Brier migliora sia sul 2015-19
 (dove il valore è stato scelto) sia sul 2020-26.
 
+**Rendimento storico dei multigol (29/12/26).** Nella scheda partita un multigol è confrontato con tutte le partite concluse
+dello stesso mercato (stima media contro uscito), non più con i soli pick o con la famiglia «Gol squadra», che mescola
+mercati diversi. I combinati con meno di 30 partite sono segnati «pochi dati». Controllo su 1.075 partite 2026-27 di sette
+campionati (quote bet365): i 18 multigol escono entro 3 punti dalla stima, tutti dentro il margine al 95%.
+Nessuna modifica alle probabilità.
+
 ## Alternativa tracciata e ricalibrazione dei combinati
 
 Ogni gamba della giocata del giorno salva anche la sua alternativa più probabile: il combinato della stessa partita
