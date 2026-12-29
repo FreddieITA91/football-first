@@ -209,11 +209,17 @@ def auto_shift(fam, auto=None):
         return 0.0
 
 
-def shown_probability(raw, fam, recal=None, auto=None, price_read=True):
+def auto_exempt(key):
+    """Team multigol keep their estimate (owner 2026-12-29): the live shift of "Gol squadra" is learned mostly
+    on other markets, and 1,075 matches of 2026-27 put every multigol within the margin without it."""
+    return "multigol" in (key or "")
+
+
+def shown_probability(raw, fam, recal=None, auto=None, price_read=True, key=None):
     """Probability shown for a pick: file recalibration (not for price-read families), the live
     family shift, then the tail rule. Same path for the engine and the weekly refit."""
     p = raw if (fam in NO_RECAL and price_read) else recalibrate(raw, fam, recal)
-    s = auto_shift(fam, auto)
+    s = 0.0 if auto_exempt(key) else auto_shift(fam, auto)
     if s:
         q = min(max(p, 1e-6), 1 - 1e-6)
         p = min(max(1 / (1 + math.exp(-(math.log(q / (1 - q)) + s))), 0.01), 0.99)
@@ -398,7 +404,8 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None,
         r["raw_probability"] = r["probability"]
         # A side read from the price keeps it (see NO_RECAL): Shin 1X2 prices at 60-90% landed within
         # a point (2017-26, 43,630 sides).
-        r["probability"] = shown_probability(r["probability"], r["family"], recalibration, price_read=calibration is None)
+        r["probability"] = shown_probability(r["probability"], r["family"], recalibration, price_read=calibration is None,
+                                             key=r["key"])
     best = shown[0]
     ranked[:4] = shown
     # Calibrated probability of each side, for the price check of priced outcomes.

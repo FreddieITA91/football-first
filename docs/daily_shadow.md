@@ -1327,6 +1327,8 @@ domenica saltata), salva `recalibration-auto.json` nel checkpoint:
 - **Soglia per famiglia**: ±2 punti (limiti 58–76%) solo se i pick nei 4 punti sotto (o sopra)
   la soglia sono almeno 40 e sono usciti sopra (o sotto) il dichiarato con margine unilaterale
   al 90%.
+- I multigol di squadra sono esclusi dallo spostamento di «Gol squadra» (29/12/26): non lo ricevono e non contribuiscono
+  a calcolarlo. Su 1.075 partite 2026-27 escono già entro il margine senza correzione. La soglia resta quella di famiglia.
 - Ogni esecuzione è registrata (scheda Ricalibrazione, resoconto Telegram della domenica).
   Interruttore: `auto.enabled` in `ff_daily_recalibration.json`. I parametri dei modelli non
   vengono toccati.

@@ -9,6 +9,8 @@ Every Sunday night, after the results are in, the engine refits on its own settl
   it landed above what they stated with BAND_N picks and a one-sided 90% margin, two points up
   when the picks just over it landed below.
 
+Multigol picks are left out of the "Gol squadra" shift, both ways (owner 2026-12-29).
+
 A new shift is kept only if, refitted without the last HOLD_DAYS (14) days, it predicts those days at
 least as well as the one in use (log loss); otherwise the previous one stays. Every run, kept or
 not, is logged in the file's history (shown on the page and in the Sunday Telegram report).
@@ -86,7 +88,7 @@ def picks(db_path, rules, now):
                 continue
             y = truth[ch["key"]]
             raw = float(ch.get("raw_probability", ch["probability"]))
-            out.append({"date": p["kickoff"][:10], "family": ch.get("family") or select.family(ch["key"]),
+            out.append({"date": p["kickoff"][:10], "key": ch["key"], "family": ch.get("family") or select.family(ch["key"]),
                         "raw": raw, "hit": int(y if ch.get("side", "yes") == "yes" else 1 - y)})
         except (KeyError, TypeError, ValueError):
             continue
@@ -146,7 +148,7 @@ def apply(data):
 
 
 def prob(x, shift):
-    return select.shown_probability(x["raw"], x["family"], auto={"shift": shift})
+    return select.shown_probability(x["raw"], x["family"], auto={"shift": shift}, key=x.get("key"))
 
 
 def logloss(rows, shift):
@@ -166,7 +168,8 @@ def fit(rows, previous):
     out = dict(previous)
     fams = {}
     for x in rows:
-        fams.setdefault(x["family"], []).append(x)
+        if not select.auto_exempt(x.get("key")):  # Multigol neither get the shift nor teach it.
+            fams.setdefault(x["family"], []).append(x)
     for fam, L in fams.items():
         if len(L) < MIN_FAMILY:
             continue

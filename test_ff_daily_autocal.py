@@ -56,6 +56,29 @@ class AutoCal(unittest.TestCase):
         self.assertGreater(select.shown_probability(0.66, "Gol squadra"), before)  # Installed for the next picks.
         self.assertIsNone(autocal.update(self.dir, NOW, SUNDAY, rows=rows))  # Once a week.
 
+    def test_team_multigol_neither_get_the_family_shift_nor_teach_it(self):
+        plain = select.shown_probability(0.66, "Gol squadra")
+        select.use_auto({"shift": {"Gol squadra": 0.3}})
+        self.assertEqual(select.shown_probability(0.66, "Gol squadra", key="away_multigol_1-3"), plain)
+        self.assertGreater(select.shown_probability(0.66, "Gol squadra", key="home_over_0.5"), plain)
+        select.use_auto(None)
+        others = [{**x, "key": "home_over_0.5"} for x in picks("Gol squadra", 0.66, 0.75, 100, "2026-11-01", 50)]
+        multigol = [{**x, "key": "home_multigol_1-3"} for x in picks("Gol squadra", 0.66, 0.2, 100, "2026-11-01", 50)]
+        self.assertEqual(autocal.fit(others + multigol, {}), autocal.fit(others, {}))
+        self.assertEqual(autocal.fit(multigol, {}), {})
+
+    def test_choose_leaves_a_multigol_pick_at_its_estimate(self):
+        probs = {"away_multigol_1-3": 0.72, "home_over_0.5": 0.80}
+        rates = {"away_multigol_1-3": 0.60, "home_over_0.5": 0.70}
+        def shown():
+            c = select.choose("XX", probs, rates=rates)
+            return {r["key"]: r["probability"] for r in [c["chosen"], *c["alternatives"]]}
+        before = shown()
+        select.use_auto({"shift": {"Gol squadra": 0.1}})
+        after = shown()
+        self.assertEqual(after["away_multigol_1-3"], before["away_multigol_1-3"])
+        self.assertGreater(after["home_over_0.5"], before["home_over_0.5"])
+
     def test_live_weight_grows_with_the_number_of_picks(self):
         few = autocal.fit(picks("1X2", 0.72, 0.68, 40, "2026-11-01", 50), {})
         many = autocal.fit(picks("1X2", 0.72, 0.68, 600, "2026-11-01", 50), {})
