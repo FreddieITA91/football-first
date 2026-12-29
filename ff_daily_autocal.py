@@ -9,7 +9,7 @@ Every Sunday night, after the results are in, the engine refits on its own settl
   it landed above what they stated with BAND_N picks and a one-sided 90% margin, two points up
   when the picks just over it landed below.
 
-Multigol picks are left out of the "Gol squadra" shift, both ways (owner 2026-12-29).
+Families read from the price (1X2, goals, team goals, BTTS) take no shift (owner review 2026-12-29).
 
 A new shift is kept only if, refitted without the last HOLD_DAYS (14) days, it predicts those days at
 least as well as the one in use (log loss); otherwise the previous one stays. Every run, kept or
@@ -148,7 +148,7 @@ def apply(data):
 
 
 def prob(x, shift):
-    return select.shown_probability(x["raw"], x["family"], auto={"shift": shift}, key=x.get("key"))
+    return select.shown_probability(x["raw"], x["family"], auto={"shift": shift})
 
 
 def logloss(rows, shift):
@@ -168,7 +168,7 @@ def fit(rows, previous):
     out = dict(previous)
     fams = {}
     for x in rows:
-        if not select.auto_exempt(x.get("key")):  # Multigol neither get the shift nor teach it.
+        if not select.auto_exempt(x["family"]):
             fams.setdefault(x["family"], []).append(x)
     for fam, L in fams.items():
         if len(L) < MIN_FAMILY:
@@ -237,7 +237,8 @@ def update(folder, now, day, rules=None, rows=None, combos=None):
             combos = []
     combos = [x for x in combos if x["date"] <= day]
     rows = [x for x in rows if x["date"] <= day]
-    prev_shift = {k: float(v) for k, v in (current.get("shift") or {}).items()}
+    old_shift = {k: float(v) for k, v in (current.get("shift") or {}).items()}
+    prev_shift = {k: v for k, v in old_shift.items() if not select.auto_exempt(k)}
     prev_thr = {k: float(v) for k, v in (current.get("thresholds") or {}).items()}
     cut = (date.fromisoformat(day) - timedelta(days=HOLD_DAYS - 1)).isoformat()
     train, test = [x for x in rows if x["date"] < cut], [x for x in rows if x["date"] >= cut]
@@ -255,8 +256,8 @@ def update(folder, now, day, rules=None, rows=None, combos=None):
     shift = cand if kept else prev_shift
     thr = thresholds(rows, shift, prev_thr)
     changes = []
-    for fam in sorted(set(shift) | set(prev_shift)):
-        a, b = prev_shift.get(fam, 0.0), shift.get(fam, 0.0)
+    for fam in sorted(set(shift) | set(old_shift)):
+        a, b = old_shift.get(fam, 0.0), shift.get(fam, 0.0)
         if abs(b - a) >= 0.005:
             changes.append(f"{fam}: correzione {points(a):+.1f} → {points(b):+.1f} pt")
     for fam in sorted(set(thr) | set(prev_thr)):

@@ -1327,8 +1327,8 @@ domenica saltata), salva `recalibration-auto.json` nel checkpoint:
 - **Soglia per famiglia**: ±2 punti (limiti 58–76%) solo se i pick nei 4 punti sotto (o sopra)
   la soglia sono almeno 40 e sono usciti sopra (o sotto) il dichiarato con margine unilaterale
   al 90%.
-- I multigol di squadra sono esclusi dallo spostamento di «Gol squadra» (29/12/26): non lo ricevono e non contribuiscono
-  a calcolarlo. Su 1.075 partite 2026-27 escono già entro il margine senza correzione. La soglia resta quella di famiglia.
+- I mercati letti dalle quote (`PRICE_FAMILIES`) sono esclusi dallo spostamento live (29/12/26): vedi «Revisione su undici
+  stagioni». La correzione vale per tiri in porta, tiri, angoli e cartellini. La soglia per famiglia resta per tutti.
 - Ogni esecuzione è registrata (scheda Ricalibrazione, resoconto Telegram della domenica).
   Interruttore: `auto.enabled` in `ff_daily_recalibration.json`. I parametri dei modelli non
   vengono toccati.
@@ -1399,3 +1399,33 @@ verso lo scarto reale (uscito meno stima del motore). Il valore delle dieci stag
 al massimo di 2 punti a settimana e resta fra −10 e +10 punti. Un combinato la cui correzione arriva a zero non viene
 più proposto (niente vantaggio), ma resta tracciato e torna se gli esiti cambiano. Le modifiche compaiono nella scheda
 Ricalibrazione e nel resoconto Telegram della domenica.
+
+## Revisione su undici stagioni (2026-12-29, owner)
+
+38.390 partite 2015-16 / 2026-27 di nove campionati (E0, E1, SP1, I1, I2, D1, F1, N1, P1), quote di apertura
+football-data.co.uk, due metà: 2015-20 / 2020-27. Script: `audit/strategies_2026_12_29/`.
+
+**Stime.** Le quote senza margine sono già calibrate, i combinati con la correzione in uso stanno entro un punto e mezzo.
+La coda (oltre il 78% la stima cresceva di un decimo) era stata tarata su 176 pick ed era sbagliata sui mercati letti dalle quote:
+
+| Vittoria secca | Uscito | Quota senza margine | Mostrato prima |
+|---|---|---|---|
+| da 84% (419 / 365 partite) | 88,3% / 89,0% | 87,4% / 87,1% | 78,9% / 78,8% |
+
+Coda e spostamento live non si applicano più a 1X2, Over/Under gol, Gol/NoGol, Gol squadra e multigol letti dalle quote.
+
+**Rendimento a quote bet365** (probabilità da 68%): vittoria secca -2,4% / -1,4%; doppia chance -4,4% / -5,3%; Over/Under 2.5
+-3,9% / -4,7%. Nessun mercato e nessuna fascia rende sopra zero in modo affidabile in entrambe le metà.
+
+**Giocata del giorno** (una al giorno, 1 unità):
+
+| Regola | 2015-20 | 2020-27 |
+|---|---|---|
+| Prima: più probabile, fino a 3 gambe, doppie chance incluse | -9,9% | -5,3% |
+| Ora: singola, vittoria secca prima | -2,9% | -0,9% |
+
+Il margine atteso sulle vittorie secche resta circa -3% (misurato sulla chiusura Pinnacle): il -0,9% è anche fortuna.
+
+**Miglior quota fra tutti i bookmaker**: la favorita (da 50%) quando la quota massima supera quella equa ha reso +5,0% / +3,6%,
+unico risultato positivo in entrambe le metà. Richiede molti conti aperti; dal 2025 la fonte raccoglie meno bookmaker e i casi
+scendono da circa 600 a 55 a stagione. Non adottata.

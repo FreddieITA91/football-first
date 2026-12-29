@@ -42,50 +42,47 @@ class AutoCal(unittest.TestCase):
         self.assertFalse(autocal.due({"history": [{"day": "2027-01-04"}]}, "2027-01-10"))
 
     def test_family_that_lands_above_its_figure_moves_up_by_at_most_one_step(self):
-        rows = picks("Gol squadra", 0.66, 0.85, 200, "2026-11-01", 42) + picks("Gol squadra", 0.66, 0.85, 60, "2026-12-14", 14)
-        before = select.shown_probability(0.66, "Gol squadra")
+        rows = picks("Tiri in porta", 0.66, 0.85, 200, "2026-11-01", 42) + picks("Tiri in porta", 0.66, 0.85, 60, "2026-12-14", 14)
+        before = select.shown_probability(0.66, "Tiri in porta")
         entry = autocal.update(self.dir, NOW, SUNDAY, rows=rows)
         self.assertTrue(entry["kept"], entry["reason"])
-        shift = entry["shift"]["Gol squadra"]
+        shift = entry["shift"]["Tiri in porta"]
         self.assertGreater(shift, 0)
         self.assertLessEqual(shift, autocal.STEP + 1e-9)
-        self.assertTrue(any(c.startswith("Gol squadra: correzione") for c in entry["changes"]))
+        self.assertTrue(any(c.startswith("Tiri in porta: correzione") for c in entry["changes"]))
         saved = json.loads((self.dir / autocal.FILE).read_text(encoding="utf-8"))
         self.assertEqual(saved["shift"], entry["shift"])
         self.assertEqual(saved["history"][-1]["day"], SUNDAY)
-        self.assertGreater(select.shown_probability(0.66, "Gol squadra"), before)  # Installed for the next picks.
+        self.assertGreater(select.shown_probability(0.66, "Tiri in porta"), before)  # Installed for the next picks.
         self.assertIsNone(autocal.update(self.dir, NOW, SUNDAY, rows=rows))  # Once a week.
 
-    def test_team_multigol_neither_get_the_family_shift_nor_teach_it(self):
-        plain = select.shown_probability(0.66, "Gol squadra")
-        select.use_auto({"shift": {"Gol squadra": 0.3}})
-        self.assertEqual(select.shown_probability(0.66, "Gol squadra", key="away_multigol_1-3"), plain)
-        self.assertGreater(select.shown_probability(0.66, "Gol squadra", key="home_over_0.5"), plain)
+    def test_price_read_families_take_neither_the_live_shift_nor_the_tail(self):
+        select.use_auto({"shift": {"Gol squadra": 0.3, "1X2": -0.3, "Tiri in porta": 0.3}})
+        self.assertEqual(select.shown_probability(0.72, "1X2"), 0.72)
+        self.assertEqual(select.shown_probability(0.87, "1X2"), 0.87)  # Straight wins at 84%+ landed 88-89%.
+        self.assertLess(select.shown_probability(0.87, "1X2", price_read=False), 0.80)  # Not a price: tail stays.
+        up = select.shown_probability(0.66, "Gol squadra")
+        shots = select.shown_probability(0.66, "Tiri in porta")
         select.use_auto(None)
-        others = [{**x, "key": "home_over_0.5"} for x in picks("Gol squadra", 0.66, 0.75, 100, "2026-11-01", 50)]
-        multigol = [{**x, "key": "home_multigol_1-3"} for x in picks("Gol squadra", 0.66, 0.2, 100, "2026-11-01", 50)]
-        self.assertEqual(autocal.fit(others + multigol, {}), autocal.fit(others, {}))
-        self.assertEqual(autocal.fit(multigol, {}), {})
+        self.assertEqual(select.shown_probability(0.66, "Gol squadra"), up)
+        self.assertLess(select.shown_probability(0.66, "Tiri in porta"), shots)
+        for fam in select.PRICE_FAMILIES:
+            self.assertEqual(autocal.fit(picks(fam, 0.66, 0.9, 200, "2026-11-01", 50), {}), {})
 
-    def test_choose_leaves_a_multigol_pick_at_its_estimate(self):
-        probs = {"away_multigol_1-3": 0.72, "home_over_0.5": 0.80}
-        rates = {"away_multigol_1-3": 0.60, "home_over_0.5": 0.70}
-        def shown():
-            c = select.choose("XX", probs, rates=rates)
-            return {r["key"]: r["probability"] for r in [c["chosen"], *c["alternatives"]]}
-        before = shown()
-        select.use_auto({"shift": {"Gol squadra": 0.1}})
-        after = shown()
-        self.assertEqual(after["away_multigol_1-3"], before["away_multigol_1-3"])
-        self.assertGreater(after["home_over_0.5"], before["home_over_0.5"])
+    def test_a_saved_shift_of_a_price_family_is_dropped_at_the_next_refit(self):
+        (self.dir / autocal.FILE).write_text(json.dumps({"shift": {"1X2": -0.068, "Tiri in porta": 0.1}, "history": []}),
+                                             encoding="utf-8")
+        entry = autocal.update(self.dir, NOW, SUNDAY, rows=picks("1X2", 0.72, 0.68, 40, "2026-11-01", 50))
+        self.assertEqual(entry["shift"], {"Tiri in porta": 0.1})
+        self.assertIn("1X2: correzione -1.4 → +0.0 pt", entry["changes"])
 
     def test_live_weight_grows_with_the_number_of_picks(self):
-        few = autocal.fit(picks("1X2", 0.72, 0.68, 40, "2026-11-01", 50), {})
-        many = autocal.fit(picks("1X2", 0.72, 0.68, 600, "2026-11-01", 50), {})
-        self.assertLess(few["1X2"], 0)
-        self.assertLess(abs(few["1X2"]), abs(many["1X2"]))
-        self.assertGreaterEqual(many["1X2"], -autocal.STEP - 1e-9)
-        self.assertEqual(autocal.fit(picks("BTTS", 0.7, 0.2, 10, "2026-11-01", 50), {}), {})  # Too few to move.
+        few = autocal.fit(picks("Tiri", 0.72, 0.68, 40, "2026-11-01", 50), {})
+        many = autocal.fit(picks("Tiri", 0.72, 0.68, 600, "2026-11-01", 50), {})
+        self.assertLess(few["Tiri"], 0)
+        self.assertLess(abs(few["Tiri"]), abs(many["Tiri"]))
+        self.assertGreaterEqual(many["Tiri"], -autocal.STEP - 1e-9)
+        self.assertEqual(autocal.fit(picks("Angoli", 0.7, 0.2, 10, "2026-11-01", 50), {}), {})  # Too few to move.
 
     def test_too_few_recent_or_older_picks_keep_the_previous_correction(self):
         old = picks("Gol squadra", 0.66, 0.85, 200, "2026-10-01", 40)  # Nothing in the last two weeks.
@@ -136,10 +133,11 @@ class AutoCal(unittest.TestCase):
             select.RECALIBRATION = saved
 
     def test_choose_uses_the_live_shift(self):
-        probs = {"home": 0.74, "draw": 0.16, "away": 0.10}
-        base = select.choose("SA", probs)["chosen"]
-        select.use_auto({"shift": {"1X2": -0.2}})
-        moved = select.choose("SA", probs)["chosen"]
+        probs = {"home_sot_over_4.5": 0.30}
+        rates = {"home_sot_over_4.5": 0.45}
+        base = select.choose("XX", probs, rates=rates)["chosen"]
+        select.use_auto({"shift": {"Tiri in porta": -0.2, "1X2": -0.2}})
+        moved = select.choose("XX", probs, rates=rates)["chosen"]
         self.assertEqual((base["key"], base["side"]), (moved["key"], moved["side"]))  # Ranking unchanged.
         self.assertLess(moved["probability"], base["probability"])
 

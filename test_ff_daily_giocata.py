@@ -35,49 +35,32 @@ class Giocata(unittest.TestCase):
         self.assertEqual(giocata.quotes([quote("a", "b365", [1.4, 4.5, 8.0], hours=-40)], "a", NOW), {})  # Too old.
         self.assertEqual(giocata.quotes([quote("a", "b365", [1.4, 4.5, 8.0], hours=1)], "a", NOW), {})  # Future.
 
-    def test_legs_are_strong_picks_above_threshold_with_a_price(self):
-        fc = [forecast("a", 3), forecast("b", 3, strong=False), forecast("c", 3, p=0.6), forecast("d", -1),
+    def test_one_candidate_per_match_straight_wins_first(self):
+        fc = [forecast("a", 3), forecast("c", 3, p=0.58), forecast("d", -1),
               forecast("e", 3, key="away_sot_over_3.5", fam="Tiri in porta"),
-              forecast("f", 3, p=0.6, alts=[{"key": "goals_over_2.5", "side": "no", "probability": 0.72,
-                                             "family": "Over/Under gol"}])]
-        rows = [quote(m, "b365", [1.5, 4.0, 6.0]) for m in "abcdef"] + [quote("f", "b365", [2.1, 1.75], "OU25_FT")]
+              forecast("f", 3, p=0.55, alts=[{"key": "goals_over_2.5", "side": "no", "probability": 0.72,
+                                              "family": "Over/Under gol"}]),
+              forecast("g", 3, key="away", side="no", p=0.80)]
+        fc[-1]["profiles"] = {"market": {"home": 0.62, "draw": 0.2, "away": 0.18}}
+        rows = [quote(m, "b365", [1.5, 4.0, 6.0]) for m in "acdefg"] + [quote("f", "b365", [2.1, 1.75], "OU25_FT")]
         legs = giocata.legs(fc, rows, NOW)
-        self.assertEqual([(x["match_id"], x["key"], x["main"]) for x in legs],
-                         [("a", "home", True), ("f", "goals_over_2.5", False)])  # No price for e; c, b, d left out.
-        self.assertEqual(legs[1]["odds"], 1.75)
+        self.assertEqual([(x["match_id"], x["key"], x["side"], x["main"], x["tier"]) for x in legs],
+                         [("a", "home", "yes", True, 0), ("f", "goals_over_2.5", "no", False, 2),
+                          ("g", "home", "yes", False, 0)])  # e has no price, c is under 60%, d has started.
 
-    def test_bet_needs_probability_and_odds_and_stakes_by_risk(self):
-        leg = lambda m, p, o: {"match_id": m, "kickoff": NOW.isoformat(), "p": p, "odds": o, "key": "home", "side": "yes"}
-        bet, why, _ = giocata.choose([leg("a", 0.80, 1.20), leg("b", 0.78, 1.25)], 100)
-        self.assertEqual(bet["kind"], "multipla (2)")  # Each single pays under 1.40.
-        self.assertAlmostEqual(bet["odds"], 1.5, places=3)
-        self.assertEqual((bet["risk"], bet["stake"], bet["value"]), ("medio", 1.0, False))
-        bet, _, _ = giocata.choose([leg("a", 0.75, 1.45)], 100)
-        self.assertEqual((bet["kind"], bet["risk"], bet["stake"], bet["value"]), ("singola", "basso", 3.0, True))
-        bet, why, seen = giocata.choose([leg("a", 0.9, 1.11)], 100)
-        self.assertIsNone(bet)
-        self.assertIn("1.30", why)
-        self.assertEqual(seen["odds"], 1.11)
-        self.assertEqual(giocata.choose([], 100)[0], None)
-        bet, _, _ = giocata.choose([leg("a", 0.75, 1.45)], 20)
-        self.assertEqual(bet["stake"], 1.0)  # At most 5% of the bankroll.
-
-    def test_most_likely_bet_and_fallbacks_on_thin_days(self):
-        leg = lambda m, p, o: {"match_id": m, "kickoff": NOW.isoformat(), "p": p, "odds": o, "key": "home", "side": "yes"}
-        bet, _, _ = giocata.choose([leg("a", 0.72, 1.45), leg("b", 0.60, 1.90)], 100)
-        self.assertEqual((bet["kind"], bet["p"], bet["note"]), ("singola", 0.72, None))  # Most likely, not best value.
-        bet, _, _ = giocata.choose([leg("a", 0.69, 1.39), leg("b", 0.78, 1.17)], 100)
-        self.assertEqual((bet["kind"], bet["odds"]), ("singola", 1.39))  # 22/12/26: 1.39 single beats a 54% double.
+    def test_always_a_single_from_the_first_tier(self):
+        def leg(m, p, o, t):
+            return {"match_id": m, "kickoff": NOW.isoformat(), "p": p, "odds": o, "key": "home", "side": "yes",
+                    "tier": t, "ev": p * o - 1}
+        bet, why = giocata.choose([leg("a", 0.80, 1.20, 1), leg("b", 0.66, 1.45, 0), leg("c", 0.62, 1.60, 0)], 100)
+        self.assertEqual((bet["kind"], bet["legs"][0]["match_id"], bet["stake"], bet["note"]), ("singola", "b", 1.0, None))
+        bet, _ = giocata.choose([leg("a", 0.80, 1.20, 1), leg("b", 0.82, 1.32, 2)], 100)
+        self.assertEqual(bet["legs"][0]["match_id"], "a")
         self.assertIn("1.40", bet["note"])
-        bet, _, _ = giocata.choose([leg("a", 0.70, 1.22), leg("b", 0.70, 1.21)], 100)
-        self.assertEqual((bet["kind"], bet["risk"]), ("multipla (2)", "alto"))
-        self.assertIn("55%", bet["note"])
-
-    def test_thin_day_widens_to_every_pick_above_threshold(self):
-        fc = [forecast("a", 3, strong=False), forecast("b", 3, strong=False)]
-        rows = [quote(m, "b365", [1.5, 4.0, 6.0]) for m in "ab"]
-        entry = giocata.build_day(giocata.rome_day(fc[0]["kickoff"]), fc, rows, NOW, {}, {})
-        self.assertEqual((entry["pool"], entry["kind"]), ("sopra soglia", "singola"))
+        self.assertEqual(giocata.choose([], 100)[0], None)
+        self.assertEqual(giocata.choose([leg("a", 0.7, 1.45, 0)], 12)[0]["stake"], 0.5)  # At most 5% of the bankroll.
+        self.assertEqual(giocata.tier("home", "yes", 0.65, 1.35), None)
+        self.assertEqual(giocata.tier("away", "no", 0.75, 1.25), None)  # A double chance under 1.30.
 
     def test_alternative_is_saved_with_the_leg_and_tracked(self):
         f = forecast("a", 3, p=0.69)
@@ -110,7 +93,7 @@ class Giocata(unittest.TestCase):
                 quote("old", "b365", [1.5, 4.0, 6.0], hours=-33)]
         with tempfile.TemporaryDirectory() as d:
             e = giocata.update(d, NOW, store=(fc, rows, {}))
-            self.assertEqual([x["match_id"] for x in e["legs"]], ["a", "b"])
+            self.assertEqual([x["match_id"] for x in e["legs"]], ["a"])
             saved = json.loads(Path(d, giocata.FILE).read_text(encoding="utf-8"))
             past = saved["days"]["2026-12-20"]
             self.assertTrue(past["rebuilt"])
@@ -120,7 +103,7 @@ class Giocata(unittest.TestCase):
             self.assertEqual(giocata.update(d, later, store=(changed, rows, {}))["legs"], e["legs"])
             fresh = Path(d, "other")
             fresh.mkdir()
-            self.assertEqual(giocata.update(fresh, NOW, store=(changed, rows, {}))["legs"], [])
+            self.assertEqual(giocata.update(fresh, NOW, store=([forecast("a", 3, p=0.5)], rows, {}))["legs"], [])
 
     def test_evening_report_shows_the_bet_and_bankroll(self):
         rows = [{"id": "x", "date": "2026-12-10", "time": "20:45", "home": "Milan", "away": "Inter", "competition": "SA",
