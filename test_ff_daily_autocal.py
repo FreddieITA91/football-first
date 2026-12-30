@@ -70,14 +70,31 @@ class AutoCal(unittest.TestCase):
             self.assertEqual(autocal.fit(picks(fam, 0.66, 0.9, 200, "2026-11-01", 50), {}), {})
 
     def test_a_saved_shift_of_a_price_family_is_dropped_at_the_next_refit(self):
-        (self.dir / autocal.FILE).write_text(json.dumps({"shift": {"1X2": -0.068, "Tiri in porta": 0.1}, "history": []}),
+        (self.dir / autocal.FILE).write_text(json.dumps({"shift": {"1X2": -0.068, "Tiri in porta": 0.1, "Angoli": 0.1}, "history": [
+            {"day": "2026-12-20", "families": {"1X2": {"n": 300}, "Tiri in porta": {"n": 160}, "Angoli": {"n": 60}}}]}),
                                              encoding="utf-8")
         entry = autocal.update(self.dir, NOW, SUNDAY, rows=picks("1X2", 0.72, 0.68, 40, "2026-11-01", 50))
         self.assertEqual(entry["shift"], {"Tiri in porta": 0.1})
         self.assertIn("1X2: correzione -1.4 → +0.0 pt", entry["changes"])
+        self.assertIn("Angoli: correzione +2.1 → +0.0 pt", entry["changes"])  # Under the minimum.
+        self.assertIn("150 pick live", entry["reason"])
+
+    def test_a_saved_shift_under_the_minimum_is_ignored_at_once(self):
+        saved = lambda n: {"shift": {"Tiri in porta": 0.1}, "history": [{"families": {"Tiri in porta": {"n": n}}}]}
+        plain = select.shown_probability(0.66, "Tiri in porta")
+        autocal.apply(saved(57))
+        self.assertEqual(select.shown_probability(0.66, "Tiri in porta"), plain)
+        autocal.apply(saved(150))
+        self.assertGreater(select.shown_probability(0.66, "Tiri in porta"), plain)
+
+    def test_a_marginal_gain_is_not_enough(self):
+        rows = picks("Tiri in porta", 0.70, 0.80, 200, "2026-11-01", 42) + picks("Tiri in porta", 0.70, 0.68, 60, "2026-12-14", 14)
+        entry = autocal.update(self.dir, NOW, SUNDAY, rows=rows)
+        self.assertFalse(entry["kept"])
+        self.assertIn("in modo netto", entry["reason"])
 
     def test_live_weight_grows_with_the_number_of_picks(self):
-        few = autocal.fit(picks("Tiri", 0.72, 0.68, 40, "2026-11-01", 50), {})
+        few = autocal.fit(picks("Tiri", 0.72, 0.68, 150, "2026-11-01", 50), {})
         many = autocal.fit(picks("Tiri", 0.72, 0.68, 600, "2026-11-01", 50), {})
         self.assertLess(few["Tiri"], 0)
         self.assertLess(abs(few["Tiri"]), abs(many["Tiri"]))
@@ -85,18 +102,18 @@ class AutoCal(unittest.TestCase):
         self.assertEqual(autocal.fit(picks("Angoli", 0.7, 0.2, 10, "2026-11-01", 50), {}), {})  # Too few to move.
 
     def test_too_few_recent_or_older_picks_keep_the_previous_correction(self):
-        old = picks("Gol squadra", 0.66, 0.85, 200, "2026-10-01", 40)  # Nothing in the last two weeks.
+        old = picks("Tiri in porta", 0.66, 0.85, 200, "2026-10-01", 40)  # Nothing in the last two weeks.
         entry = autocal.update(self.dir, NOW, SUNDAY, rows=old)
         self.assertFalse(entry["kept"])
         self.assertIn("ultime 2 settimane", entry["reason"])
         self.assertEqual(entry["shift"], {})
-        recent = picks("Gol squadra", 0.66, 0.85, 80, "2026-12-14", 14)
+        recent = picks("Tiri in porta", 0.66, 0.85, 160, "2026-12-14", 14)
         entry = autocal.update(Path(tempfile.mkdtemp(dir=self.tmp.name)), NOW, SUNDAY, rows=recent)
         self.assertFalse(entry["kept"])
         self.assertIn("troppo pochi", entry["reason"])
 
     def test_a_correction_that_does_not_hold_on_recent_weeks_is_not_applied(self):
-        rows = picks("1X2", 0.70, 0.95, 200, "2026-11-01", 42) + picks("1X2", 0.70, 0.45, 60, "2026-12-14", 14)
+        rows = picks("Tiri in porta", 0.70, 0.95, 200, "2026-11-01", 42) + picks("Tiri in porta", 0.70, 0.45, 60, "2026-12-14", 14)
         entry = autocal.update(self.dir, NOW, SUNDAY, rows=rows)
         self.assertFalse(entry["kept"])
         self.assertEqual(entry["shift"], {})

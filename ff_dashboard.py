@@ -997,8 +997,7 @@ def build(state, out_dir, now, runs=None):
             "scanned": daily.get("fully_scanned", []), "partial": daily.get("missing_or_partial_competitions", []),
             "rows": rows, "recalibration": recalibration(rows, engine, results), "ai_review": ai,
             "track": track(rows), "combo_track": combo_track(rows), "giocata": safe_bets(state, rows, results), "market_cal": mcal, "no_bet": select.NO_BET, "no_bet_family": select.no_bet_thresholds(),
-            "autocal": {"enabled": select.auto_enabled(), "shift": {k: v for k, v in ((auto or {}).get("shift") or {}).items()
-                                                                      if not select.auto_exempt(k)},
+            "autocal": {"enabled": select.auto_enabled(), "shift": autocal.active_shift(auto),
                         "thresholds": (auto or {}).get("thresholds") or {},
                         "combos": {k: {"label": v[0], "prior": v[2], "now": ff_markets.combo_shift(k)}
                                    for k, v in ff_markets.COMBOS.items()},
