@@ -1444,3 +1444,16 @@ Motore rifatto girare su 29.896 partite 2015-27 con le sole informazioni disponi
 - **Verde.** Prima indicava «finora uscito almeno quanto dichiarato»: sulle partite successive le linee verdi hanno
   reso +0,7 punti e le grigie -0,8, troppo poco per chiamarle attendibili. Ora indica una linea che la strategia può
   giocare, fra la soglia di famiglia e `MAX_PICK`.
+
+## Pronostico probabile e non scontato (2026-12-30, owner)
+
+- **Scelta.** `choose` prende la lettura più probabile fra quelle sopra la soglia di famiglia, sopra la propria frequenza
+  di base e che valgono almeno `MIN_QUOTE` 1,30 (quota reale se c'è, altrimenti quota equa). Se una quota reale paga più
+  della stima con il margine della `value_rule`, quella lettura passa davanti. Prima vinceva la lettura più lontana dalla
+  media anche sotto soglia: 97 pronostici live su 225 erano «no bet» con un'alternativa sopra soglia.
+- **Prova** (gol e 1X2, 2020-27): partite con un pronostico sopra soglia 77% -> 98%; stimato 74,4%, uscito 74,9%.
+  Tiri in porta fra 68% e 77%: 11 stagioni, usciti 2-5 punti più del dichiarato.
+- **Vantaggio sulla quota: non trovato.** `edge.py`, 28.022 partite in nove stagioni mai viste dal modello. Log loss 1X2:
+  quote 0,9831, soli dati 0,9982, dati e quote 0,9857. Dove il modello dava 68%+ e un valore oltre il 10% (535 casi):
+  stimato 74,1%, bookmaker 61,0%, uscito 63,7%, ROI -0,3% ± 6,4. Con valore oltre il 20%: ROI -9,6% ± 14,9 (130 casi).
+  Perciò `MAX_EDGE` 10%: un vantaggio più grande è trattato come errore, non come occasione.
