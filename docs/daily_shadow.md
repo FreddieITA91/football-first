@@ -1457,3 +1457,5 @@ Motore rifatto girare su 29.896 partite 2015-27 con le sole informazioni disponi
   quote 0,9831, soli dati 0,9982, dati e quote 0,9857. Dove il modello dava 68%+ e un valore oltre il 10% (535 casi):
   stimato 74,1%, bookmaker 61,0%, uscito 63,7%, ROI -0,3% ± 6,4. Con valore oltre il 20%: ROI -9,6% ± 14,9 (130 casi).
   Perciò `MAX_EDGE` 10%: un vantaggio più grande è trattato come errore, non come occasione.
+- **Conferma pre-partita.** `keep_morning_pick` tiene la scelta del mattino solo se era giocabile (`playable`): altrimenti
+  vale quella ricalcolata con le quote della sera.

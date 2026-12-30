@@ -256,6 +256,17 @@ class Daily(unittest.TestCase):
         self.assertIsNone(keep_morning_pick(early, revised))
         self.assertEqual(keep_morning_pick({**early, "method": METHOD}, revised)["chosen"]["key"], "home")
 
+    def test_morning_pick_not_playable_is_not_kept(self):
+        def body(key, **flag):
+            return {"profiles": {"market": {"home": .6, "draw": .2, "away": .2}}, "applied": "market", "method": METHOD,
+                    "markets": {"selection": {"chosen": {"key": key, "side": "yes"}, **flag}}}
+        new = body("goals_over_2.5", playable=True)
+        self.assertIsNone(keep_morning_pick(body("home", playable=False), new))
+        self.assertIsNone(keep_morning_pick(body("home"), new))  # Issued before the rule.
+        self.assertTrue(keep_morning_pick(body("home", playable=True), new)["playable"])
+        kept = keep_morning_pick(body("home", playable=False), body("goals_over_2.5", playable=False))
+        self.assertEqual((kept["chosen"]["key"], kept["playable"]), ("home", False))
+
     def test_disagreeing_stat_sources_settle_on_the_preferred_one(self):
         couk = {"provider": "football-data-co-uk", "metrics": {"shots": [12, 9]}}
         bsd = {"provider": "bzzoiro-sports-data", "metrics": {"shots": [13, 9], "xg": [1.2, 0.8]}}
