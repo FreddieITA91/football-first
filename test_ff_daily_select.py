@@ -399,6 +399,46 @@ class LiveRecalibration(unittest.TestCase):
                 self.assertAlmostEqual(r["probability"], r["raw_probability"])
 
 
+class CountV4(unittest.TestCase):
+    LEAGUE = {"shots": (14, 11), "sot": (4.8, 4.0), "corners": (5.4, 4.3), "cards": (1.9, 2.1)}
+
+    def means(self, kind, fair=(.45, .27, .28), over=.52, **change):
+        form = {f: (1.0, 1.0, 1.0, 1.0) for f in select.FORM_FIELDS}
+        form.update(change)
+        league = self.LEAGUE[kind]
+        return select.expected_v4(kind, league, league, fair, over, form)
+
+    def test_average_match_stays_near_the_league(self):
+        for kind, league in self.LEAGUE.items():
+            self.assertLess(abs(sum(self.means(kind)) - sum(league)) / sum(league), .08, kind)
+
+    def test_price_and_form_move_the_mean(self):
+        self.assertGreater(sum(self.means("sot", over=.65)), sum(self.means("sot", over=.40)))
+        self.assertGreater(self.means("shots", fair=(.7, .18, .12))[0], self.means("shots", fair=(.2, .25, .55))[0])
+        self.assertGreater(self.means("shots", shots=(1.3, 1.0, 1.0, 1.0))[0], self.means("shots")[0])
+        self.assertGreater(self.means("shots", shots=(1.0, 1.3, 1.0, 1.0))[1], self.means("shots")[1])  # Home side concedes.
+
+    def test_lines_hold_the_expected_count(self):
+        p = select.probabilities_v4("shots", 16.4, 13.2)  # 29.6 expected: the lines used to stop at 26.5.
+        self.assertGreater(p["shots_over_26.5"], .5)
+        self.assertLess(p["shots_over_31.5"], .5)
+        self.assertTrue(all(p[f"shots_over_{n}.5"] > p[f"shots_over_{n + 1}.5"] for n in range(16, 37)))
+
+    def test_v4_reads_are_shown_as_they_are(self):
+        self.assertEqual(select.count_kind("home_sot_over_4.5"), "sot")
+        self.assertIsNone(select.count_kind("home_over_1.5"))
+        probs = {"home_sot_over_4.5": .25}
+        self.assertEqual(select.calibrated_all(probs, direct={"sot"})["home_sot_over_4.5"], .25)
+        out = select.choose("PL", probs, direct={"sot"})
+        self.assertEqual(out["chosen"]["probability"], .75)
+        self.assertNotEqual(select.choose("PL", probs)["chosen"]["probability"], .75)
+
+    def test_checked_bands_landed_as_stated(self):
+        for kind, model in select.PARAMS["count_v4"]["models"].items():
+            for band in model["checked"]["tot"] + model["checked"]["sq"]:
+                self.assertLess(abs(band[0] - band[1]), .015, kind)
+
+
 class Audit20261214(unittest.TestCase):
     """Hull-Tottenham 14/12: X2 shown 83% and the 2 'played' at 1.84 from a 54% price."""
     PROBS = {"home": 0.2055, "draw": 0.2531, "away": 0.5414, "goals_over_2.5": 0.4987}

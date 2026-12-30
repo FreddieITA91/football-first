@@ -95,6 +95,36 @@ def expected_cards_v3(main, cross, fair_1x2, recent, progress):
     return means[0], means[1]
 
 
+FORM_FIELDS = ("shots", "shots_on_target", "corners", "cards", "fouls")
+FORM_GAMES, FORM_SHRINK = 15, 4
+
+
+def expected_v4(kind, base, league, fair_1x2, over25, form):
+    """Count model v4 (owner 2026-12-30): the v2/v3 mean corrected with the 1X2 and over 2.5 prices and both
+    clubs' last 15 games, home and away, on five counts. base: (home, away) v2/v3 means; league: per-side
+    means; form: {field: (home for, home against, away for, away against)} over the league's mean.
+    Eight unseen seasons, 20,231 matches: gain in log loss over the league's mean, before -> after: corners
+    0.0018 -> 0.0067, shots 0.0187 -> 0.0318, shots on target 0.0126 -> 0.0245, cards 0.0169 -> 0.0206; sides
+    stated 70% landed 69.8-71.1%."""
+    beta = PARAMS["count_v4"]["models"][kind]["beta"]
+    strength = log_ratio(fair_1x2[0], fair_1x2[2])
+    goals = math.log(over25 / (1 - over25)) - .05
+    means = []
+    for i in (0, 1):
+        s = strength if i == 0 else -strength
+        x = [1.0, 1.0 - i, math.log(base[i] / league[i]), s, s * s, goals, s * goals]
+        for field in FORM_FIELDS:
+            x += [math.log(max(form[field][2 * i], .1)), math.log(max(form[field][2 * (1 - i) + 1], .1))]
+        x.append(math.log(league[i]))
+        means.append(math.exp(min(sum(b * v for b, v in zip(beta, x)), 4.0)))
+    return means[0], means[1]
+
+
+def probabilities_v4(kind, mh, ma):
+    model = PARAMS["count_v4"]["models"][kind]
+    return markets.count_markets(kind, mh, ma, model["size"], model["total_size"])
+
+
 def probabilities(kind, mh, ma, model=None):
     return markets.count_markets(kind, mh, ma, PARAMS["count_models"][model or kind]["size"])
 
@@ -309,9 +339,16 @@ def frozen_rates(competition):
     return PARAMS["base_rates"].get(RATES_AS.get(competition, competition))
 
 
-def calibrated_all(probs, calibration=None):
-    """Calibrated probability per market key; the three 1X2 outcomes always sum to one."""
-    out = {k: calibrated(k, p, calibration) for k, p in probs.items() if 0 < p < 1}
+def count_kind(key):
+    """"corners", "cards", "shots" or "sot" for a count market key, else None."""
+    return next((part for part in key.split("_")[:2] if part in markets.COUNT_LINES), None)
+
+
+def calibrated_all(probs, calibration=None, direct=()):
+    """Calibrated probability per market key; the three 1X2 outcomes always sum to one.
+
+    direct: count kinds forecast by model v4, right as they are (the tables were fitted on v2)."""
+    out = {k: p if count_kind(k) in direct else calibrated(k, p, calibration) for k, p in probs.items() if 0 < p < 1}
     if all(k in out for k in MARKET_KEYS):
         total = sum(out[k] for k in MARKET_KEYS)
         for k in MARKET_KEYS:
@@ -340,9 +377,15 @@ MIN_QUOTE = 1.30
 MAX_EDGE = 0.10
 
 
-def playable(r, prices, recalibration, price_read):
+def shown(r, recalibration, price_read, direct):
+    """Model v4 reads are shown as they are: the corrections below were learned on the older model."""
+    return r["probability"] if count_kind(r["key"]) in direct else \
+        shown_probability(r["probability"], r["family"], recalibration, price_read=price_read)
+
+
+def playable(r, prices, recalibration, price_read, direct=()):
     """Shown probability of a read that may be the pick, or None."""
-    p = shown_probability(r["probability"], r["family"], recalibration, price_read=price_read)
+    p = shown(r, recalibration, price_read, direct)
     quote = (prices or {}).get((r["key"], r["side"]))
     if (p < no_bet_threshold(r["family"]) or r["probability"] < r["base_rate"]
             or (quote["odds"] if quote else 1 / p) < MIN_QUOTE  # Real odds when quoted, else the fair ones.
@@ -358,7 +401,7 @@ def pays(p, quote):
         and p * quote["odds"] - 1 <= MAX_EDGE
 
 
-def choose(competition, probs, rates=None, calibration=None, recalibration=None, offered=None, prices=None):
+def choose(competition, probs, rates=None, calibration=None, recalibration=None, offered=None, prices=None, direct=()):
     """Rank markets for one match. probs: market key -> raw probability. None if nothing to rank.
 
     rates: base rates to use when the frozen parameters have none for the competition.
@@ -367,7 +410,7 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None,
     if not rates:
         return None
     ranked = []
-    cal = calibrated_all(probs, calibration)
+    cal = calibrated_all(probs, calibration, direct)
     for key, p in probs.items():
         if key not in rates or not 0 < p < 1:
             continue
@@ -427,7 +470,7 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None,
                 next((r for r in ok if r["probability"] <= MAX_PICK), ok[0]))
     # First a read whose real price pays more than its probability, then the most probable one.
     good = [(pays(p, (prices or {}).get((r["key"], r["side"]))), p, r["score"], i) for i, r in enumerate(ranked)
-            for p in [playable(r, prices, recalibration, calibration is None)] if p is not None]
+            for p in [playable(r, prices, recalibration, calibration is None, direct)] if p is not None]
     if good:
         best = ranked[max(good)[3]]
     ranked.remove(best)
@@ -436,14 +479,14 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None,
     ranked = [best] + [r for r in ranked if r["probability"] >= r["base_rate"]] + \
         [r for r in ranked if r["probability"] < r["base_rate"]]
     # The cap and the ranking use the probability above; what is shown and priced is recalibrated.
-    shown = [dict(r) for r in ranked[:4]]
-    for r in shown:
+    top = [dict(r) for r in ranked[:4]]
+    for r in top:
         r["raw_probability"] = r["probability"]
         # A side read from the price keeps it (see NO_RECAL): Shin 1X2 prices at 60-90% landed within
         # a point (2017-26, 43,630 sides).
-        r["probability"] = shown_probability(r["probability"], r["family"], recalibration, price_read=calibration is None)
-    best = shown[0]
-    ranked[:4] = shown
+        r["probability"] = shown(r, recalibration, calibration is None, direct)
+    best = top[0]
+    ranked[:4] = top
     # Calibrated probability of each side, for the price check of priced outcomes.
     sides = {}
     for key, pc in cal.items():
