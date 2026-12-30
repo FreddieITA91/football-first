@@ -15,14 +15,16 @@ MULTIGOL = ((1, 2), (1, 3), (1, 4), (1, 5), (2, 3), (2, 4), (2, 5), (2, 6),
             (3, 4), (3, 5), (3, 6), (4, 6))
 TEAM_LINES = (0.5, 1.5, 2.5)
 TEAM_MULTIGOL = ((1, 2), (1, 3), (2, 3))
-CORNER_LINES = (7.5, 8.5, 9.5, 10.5, 11.5)
-TEAM_CORNER_LINES = (3.5, 4.5, 5.5)
-CARD_LINES = (2.5, 3.5, 4.5, 5.5)
-TEAM_CARD_LINES = (1.5, 2.5)
-SHOT_LINES = (20.5, 22.5, 24.5, 26.5)
-TEAM_SHOT_LINES = (9.5, 11.5, 13.5)
-SOT_LINES = (6.5, 7.5, 8.5, 9.5)
-TEAM_SOT_LINES = (2.5, 3.5, 4.5)
+# Wide enough to hold the bookmaker's main line of any match (owner 2026-12-30: with 29.6 shots expected the
+# lines stopped at 26.5). The page shows the ones around the expected count.
+CORNER_LINES = tuple(n + .5 for n in range(5, 15))
+TEAM_CORNER_LINES = tuple(n + .5 for n in range(1, 10))
+CARD_LINES = tuple(n + .5 for n in range(1, 8))
+TEAM_CARD_LINES = tuple(n + .5 for n in range(0, 5))
+SHOT_LINES = tuple(n + .5 for n in range(16, 38))
+TEAM_SHOT_LINES = tuple(n + .5 for n in range(4, 25))
+SOT_LINES = tuple(n + .5 for n in range(4, 15))
+TEAM_SOT_LINES = tuple(n + .5 for n in range(0, 10))
 # Market key prefix -> (match lines, team lines). "sot" is shots on target.
 COUNT_LINES = {"corners": (CORNER_LINES, TEAM_CORNER_LINES), "cards": (CARD_LINES, TEAM_CARD_LINES),
                "shots": (SHOT_LINES, TEAM_SHOT_LINES), "sot": (SOT_LINES, TEAM_SOT_LINES)}
@@ -258,10 +260,11 @@ def total_distribution(kind, mh, ma, size, ph, pa):
     return total
 
 
-def count_markets(kind, mh, ma, size=None):
+def count_markets(kind, mh, ma, size=None, total_size=None):
+    """total_size: dispersion of the match total when the model measured it (count model v4)."""
     size = COUNT_MODEL[kind]["size"] if size is None else size
     ph, pa = negative_binomial(mh, size), negative_binomial(ma, size)
-    total = total_distribution(kind, mh, ma, size, ph, pa)
+    total = negative_binomial(mh + ma, total_size) if total_size else total_distribution(kind, mh, ma, size, ph, pa)
     lines, team = COUNT_LINES[kind]
     out = {f"{kind}_over_{label(t)}": sum(total[int(t) + 1:]) for t in lines}
     for side, dist in (("home", ph), ("away", pa)):

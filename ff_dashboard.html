@@ -322,8 +322,9 @@ function statLines(r) {
   const out = [], sp = r.exp_split || {};
   if (r.xg_home != null) out.push(["⚽ Gol", r.xg_home, r.xg_away, null]);
   [["shots", "🎯 Tiri totali"], ["sot", "🥅 Tiri in porta"], ["corners", "🚩 Calci d'angolo"], ["cards", "🟨 Cartellini"]]
-    .forEach(([k, n]) => { if (sp[k]) out.push([n, sp[k][0], sp[k][1], NB[k], (D.total_rho || {})[k]]); });
-  return out.map(([name, h, a, k, rho]) => {
+    .forEach(([k, n]) => { if (sp[k]) out.push([n, sp[k][0], sp[k][1], NB[k], (D.total_rho || {})[k], (r.count_v4 || []).includes(k) ? (D.count_v4 || {})[k] : null]); });
+  return out.map(([name, h, a, k, rho, v4]) => {
+    if (v4) return {name, h, a, t: h + a, rh: range(dist(h, v4.size)), ra: range(dist(a, v4.size)), rt: range(dist(h + a, v4.total_size))};
     const dh = dist(h, k), da = dist(a, k), vh = h + h * h / k, va = a + a * a / k;
     // Corners and shots: the two sides move against each other, as in the engine (ff_daily_markets.TOTAL_RHO).
     const extra = rho ? vh + va + 2 * rho * Math.sqrt(vh * va) - h - a : 0;
@@ -356,28 +357,46 @@ function lineFamily(key, yes) {
   if (/^sot_/.test(key) || (/_sot_/.test(key) && !yes)) return "Tiri in porta";
   return null;
 }
-function lineChip(key, p) {
+// The five lines around the expected count, where the bookmaker's own line usually is (owner 2026-12-30).
+function central(keys, Lp) {
+  if (keys.length <= 5 || /goals_|^(home|away)_over_/.test(keys[0])) return keys;
+  const step = /shots_over/.test(keys[0]) ? 2 : 1;
+  const mid = keys.reduce((b, k, i) => Math.abs(Lp[k] - .5) < Math.abs(Lp[keys[b]] - .5) ? i : b, 0);
+  return [-2, -1, 0, 1, 2].map(d => keys[mid + d * step]).filter(Boolean);
+}
+function lineChip(key, p, odds) {
   const yes = p >= .5, line = key.split("_").pop(), side = yes ? "yes" : "no", q = yes ? p : 1 - p;
   const c = MCAL[`${key}|${side}`], fam = lineFamily(key, yes), top = D.max_pick || .85;
+  const o = odds && odds[key] && odds[key][yes ? 0 : 1], need = Math.max((1 + (D.value_margin ?? .07)) / q, 1.3);
+  const pays = o && o >= need && q * o - 1 <= (D.max_edge || .1);
   const good = fam && q >= thr(fam) && q <= top, sure = fam && q > top;
   const tip = `quota equa ${num(1 / q)} · ` + (c ? `storico motore su questa linea: dichiarato ${pct(c.pred)}, preso ${pct(c.hit)} (${c.n} partite)` : "storico insufficiente");
-  return `<span class="lc ${good ? "good" : sure ? "" : "weak"}" title="${esc(tip)}">${yes ? "O" : "U"}${line} <b>${pct(q)}</b>${good ? " ✓" : ""}</span>`;
+  return `<span class="lc ${good ? "good" : sure ? "" : "weak"}" title="${esc(tip)}">${yes ? "O" : "U"}${line} <b>${pct(q)}</b>${o ? ` · q ${num(o)}${pays ? " 💶" : ""}` : ""}${good ? " ✓" : ""}</span>`;
+}
+// How the count model did on matches it had never seen: stated against landed, every line (ff_daily_selection.json).
+function countCheck(r, mode) {
+  const V = D.count_v4 || {}, set = mode === "teams" ? "sq" : "tot";
+  if (!(r.count_v4 || []).length) return `<p class="small">Tiri, angoli e cartellini: stime del modello precedente o storico della stagione insufficiente, meno precise.</p>`;
+  const row = ([k, n]) => V[k] ? `<tr><td>${n}</td>${V[k].checked[set].slice(1, 4).map(b => `<td class="n">${pct(b[0])} → <b>${pct(b[1])}</b></td>`).join("")}</tr>` : "";
+  return `<details class="small"><summary>Quanto sono attendibili queste percentuali?</summary>
+    <table class="dt"><tr><th></th><th class="n" colspan="3">detto → uscito davvero</th></tr>${[["shots", "🎯 Tiri"], ["sot", "🥅 In porta"], ["corners", "🚩 Angoli"], ["cards", "🟨 Cartellini"]].map(row).join("")}</table>
+    <p class="small">20.231 partite di otto stagioni mai viste dal modello. Un 73% vuol dire che fallisce circa una volta su quattro: la singola partita non dice se la stima è giusta. Gli angoli totali sono i meno prevedibili: cambiano poco da una partita all'altra e il resto è caso.</p></details>`;
 }
 function linesBox(r, mode) {
   const Lp = r.lines || {}; if (!Object.keys(Lp).length) return "";
   const pick = (re) => Object.keys(Lp).filter(k => re.test(k)).sort((a, b) => parseFloat(a.split("_").pop()) - parseFloat(b.split("_").pop()));
   const rowsH = LINE_KINDS.map(([name, tot, team]) => {
     if (mode === "teams") {
-      const side = s => pick(new RegExp(`^${s}${team.replace(/\./g, "\\.")}\\d`)).map(k => lineChip(k, Lp[k])).join("");
+      const side = s => central(pick(new RegExp(`^${s}${team.replace(/\./g, "\\.")}\\d`)), Lp).map(k => lineChip(k, Lp[k])).join("");
       const h = side("home"), a = side("away");
       return h || a ? `<tr><td>${name}</td><td>${h || "–"}</td><td>${a || "–"}</td></tr>` : "";
     }
-    const t = pick(new RegExp(`^${tot}\\d`)).map(k => lineChip(k, Lp[k])).join("");
+    const t = central(pick(new RegExp(`^${tot}\\d`)), Lp).map(k => lineChip(k, Lp[k], r.count_odds)).join("");
     return t ? `<tr><td>${name}</td><td>${t}</td></tr>` : "";
   }).join("");
   if (!rowsH) return "";
   return `<h4>Probabilità per linea</h4><table class="dt lines">${mode === "teams" ? `<tr><th></th><th>${esc(r.home)}</th><th>${esc(r.away)}</th></tr>` : ""}${rowsH}</table>
-    <p class="small"><span class="lc good">✓ verde</span> = linea che la strategia può giocare, fra la soglia (${pct(NO_BET)}, gol squadra ${pct(thr("Gol squadra"))}) e ${pct(D.max_pick || .85)}; <span class="lc">bianco</span> = oltre ${pct(D.max_pick || .85)}: quasi certa, ma la quota paga troppo poco; <span class="lc weak">grigio</span> = sotto soglia, o mercato solo di analisi (tiri totali, angoli, cartellini, over tiri in porta di squadra). Una percentuale alta non è un vantaggio: su una linea bassa l'over esce quasi sempre e la quota lo sconta.</p>`;
+    <p class="small"><span class="lc good">✓ verde</span> = linea che la strategia può giocare, fra la soglia (${pct(NO_BET)}, gol squadra ${pct(thr("Gol squadra"))}) e ${pct(D.max_pick || .85)}; <span class="lc">bianco</span> = oltre ${pct(D.max_pick || .85)}: quasi certa, ma la quota paga troppo poco; <span class="lc weak">grigio</span> = sotto soglia, o mercato solo di analisi (tiri totali, angoli, cartellini, over tiri in porta di squadra). Una percentuale alta non è un vantaggio: su una linea bassa l'over esce quasi sempre e la quota lo sconta. Tiri, angoli e cartellini: le cinque linee intorno al valore atteso, dove di solito sta quella del bookmaker.${r.count_odds ? " <b>q</b> = quota vista dal motore; 💶 = paga più della stima, vantaggio non ancora dimostrato." : ""}</p>${countCheck(r, mode)}`;
 }
 // The picks shown: the engine's reads at or above the threshold, most probable first, at most two.
 function picksOf(r) {

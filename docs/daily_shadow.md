@@ -1459,3 +1459,17 @@ Motore rifatto girare su 29.896 partite 2015-27 con le sole informazioni disponi
   Perciò `MAX_EDGE` 10%: un vantaggio più grande è trattato come errore, non come occasione.
 - **Conferma pre-partita.** `keep_morning_pick` tiene la scelta del mattino solo se era giocabile (`playable`): altrimenti
   vale quella ricalcolata con le quote della sera.
+
+## Tiri, angoli e cartellini: modello v4 (2026-12-30, owner)
+
+- **Modello.** `expected_v4` corregge la media v2/v3 con i prezzi 1X2 e over 2,5 e con le ultime 15 gare delle due squadre
+  (fatti e concessi: tiri, tiri in porta, angoli, cartellini, falli). Totale di partita con dispersione propria. Vale quando
+  ci sono storico di stagione e prezzi; altrimenti resta il modello precedente e la pagina lo dice.
+- **Prova** (`audit/strategies_2026_12_29/counts_v4.py`): otto stagioni previste solo con le precedenti, 20.231 partite.
+  Guadagno di log loss sulla media del campionato, prima -> dopo: angoli 0,0018 -> 0,0067, tiri 0,0187 -> 0,0318, tiri in
+  porta 0,0126 -> 0,0245, cartellini 0,0169 -> 0,0206. Dichiarato 70%: uscito 69,8-71,1%.
+- **Live** (145 partite ricalcolate dal motore): Brier angoli 0,2193 -> 0,2155, tiri 0,1626 -> 0,1615, tiri in porta
+  0,1920 -> 0,1916, cartellini 0,2080 -> 0,2104 (peggio, campione piccolo).
+- **Limite.** Gli angoli totali restano poco prevedibili: correlazione fra stima e uscito 0,16.
+- **Linee.** Coprono ora tutta la fascia; la pagina mostra le cinque intorno al valore atteso, con la quota degli angoli se
+  c'è. Le letture v4 non passano dalle tabelle a decili né dalle ricalibrazioni, stimate sul modello precedente.

@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import timedelta
 import math
+import re
 from statistics import mean, median
 
 from ff_model import probabilities
@@ -366,7 +367,47 @@ def season_games(history, fixture, now, stamp, team):
                and stamp(r["observed_at"]) <= now and r["match_id"] != fixture["match_id"])
 
 
-def secondary(fixture, history, now, stamp, matrix, source, fair=None):
+def team_form(history, fixture, now, stamp, stats):
+    """{field: (home for, home against, away for, away against)}: both clubs' last games in this competition
+    and season, all venues, shrunk and divided by the league's per-side mean. None if a count is missing."""
+    out = {}
+    for field in select.FORM_FIELDS:
+        if stats.get(field) is None:
+            return None
+        level = sum(stats[field]["league"]) / 2
+        row = []
+        for club in (fixture["home"], fixture["away"]):
+            played = sorted((r for r in history if r["competition"] == fixture["competition"]
+                             and r["season"] == fixture["season"] and club in (r["home"], r["away"])
+                             and stamp(r["final_at"]) < now and stamp(r["observed_at"]) <= now
+                             and r["match_id"] != fixture["match_id"]), key=lambda r: stamp(r["final_at"]), reverse=True)
+            pairs = []
+            for r in played:
+                values = sorted((m for m in r.get("tactical", []) if field in m["metrics"] and stamp(m["observed_at"]) <= now),
+                                key=lambda m: m.get("provider") != "football-data-co-uk")  # As league_counts().
+                if values:
+                    h, a = values[0]["metrics"][field]
+                    pairs.append((h, a) if r["home"] == club else (a, h))
+                if len(pairs) == select.FORM_GAMES:
+                    break
+            for side in (0, 1):
+                row.append((sum(p[side] for p in pairs) + select.FORM_SHRINK * level)
+                           / (len(pairs) + select.FORM_SHRINK) / level)
+        out[field] = tuple(row)
+    return out
+
+
+def count_odds(rows, fixture, now, stamp):
+    """Latest consensus [over, under] odds of the corner lines, for the page only: {engine key: [over, under]}."""
+    out = {}
+    for r in sorted(rows, key=lambda r: stamp(r["observed_at"])):
+        m = re.fullmatch(r"CORNERS(\d+\.5)_FT", str(r.get("market")))
+        if m and r["match_id"] == fixture["match_id"] and now - timedelta(hours=LINE_HOURS) <= stamp(r["observed_at"]) <= now:
+            out[f"corners_over_{m.group(1)}"] = r["decimal"]
+    return out
+
+
+def secondary(fixture, history, now, stamp, matrix, source, fair=None, over=None):
     """Goal lines, multigol, team goals, BTTS, corners, cards, shots and shots on target.
 
     Counts use the v2 regression when the cross-signal is available (ff_daily_select);
@@ -381,6 +422,7 @@ def secondary(fixture, history, now, stamp, matrix, source, fair=None):
     stats = {}
     for field in ("corners", "cards", "shots", "shots_on_target", "fouls"):
         stats[field] = venue_stat(history, fixture, now, stamp, field)
+    form = team_form(history, fixture, now, stamp, stats) if fair and over else None
     for kind, (field, cross_field) in select.FIELDS.items():
         main, cross = stats[field], stats[cross_field]
         if main is None:
@@ -405,6 +447,9 @@ def secondary(fixture, history, now, stamp, matrix, source, fair=None):
         else:
             out[kind] = None
             continue
+        if form and model in ("v2", "v3"):
+            mh, ma = select.expected_v4(kind, (mh, ma), main["league"], fair, over, form)
+            probs, model = select.probabilities_v4(kind, mh, ma), "v4"
         out[kind] = {"provider": main["provider"], "venue_counts": main["counts"], "league_matches": main["league_n"],
                      "expected": [mh, ma], "probabilities": probs, "model": model}
     fouls = stats["fouls"]
@@ -430,7 +475,8 @@ def selection(fixture, extra, one_x_two, fair, prices, history=(), now=None, sta
                   and stamp(h["final_at"]) <= now]
         derived = select.derived_rates(scores)
     tables = cup.CALIBRATION if derived is not None and extra.get("goals_source") == "cup_profile" else None
-    ranked = select.choose(fixture["competition"], probs, derived, tables, offered=offered(prices), prices=prices)
+    ranked = select.choose(fixture["competition"], probs, derived, tables, offered=offered(prices), prices=prices,
+                           direct={k for k in select.FIELDS if (extra.get(k) or {}).get("model") == "v4"})
     expected = {k: extra[k]["expected"] for k in select.FIELDS if extra.get(k)}
     if "expected_fouls" in extra:
         expected["fouls"] = extra["expected_fouls"]
@@ -465,7 +511,8 @@ def market_only(fixture, history, prices, odds, now, stamp):
     priced = market_total(odds, fixture, now, stamp)
     over = over if priced is None else priced
     implied = markets.score_matrix(*markets.implied_rates(normalized[0], normalized[2], priced, MARKET_RHO), MARKET_RHO)
-    extra = secondary(fixture, history, now, stamp, implied, "market_implied", normalized)
+    extra = secondary(fixture, history, now, stamp, implied, "market_implied", normalized, priced)
+    extra["count_odds"] = count_odds(odds, fixture, now, stamp)
     one_x_two = {k: normalized[i] for i, k in enumerate(OUTCOMES)}
     extra["selection"] = selection(fixture, extra, one_x_two, normalized, best_prices(odds, fixture, now, stamp),
                                    history, now, stamp, market_view(odds, fixture, now, stamp))
@@ -607,7 +654,8 @@ def _forecast(fixture, history, odds, signals, now, stamp):
     else:
         matrix, source = base_matrix, "base"
     fair = normalized if prices else None
-    extra = secondary(fixture, history, now, stamp, matrix, source, fair)
+    extra = secondary(fixture, history, now, stamp, matrix, source, fair, diagnostics.get("over25_market"))
+    extra["count_odds"] = count_odds(odds, fixture, now, stamp)
     one_x_two = profiles["market"] if prices else model
     extra["selection"] = selection(fixture, extra, one_x_two, fair, best_prices(odds, fixture, now, stamp),
                                    history, now, stamp, market_view(odds, fixture, now, stamp))

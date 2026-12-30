@@ -223,6 +223,8 @@ def fill(row, p):
         row["combos"] = markets.get("combos") or None  # Combos to check on bet365 (owner 2026-12-21).
         row["lines"] = {k: round(v, 3) for k, v in all_probabilities(markets).items()
                         if not k.startswith(("multigol", "home_multigol", "away_multigol"))}
+        row["count_v4"] = [k for k in FIELDS_KIND if (markets.get(k) or {}).get("model") == "v4"]
+        row["count_odds"] = markets.get("count_odds") or None
         row["alts"] = [{**why(a), "market_p": market_prob(a["key"], a["side"], mk)} for a in alts[:3]]
         mv = sel.get("market_view")
         if mv:
@@ -1004,6 +1006,8 @@ def build(state, out_dir, now, runs=None):
                                    for k, v in ff_markets.COMBOS.items()},
                         "history": ((auto or {}).get("history") or [])[-12:]},
             "total_rho": ff_markets.TOTAL_RHO, "max_pick": round(1 / select.MIN_QUOTE, 3), "max_edge": select.MAX_EDGE, "value_margin": select.PARAMS["value_rule"]["margin"],
+            "count_v4": {k: {"size": v["size"], "total_size": v["total_size"], "checked": v["checked"]}
+                         for k, v in select.PARAMS["count_v4"]["models"].items()},
             "nb_size": {k: v["size"] for k, v in select.PARAMS["count_models"].items() if k in FIELDS_KIND},
             "coverage": coverage(state, daily, rows), "clv": clv_summary(rows),
             "revisions": revision_stats(rows), "bankroll": bankroll(rows),
