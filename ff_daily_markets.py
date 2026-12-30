@@ -236,13 +236,32 @@ def expected_counts(venue, league, kind):
             w * (venue[2] + venue[3]) / 2 + (1 - w) * la)
 
 
-def count_markets(kind, mh, ma, size=None):
-    size = COUNT_MODEL[kind]["size"] if size is None else size
-    ph, pa = negative_binomial(mh, size), negative_binomial(ma, size)
+# Correlation between the two teams' corners and shots around their means (owner review 2026-12-30): one
+# side attacks at the other's expense, so the total varies less than two independent counts. Chosen on
+# 2015-20 (12,294 matches), checked on 2020-26 (16,645): over 7.5 corners stated 70.3% -> 73.1%, landed 73.6%;
+# over 20.5 shots 72.2% -> 74.7%, landed 76.1%; Brier better in both periods and in 2026-27. Cards (+0.19)
+# and shots on target (-0.02) did not improve on 2015-20 and stay independent.
+TOTAL_RHO = {"corners": -0.20, "shots": -0.20}
+
+
+def total_distribution(kind, mh, ma, size, ph, pa):
+    """P(total = k) of a two-sided count: negative binomial with the correlated variance, else independent."""
+    rho = TOTAL_RHO.get(kind)
+    if rho:
+        vh, va = mh + mh * mh / size, ma + ma * ma / size
+        extra = vh + va + 2 * rho * math.sqrt(vh * va) - (mh + ma)
+        return negative_binomial(mh + ma, (mh + ma) ** 2 / extra if extra > 1e-6 else math.inf)
     total = [0.0] * (2 * len(ph))
     for x, p in enumerate(ph):
         for y, q in enumerate(pa):
             total[x + y] += p * q
+    return total
+
+
+def count_markets(kind, mh, ma, size=None):
+    size = COUNT_MODEL[kind]["size"] if size is None else size
+    ph, pa = negative_binomial(mh, size), negative_binomial(ma, size)
+    total = total_distribution(kind, mh, ma, size, ph, pa)
     lines, team = COUNT_LINES[kind]
     out = {f"{kind}_over_{label(t)}": sum(total[int(t) + 1:]) for t in lines}
     for side, dist in (("home", ph), ("away", pa)):

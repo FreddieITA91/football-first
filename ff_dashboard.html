@@ -322,9 +322,12 @@ function statLines(r) {
   const out = [], sp = r.exp_split || {};
   if (r.xg_home != null) out.push(["⚽ Gol", r.xg_home, r.xg_away, null]);
   [["shots", "🎯 Tiri totali"], ["sot", "🥅 Tiri in porta"], ["corners", "🚩 Calci d'angolo"], ["cards", "🟨 Cartellini"]]
-    .forEach(([k, n]) => { if (sp[k]) out.push([n, sp[k][0], sp[k][1], NB[k === "cards" ? "cards" : k]]); });
-  return out.map(([name, h, a, k]) => {
-    const dh = dist(h, k), da = dist(a, k), dt = sumDist(dh, da);
+    .forEach(([k, n]) => { if (sp[k]) out.push([n, sp[k][0], sp[k][1], NB[k], (D.total_rho || {})[k]]); });
+  return out.map(([name, h, a, k, rho]) => {
+    const dh = dist(h, k), da = dist(a, k), vh = h + h * h / k, va = a + a * a / k;
+    // Corners and shots: the two sides move against each other, as in the engine (ff_daily_markets.TOTAL_RHO).
+    const extra = rho ? vh + va + 2 * rho * Math.sqrt(vh * va) - h - a : 0;
+    const dt = rho ? dist(h + a, extra > 1e-6 ? (h + a) ** 2 / extra : null) : sumDist(dh, da);
     return {name, h, a, t: h + a, rh: range(dh), ra: range(da), rt: range(dt)};
   });
 }
@@ -340,15 +343,25 @@ function dataTab(r, mode) {
       L.map(x => `<tr><td>${x.name}</td><td class="n"><b>${num(x.t, 1)}</b></td><td class="n">${fmtR(x.rt)}</td><td class="n small">${pct(x.rt && x.rt.cov)}</td></tr>`).join("") + "</table>";
   return seg + tbl + linesBox(r, mode) + `<p class="small">Range: dal 20° all'80° percentile della distribuzione del motore (circa 2 partite su 3 finiscono lì dentro). I tiri totali comprendono quelli in porta.</p>` + scoresLine(r);
 }
-// Line probabilities of the engine; green = on that market and side the engine has proved reliable
-// (settled live forecasts: landed at least as often as stated), owner 2026-12-20.
+// Line probabilities of the engine; green = the strategy plays that market and the estimate is between the
+// family's threshold and the pick cap (owner 2026-12-30). Until then green meant "landed at least as often as
+// stated so far", which on eleven seasons said almost nothing about the matches that followed.
 const LINE_KINDS = [["⚽ Gol", "goals_over_", "_over_", /^(home|away)_over_/], ["🎯 Tiri totali", "shots_over_", "_shots_over_"],
   ["🥅 Tiri in porta", "sot_over_", "_sot_over_"], ["🚩 Angoli", "corners_over_", "_corners_over_"], ["🟨 Cartellini", "cards_over_", "_cards_over_"]];
+// Family of a line the strategy may pick, or null: corners, cards, total shots and a team's shots-on-target
+// overs (the bookmaker's line is one higher) are never picked (ff_daily_select.choose).
+function lineFamily(key, yes) {
+  if (/^goals_/.test(key)) return "Over/Under gol";
+  if (/^(home|away)_over_/.test(key)) return "Gol squadra";
+  if (/^sot_/.test(key) || (/_sot_/.test(key) && !yes)) return "Tiri in porta";
+  return null;
+}
 function lineChip(key, p) {
   const yes = p >= .5, line = key.split("_").pop(), side = yes ? "yes" : "no", q = yes ? p : 1 - p;
-  const c = MCAL[`${key}|${side}`], good = c && c.hit >= c.pred - .01;
-  const tip = c ? `storico motore su questa linea: dichiarato ${pct(c.pred)}, preso ${pct(c.hit)} (${c.n} partite)` : "storico insufficiente";
-  return `<span class="lc ${good ? "good" : c ? "weak" : ""}" title="${esc(tip)}">${yes ? "O" : "U"}${line} <b>${pct(q)}</b>${good ? " ✓" : ""}</span>`;
+  const c = MCAL[`${key}|${side}`], fam = lineFamily(key, yes), top = D.max_pick || .85;
+  const good = fam && q >= thr(fam) && q <= top, sure = fam && q > top;
+  const tip = `quota equa ${num(1 / q)} · ` + (c ? `storico motore su questa linea: dichiarato ${pct(c.pred)}, preso ${pct(c.hit)} (${c.n} partite)` : "storico insufficiente");
+  return `<span class="lc ${good ? "good" : sure ? "" : "weak"}" title="${esc(tip)}">${yes ? "O" : "U"}${line} <b>${pct(q)}</b>${good ? " ✓" : ""}</span>`;
 }
 function linesBox(r, mode) {
   const Lp = r.lines || {}; if (!Object.keys(Lp).length) return "";
@@ -364,7 +377,7 @@ function linesBox(r, mode) {
   }).join("");
   if (!rowsH) return "";
   return `<h4>Probabilità per linea</h4><table class="dt lines">${mode === "teams" ? `<tr><th></th><th>${esc(r.home)}</th><th>${esc(r.away)}</th></tr>` : ""}${rowsH}</table>
-    <p class="small"><span class="lc good">✓ verde</span> = su quella linea e quel lato il motore si è dimostrato attendibile (preso almeno quanto dichiarato); <span class="lc weak">grigio</span> = preso meno del dichiarato; senza colore = storico insufficiente.</p>`;
+    <p class="small"><span class="lc good">✓ verde</span> = linea che la strategia può giocare, fra la soglia (${pct(NO_BET)}, gol squadra ${pct(thr("Gol squadra"))}) e ${pct(D.max_pick || .85)}; <span class="lc">bianco</span> = oltre ${pct(D.max_pick || .85)}: quasi certa, ma la quota paga troppo poco; <span class="lc weak">grigio</span> = sotto soglia, o mercato solo di analisi (tiri totali, angoli, cartellini, over tiri in porta di squadra). Una percentuale alta non è un vantaggio: su una linea bassa l'over esce quasi sempre e la quota lo sconta.</p>`;
 }
 // The picks shown: the engine's reads at or above the threshold, most probable first, at most two.
 function picksOf(r) {

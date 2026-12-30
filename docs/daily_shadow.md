@@ -1431,3 +1431,16 @@ Il margine atteso sulle vittorie secche resta circa -3% (misurato sulla chiusura
 **Miglior quota fra tutti i bookmaker**: la favorita (da 50%) quando la quota massima supera quella equa ha reso +5,0% / +3,6%,
 unico risultato positivo in entrambe le metà. Richiede molti conti aperti; dal 2025 la fonte raccoglie meno bookmaker e i casi
 scendono da circa 600 a 55 a stagione. Non adottata.
+
+## Probabilità per linea (2026-12-30, owner)
+
+Motore rifatto girare su 29.896 partite 2015-27 con le sole informazioni disponibili prima di ogni partita
+(`audit/strategies_2026_12_29/lines.py`), più 38.377 partite per i gol letti dalle quote.
+
+- **Gli over non sono gonfiati.** Gol: stima e uscito entro 2 punti su ogni linea in tutti i periodi. Conteggi: gli over
+  escono in media 1-2 punti più spesso del dichiarato, gli under 1-3 punti meno. Le percentuali sono alte perché le linee sono basse.
+- **Totali di angoli e tiri.** Le due squadre sono correlate in negativo (-0,17/-0,19): `TOTAL_RHO = -0.20` stringe la
+  distribuzione del totale. Le linee basse salgono di 2-3 punti, le più alte scendono di circa 1. Cartellini e tiri in porta invariati.
+- **Verde.** Prima indicava «finora uscito almeno quanto dichiarato»: sulle partite successive le linee verdi hanno
+  reso +0,7 punti e le grigie -0,8, troppo poco per chiamarle attendibili. Ora indica una linea che la strategia può
+  giocare, fra la soglia di famiglia e `MAX_PICK`.

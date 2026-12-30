@@ -72,6 +72,15 @@ class CountMarkets(unittest.TestCase):
         lines = [c[f"corners_over_{mk.label(t)}"] for t in mk.CORNER_LINES]
         self.assertEqual(lines, sorted(lines, reverse=True))
         self.assertIn("home_corners_over_4.5", c)
+        ind = [0.0] * 200
+        side = [mk.negative_binomial(m, mk.COUNT_MODEL["corners"]["size"]) for m in (5.5, 4.5)]
+        for x, p in enumerate(side[0]):
+            for y, q in enumerate(side[1]):
+                ind[min(x + y, 199)] += p * q
+        self.assertGreater(c["corners_over_7.5"], sum(ind[8:]))  # Narrower total: the sides are negatively correlated.
+        self.assertLess(c["corners_over_11.5"], sum(ind[12:]))
+        tot = mk.total_distribution("corners", 5.5, 4.5, mk.COUNT_MODEL["corners"]["size"], *side)
+        self.assertAlmostEqual(sum(k * v for k, v in enumerate(tot)), 10.0, places=3)
         d = mk.count_markets("cards", 2.0, 2.4)
         self.assertIn("cards_over_4.5", d)
         self.assertIn("away_cards_over_1.5", d)

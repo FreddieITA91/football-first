@@ -142,8 +142,8 @@ def calibrated(key, p, tables=None):
     pick Brier gain 0.0508 -> 0.0543 (difference 95% CI +0.0008..+0.0062). The step version gave
     every probability of a decile the same value (six picks at 57% on one evening).
     """
-    if tables is None and family(key) in PRICE_FAMILIES:
-        return p
+    if tables is None and (family(key) in PRICE_FAMILIES or key.split("_")[0] in markets.TOTAL_RHO):
+        return p  # Match totals of corners and shots: their tables were fitted before TOTAL_RHO.
     tables = tables if tables is not None else PARAMS["calibration"]
     row = tables.get(key)
     if not row or row[min(int(p * 10), 9)] is None:
