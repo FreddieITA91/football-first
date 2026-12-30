@@ -1002,6 +1002,7 @@ def build(state, out_dir, now, runs=None):
                         "combos": {k: {"label": v[0], "prior": v[2], "now": ff_markets.combo_shift(k)}
                                    for k, v in ff_markets.COMBOS.items()},
                         "history": ((auto or {}).get("history") or [])[-12:]},
+            "total_rho": ff_markets.TOTAL_RHO, "max_pick": select.MAX_PICK,
             "nb_size": {k: v["size"] for k, v in select.PARAMS["count_models"].items() if k in FIELDS_KIND},
             "coverage": coverage(state, daily, rows), "clv": clv_summary(rows),
             "revisions": revision_stats(rows), "bankroll": bankroll(rows),
