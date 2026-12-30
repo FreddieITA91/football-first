@@ -11,8 +11,10 @@ Every Sunday night, after the results are in, the engine refits on its own settl
 
 Families read from the price (1X2, goals, team goals, BTTS) take no shift (owner review 2026-12-29).
 
-A new shift is kept only if, refitted without the last HOLD_DAYS (14) days, it predicts those days at
-least as well as the one in use (log loss); otherwise the previous one stays. Every run, kept or
+A family has no shift until it has MIN_FAMILY settled live picks. A new shift is kept only if, refitted
+without the last HOLD_DAYS (14) days, it predicts those days clearly better than the one in use (log loss
+gain above its one-sided 90% margin); otherwise the previous one stays. Owner 2026-12-30: at 60 picks shots
+on target had gone up 2 points on a gain of 0.0001, against the season replay (62.6% landed for 67.9%). Every run, kept or
 not, is logged in the file's history (shown on the page and in the Sunday Telegram report).
 The models' frozen parameters (counts, base rates, reliability) are never touched here.
 
@@ -36,7 +38,7 @@ FILE = "recalibration-auto.json"
 SHRINK = 150        # Pseudo-picks behind "no live shift".
 STEP = 0.10         # Largest weekly move of a family shift (logit; about 2 points at 70%).
 LIMIT = 0.50        # Largest shift overall (about 10 points at 70%).
-MIN_FAMILY = 20     # Settled live picks before a family's shift moves.
+MIN_FAMILY = 150    # Settled live picks before a family has a shift at all (20 until 2026-12-30).
 HOLD_DAYS = 14
 MIN_HOLD = 30       # Recent picks needed to judge a new shift.
 MIN_TRAIN = 50      # Older picks needed to fit the shift that is judged.
@@ -63,6 +65,13 @@ def load(folder):
 def logit(p):
     p = min(max(p, 1e-6), 1 - 1e-6)
     return math.log(p / (1 - p))
+
+
+def active_shift(data):
+    """Saved shifts still in use: families not read from the price, with MIN_FAMILY picks at the last refit."""
+    fams = (((data or {}).get("history") or [{}])[-1] or {}).get("families") or {}
+    return {k: v for k, v in ((data or {}).get("shift") or {}).items()
+            if not select.auto_exempt(k) and (fams.get(k) or {}).get("n", 0) >= MIN_FAMILY}
 
 
 def picks(db_path, rules, now):
@@ -143,7 +152,7 @@ def combo_fit(rows, previous):
 
 def apply(data):
     """Install a loaded auto-recalibration in the engine: family shifts, thresholds and combo corrections."""
-    select.use_auto(data)
+    select.use_auto({**data, "shift": active_shift(data)} if isinstance(data, dict) else data)
     markets.use_combo_shift((data or {}).get("combo_shift"))
 
 
@@ -157,13 +166,20 @@ def logloss(rows, shift):
     return sum(-math.log(min(max(prob(x, shift) if x["hit"] else 1 - prob(x, shift), 1e-9), 1)) for x in rows) / len(rows)
 
 
+def clear_gain(rows, old, new):
+    """The new shift beats the old one on these picks beyond a one-sided 90% margin (paired log loss)."""
+    d = [logloss([x], old) - logloss([x], new) for x in rows]
+    n, mean = len(d), sum(d) / len(d)
+    return mean > Z * math.sqrt(sum((v - mean) ** 2 for v in d) / (n - 1) / n) and mean > 1e-9
+
+
 def best_shift(rows, fam):
     """Family shift with the lowest log loss on these picks (grid of 0.01 within LIMIT)."""
     grid = [i / 100 for i in range(-int(LIMIT * 100), int(LIMIT * 100) + 1)]
     return min(grid, key=lambda d: (logloss(rows, {fam: d}), abs(d)))
 
 
-def fit(rows, previous):
+def fit(rows, previous, least=MIN_FAMILY):
     """New shift per family: shrunk live target, at most STEP from the previous value."""
     out = dict(previous)
     fams = {}
@@ -171,7 +187,7 @@ def fit(rows, previous):
         if not select.auto_exempt(x["family"]):
             fams.setdefault(x["family"], []).append(x)
     for fam, L in fams.items():
-        if len(L) < MIN_FAMILY:
+        if len(L) < least:
             continue
         target = best_shift(L, fam) * len(L) / (len(L) + SHRINK)
         prev = previous.get(fam, 0.0)
@@ -238,21 +254,28 @@ def update(folder, now, day, rules=None, rows=None, combos=None):
     combos = [x for x in combos if x["date"] <= day]
     rows = [x for x in rows if x["date"] <= day]
     old_shift = {k: float(v) for k, v in (current.get("shift") or {}).items()}
-    prev_shift = {k: v for k, v in old_shift.items() if not select.auto_exempt(k)}
+    prev_shift = active_shift(current)
     prev_thr = {k: float(v) for k, v in (current.get("thresholds") or {}).items()}
     cut = (date.fromisoformat(day) - timedelta(days=HOLD_DAYS - 1)).isoformat()
-    train, test = [x for x in rows if x["date"] < cut], [x for x in rows if x["date"] >= cut]
+    counts = {}
+    for x in rows:
+        counts[x["family"]] = counts.get(x["family"], 0) + 1
+    # Only the picks a shift can move judge it.
+    own = [x for x in rows if not select.auto_exempt(x["family"]) and counts[x["family"]] >= MIN_FAMILY]
+    train, test = [x for x in own if x["date"] < cut], [x for x in own if x["date"] >= cut]
     cand = fit(rows, prev_shift)
-    check = fit(train, prev_shift)
+    check = fit(train, prev_shift, MIN_TRAIN)
     ll_old, ll_new = logloss(test, prev_shift), logloss(test, check)
-    if len(test) < MIN_HOLD:
+    if not own:
+        kept, reason = False, f"nessuna famiglia fuori dalle quote ha ancora {MIN_FAMILY} pick live"
+    elif len(test) < MIN_HOLD:
         kept, reason = False, f"solo {len(test)} pick verificati nelle ultime 2 settimane (servono {MIN_HOLD})"
     elif len(train) < MIN_TRAIN or check == prev_shift:
         kept, reason = False, f"{len(train)} pick prima delle ultime 2 settimane: troppo pochi per verificare la correzione"
-    elif ll_new > ll_old + 1e-9:
-        kept, reason = False, "la nuova correzione non migliorava le ultime 2 settimane"
+    elif not clear_gain(test, prev_shift, check):
+        kept, reason = False, "la nuova correzione non migliorava in modo netto le ultime 2 settimane"
     else:
-        kept, reason = True, "migliora (o pareggia) le ultime 2 settimane"
+        kept, reason = True, "migliora in modo netto le ultime 2 settimane"
     shift = cand if kept else prev_shift
     thr = thresholds(rows, shift, prev_thr)
     changes = []

@@ -1321,9 +1321,11 @@ domenica saltata), salva `recalibration-auto.json` nel checkpoint:
   pick fittizi (150 pick → metà del peso, 600 → 80%), al massimo 0,10 logit a settimana
   (~2 punti a 70%) e 0,50 in tutto. Vale per tutte le famiglie, 1X2 compreso, prima della regola
   della coda (>78%). La scelta e l'ordine dei mercati non cambiano.
+- **Minimo**: nessuna correzione sotto i 150 pick live della famiglia (30/12/26, prima 20); quelle già salvate sotto il
+  minimo sono ignorate. I tiri in porta erano saliti di 2 punti su 57 pick, contro la ricostruzione (62,6% per 67,9%, 206 pick).
 - **Verifica**: la correzione stimata senza le ultime 2 settimane deve prevederle (log loss)
-  almeno come quella in uso, con almeno 30 pick recenti e 50 precedenti; altrimenti resta la
-  precedente.
+  in modo netto meglio di quella in uso (margine unilaterale al 90%, sui soli pick che può spostare), con almeno
+  30 pick recenti e 50 precedenti; altrimenti resta la precedente.
 - **Soglia per famiglia**: ±2 punti (limiti 58–76%) solo se i pick nei 4 punti sotto (o sopra)
   la soglia sono almeno 40 e sono usciti sopra (o sotto) il dichiarato con margine unilaterale
   al 90%.
