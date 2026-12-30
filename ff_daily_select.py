@@ -209,21 +209,23 @@ def auto_shift(fam, auto=None):
         return 0.0
 
 
-def auto_exempt(key):
-    """Team multigol keep their estimate (owner 2026-12-29): the live shift of "Gol squadra" is learned mostly
-    on other markets, and 1,075 matches of 2026-27 put every multigol within the margin without it."""
-    return "multigol" in (key or "")
+def auto_exempt(fam):
+    """Families read from the price take no live shift (owner review 2026-12-29). Eleven seasons, 38,390
+    matches: the de-margined price lands within about a point in every band, while the weekly shift moved
+    it by up to two points on 50-90 picks. Shots, shots on target, corners and cards keep the shift."""
+    return fam in PRICE_FAMILIES
 
 
-def shown_probability(raw, fam, recal=None, auto=None, price_read=True, key=None):
-    """Probability shown for a pick: file recalibration (not for price-read families), the live
-    family shift, then the tail rule. Same path for the engine and the weekly refit."""
+def shown_probability(raw, fam, recal=None, auto=None, price_read=True):
+    """Probability shown for a pick: file recalibration (not for price-read families), then, for the
+    families the engine models itself, the live family shift. The tail rule spares price-read sides:
+    straight wins at 84%+ landed 88.3% / 89.0% (2015-20 / 2020-27) where it showed 79%."""
     p = raw if (fam in NO_RECAL and price_read) else recalibrate(raw, fam, recal)
-    s = 0.0 if auto_exempt(key) else auto_shift(fam, auto)
+    s = 0.0 if auto_exempt(fam) else auto_shift(fam, auto)
     if s:
         q = min(max(p, 1e-6), 1 - 1e-6)
         p = min(max(1 / (1 + math.exp(-(math.log(q / (1 - q)) + s))), 0.01), 0.99)
-    return tail(p, recal)
+    return p if price_read and fam in PRICE_FAMILIES else tail(p, recal)
 
 
 def tail(p, recal=None):
@@ -404,8 +406,7 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None,
         r["raw_probability"] = r["probability"]
         # A side read from the price keeps it (see NO_RECAL): Shin 1X2 prices at 60-90% landed within
         # a point (2017-26, 43,630 sides).
-        r["probability"] = shown_probability(r["probability"], r["family"], recalibration, price_read=calibration is None,
-                                             key=r["key"])
+        r["probability"] = shown_probability(r["probability"], r["family"], recalibration, price_read=calibration is None)
     best = shown[0]
     ranked[:4] = shown
     # Calibrated probability of each side, for the price check of priced outcomes.
