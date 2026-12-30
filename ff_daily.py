@@ -487,6 +487,8 @@ def keep_morning_pick(early, revised):
     after = ((revised.get("markets") or {}).get("selection") or {}).get("chosen")
     if not before or not after or (before["key"], before["side"]) == (after["key"], after["side"]):
         return None
+    if not early["markets"]["selection"].get("playable") and revised["markets"]["selection"].get("playable"):
+        return None  # Under the threshold or too obvious in the morning (or older rule): not worth keeping.
     if early.get("method") != revised.get("method"):
         return None  # Different probability method (see METHOD): the revision's pick stands.
     p0 = side_probability(early, before["key"], before["side"])
@@ -494,8 +496,10 @@ def keep_morning_pick(early, revised):
     if p0 is None or p1 is None or p1 - p0 < -KEEP_MOVE:
         return None  # Moved against the morning pick (or unknown): the revision's pick stands.
     kept = dict(revised["markets"]["selection"])
-    kept.update({k: early["markets"]["selection"][k] for k in ("chosen", "alternatives", "strong", "price")
+    kept.update({k: early["markets"]["selection"][k] for k in ("chosen", "alternatives", "strong", "price", "playable")
                  if k in early["markets"]["selection"]})
+    if "playable" not in early["markets"]["selection"]:
+        kept.pop("playable", None)  # The revision's verdict is about another read.
     kept["kept_morning"] = {"move": round(p1 - p0, 4), "revision_pick": after}
     return kept
 
