@@ -120,7 +120,27 @@ class Choice(unittest.TestCase):
         out = select.choose("SA", probs)
         shown = [out["chosen"]] + out["alternatives"]
         self.assertFalse([r for r in shown if r["family"] == "Tiri"])
-        self.assertEqual((out["chosen"]["key"], out["chosen"]["side"]), ("away_sot_over_3.5", "no"))
+        self.assertEqual((out["chosen"]["key"], out["chosen"]["side"]), ("away", "no"))  # The most probable read.
+
+    def test_pick_is_probable_but_not_obvious(self):
+        probs = {"home": .20, "draw": .30, "away": .50, "away_over_1.5": .512, "away_over_0.5": .824,
+                 "away_multigol_1-3": .72}
+        out = select.choose("PL", probs)
+        self.assertTrue(out["playable"])
+        self.assertEqual(out["chosen"]["key"], "away_multigol_1-3")  # Not the 51% read, nor the 82% at fair 1.21.
+        quote = lambda o: {("away_over_0.5", "yes"): {"odds": o, "bookmaker": "bet365", "provider": "x"}}
+        self.assertEqual(select.choose("PL", probs, prices=quote(1.32))["chosen"]["key"], "away_over_0.5")
+        self.assertEqual(select.choose("PL", probs, prices=quote(1.10))["chosen"]["key"], "away_multigol_1-3")
+
+    def test_an_edge_too_large_is_not_a_bargain(self):
+        self.assertTrue(select.pays(.72, {"odds": 1.50}))
+        self.assertFalse(select.pays(.72, {"odds": 1.40}))
+        self.assertFalse(select.pays(.83, {"odds": 2.00}))
+        self.assertFalse(select.pays(.72, None))
+
+    def test_nothing_playable_is_said(self):
+        out = select.choose("PL", {"home": .40, "draw": .30, "away": .30})
+        self.assertEqual(out["playable"], out["chosen"]["probability"] >= select.NO_BET)
 
     def test_only_lines_the_bookmaker_lists_are_picked(self):
         probs = {"home": .45, "draw": .28, "away": .27, "home_over_1.5": .75, "home_over_0.5": .9}

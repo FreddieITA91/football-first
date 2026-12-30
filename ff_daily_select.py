@@ -328,7 +328,37 @@ def line_group(key):
     return m.group(1) if m else None
 
 
-def choose(competition, probs, rates=None, calibration=None, recalibration=None, offered=None):
+# The pick is the most probable read that is not obvious (owner 2026-12-30): at or above its family's threshold,
+# above its base rate, and worth at least MIN_QUOTE (fair odds, and the bookmaker's when a feed quotes it).
+# Before, the read furthest from the league's average was taken even under the threshold (97 of 225 live
+# forecasts showed a "no bet" while an alternative was above it). Eleven seasons, goals and 1X2 markets,
+# 2020-27: matches with a pick above the threshold 77% -> 98%, landed 76.4% -> 74.9% for 74.4% stated.
+MIN_QUOTE = 1.30
+# An edge above this is read as an error of the engine or of the feed, not as a bargain. A boosted-tree model on
+# results, shots, corners, Elo and rest, tested on nine unseen seasons (audit/strategies_2026_12_29/edge.py): sides
+# stated 74.1% and paid 10%+ above that landed 63.7%, close to the bookmaker's 61.0%.
+MAX_EDGE = 0.10
+
+
+def playable(r, prices, recalibration, price_read):
+    """Shown probability of a read that may be the pick, or None."""
+    p = shown_probability(r["probability"], r["family"], recalibration, price_read=price_read)
+    quote = (prices or {}).get((r["key"], r["side"]))
+    if (p < no_bet_threshold(r["family"]) or r["probability"] < r["base_rate"]
+            or (quote["odds"] if quote else 1 / p) < MIN_QUOTE  # Real odds when quoted, else the fair ones.
+            or (r["key"] in STRAIGHT and r["side"] == "yes" and r["probability"] < MIN_STRAIGHT)):
+        return None
+    return p
+
+
+def pays(p, quote):
+    """The quote pays the probability with the value rule's margin."""
+    rule = PARAMS["value_rule"]
+    return bool(quote) and quote["odds"] >= max((1 + rule["margin"]) / p, rule["min_odds"]) \
+        and p * quote["odds"] - 1 <= MAX_EDGE
+
+
+def choose(competition, probs, rates=None, calibration=None, recalibration=None, offered=None, prices=None):
     """Rank markets for one match. probs: market key -> raw probability. None if nothing to rank.
 
     rates: base rates to use when the frozen parameters have none for the competition.
@@ -395,6 +425,11 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None,
     ok = ok or ranked
     best = next((r for r in ok if r["probability"] <= MAX_PICK and r["probability"] >= r["base_rate"]),
                 next((r for r in ok if r["probability"] <= MAX_PICK), ok[0]))
+    # First a read whose real price pays more than its probability, then the most probable one.
+    good = [(pays(p, (prices or {}).get((r["key"], r["side"]))), p, r["score"], i) for i, r in enumerate(ranked)
+            for p in [playable(r, prices, recalibration, calibration is None)] if p is not None]
+    if good:
+        best = ranked[max(good)[3]]
     ranked.remove(best)
     # Alternatives read the same way as the pick: sides stated above their base rate first
     # ("12 67%" where 12 lands 79% is a read for the draw, not for 12).
@@ -414,7 +449,7 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None,
     for key, pc in cal.items():
         sides[(key, "yes")], sides[(key, "no")] = pc, 1 - pc
     recal = RECALIBRATION if recalibration is None else recalibration
-    return {"chosen": best, "strong": readable,
+    return {"chosen": best, "strong": readable, "playable": bool(good),
             "alternatives": ranked[1:4], "threshold": PARAMS["strong_score"], "probabilities": sides,
             "recalibration": recal.get("version") if recal else None}
 

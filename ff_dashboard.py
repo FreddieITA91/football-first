@@ -211,6 +211,7 @@ def fill(row, p):
         row.update(pick=page.side_label(key, side), pick_family=ch["family"], pick_p=round(ch["probability"], 3),
                    pick_base=round(ch["base_rate"], 3), strong=int(bool(sel.get("strong"))),
                    pick_raw=round(ch.get("raw_probability", ch["probability"]), 3),
+                   playable=sel.get("playable"),  # None before 2026-12-30: only the threshold counts.
                    score=round(ch["score"], 4), verdict=pr.get("verdict", "no_price"), odds=pr.get("odds"),
                    min_odds=round(pr["min_odds"], 2) if pr.get("min_odds") else None,
                    alternatives=" · ".join(f"{page.side_label(a['key'], a['side'])} {a['probability']:.0%}"
@@ -635,7 +636,7 @@ def rows_from_state(state, now):
             r.setdefault("pick_key", None)
             settle(r, results)
         if r.get("pick_p") is not None:
-            r["no_bet"] = int(r["pick_p"] < select.no_bet_threshold(r.get("pick_family")))
+            r["no_bet"] = int(r["pick_p"] < select.no_bet_threshold(r.get("pick_family")) or r.get("playable") is False)
         if r.get("hit") is not None and r.get("odds") and r.get("pick_return") is None:
             r["pick_return"] = round(r["hit"] * r["odds"] - 1, 3)  # Replay rows stored only play_return.
     rows.sort(key=lambda r: (r["date"], r["time"], r["competition"], r["home"]))
@@ -1002,7 +1003,7 @@ def build(state, out_dir, now, runs=None):
                         "combos": {k: {"label": v[0], "prior": v[2], "now": ff_markets.combo_shift(k)}
                                    for k, v in ff_markets.COMBOS.items()},
                         "history": ((auto or {}).get("history") or [])[-12:]},
-            "total_rho": ff_markets.TOTAL_RHO, "max_pick": select.MAX_PICK,
+            "total_rho": ff_markets.TOTAL_RHO, "max_pick": round(1 / select.MIN_QUOTE, 3), "max_edge": select.MAX_EDGE, "value_margin": select.PARAMS["value_rule"]["margin"],
             "nb_size": {k: v["size"] for k, v in select.PARAMS["count_models"].items() if k in FIELDS_KIND},
             "coverage": coverage(state, daily, rows), "clv": clv_summary(rows),
             "revisions": revision_stats(rows), "bankroll": bankroll(rows),

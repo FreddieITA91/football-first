@@ -408,6 +408,8 @@ function pickCard(x, r, n) {
     <div class="pc-m small">${esc(x.family || "")}${x.main ? " · scelta del motore" : " · alternativa"}${x.p < thr(x.family) ? ` · sotto il ${pct(thr(x.family))}` : ""}</div>
     ${(() => { const m = /^(home|away)_sot_over_(\d+)\.5$/.exec(x.key || ""); return m && x.side === "no"
       ? `<div class="small">📌 Dal bookmaker di solito c'è la linea ${+m[2] + 1}.5: l'under ${+m[2] + 1}.5 è più facile di questa stima.</div>` : ""; })()}
+    ${(() => { const need = Math.max((1 + (D.value_margin ?? .07)) / x.p, 1.3), q = x.main ? r.odds : null;  // Price first (owner 2026-12-30).
+      return `<div class="small">💶 Quota equa ${num(1 / x.p)} · <b>giocala solo da ${num(need)} in su</b>${q ? ` · trovata ${num(q)}: ${q < need ? "non basta" : x.p * q - 1 > (D.max_edge || .1) ? "molto sopra la stima, di solito è un errore: controlla formazioni e quota" : "✓ paga più della stima"}` : ""}</div>`; })()}
     <table class="cmp"><tr><td>Attendibilità motore</td><td class="n"><b>${pct(x.p)}</b></td><td></td></tr>
       <tr><td>Mercato (quota senza margine)</td><td class="n">${x.market_p != null ? pct(x.market_p) : "–"}</td><td class="n">${delta(x.p, x.market_p, "motore meno mercato: positivo = il motore lo vede più probabile delle quote")}</td></tr>
       <tr><td>Rendimento storico ${t ? `<span class="small">(${t.all ? `${t.n} partite concluse, stimato in media ${pct(t.pred)}` : `${esc(t.scope)}, ${t.n} pick`})</span>` : ""}</td><td class="n">${t ? pct(t.hit) : "–"}</td><td class="n">${!t ? "" : t.all ? delta(t.pred, t.hit, "stima media meno uscito su tutte le partite: positivo = il motore sovrastima questo mercato") : delta(x.p, t.hit, "motore meno rendimento storico: positivo = stima più alta di quanto questo mercato ha reso")}</td></tr>
@@ -430,7 +432,7 @@ function comboBox(r, compact) {
 function picksBox(r) {
   const all = picksOf(r);
   if (!all.length) return `<p class="small">${r.date > D.today ? `Pronostico il ${esc(fmtDate(r.date))} alle 8:00.` : "Nessun pronostico del motore per questa partita."}</p>`;
-  const good = all.filter(x => x.p >= thr(x.family)).sort((a, b) => (b.main - a.main) || (b.p - a.p)).slice(0, 2);  // The engine's choice first.
+  const good = all.filter(x => x.p >= thr(x.family) && (x.main || x.p <= (D.max_pick || .85))).sort((a, b) => (b.main - a.main) || (b.p - a.p)).slice(0, 2);  // The engine's choice first.
   if (good.length) return `<div class="pcs">${good.map(x => pickCard(x, r, all.indexOf(x))).join("")}</div>`;
   return `<p class="small">⛔ Nessuna lettura sopra la soglia di consiglio (${pct(NO_BET)}; gol squadra ${pct(thr("Gol squadra"))}: sotto, i pick non battono le attese). Miglior lettura, solo indicativa:</p><div class="pcs">${pickCard(all[0], r, 0)}</div>`;
 }
