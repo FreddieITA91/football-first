@@ -364,14 +364,25 @@ function central(keys, Lp) {
   const mid = keys.reduce((b, k, i) => Math.abs(Lp[k] - .5) < Math.abs(Lp[keys[b]] - .5) ? i : b, 0);
   return [-2, -1, 0, 1, 2].map(d => keys[mid + d * step]).filter(Boolean);
 }
+// Prudent probability, as ff_daily_select.prudent(): the calculated one less what its market can be wrong by.
+function prudent(key, p) {
+  const kind = (/(?:^|_)(corners|cards|shots|sot)_/.exec(key) || [])[1], team = /^(home|away)_/.test(key);
+  const group = kind ? (team ? "team_" : "") + kind : /multigol/.test(key) && !team ? "Multigol" : team ? "Gol squadra"
+    : /^goals_/.test(key) ? "Over/Under gol" : key === "btts" ? "BTTS" : "1X2";
+  const pts = (D.prudence || {})[group]; if (!pts || !(p > 0 && p < 1)) return p;
+  const at = .7 - pts / 100, x = Math.log(p / (1 - p)) - Math.log(.7 / .3) + Math.log(at / (1 - at));
+  return 1 / (1 + Math.exp(-x));
+}
+const needOdds = (key, p) => Math.max((1 + (D.value_margin ?? .07)) / p, 1 / prudent(key, p), 1.3);
+const shownP = r => r.pick_prud != null ? r.pick_prud : r.pick_p;
 function lineChip(key, p, odds) {
-  const yes = p >= .5, line = key.split("_").pop(), side = yes ? "yes" : "no", q = yes ? p : 1 - p;
+  const yes = p >= .5, line = key.split("_").pop(), side = yes ? "yes" : "no", q = yes ? p : 1 - p, pr = prudent(key, q);
   const c = MCAL[`${key}|${side}`], fam = lineFamily(key, yes), top = D.max_pick || .85;
-  const o = odds && odds[key] && odds[key][yes ? 0 : 1], need = Math.max((1 + (D.value_margin ?? .07)) / q, 1.3);
+  const o = odds && odds[key] && odds[key][yes ? 0 : 1], need = needOdds(key, q);
   const pays = o && o >= need && q * o - 1 <= (D.max_edge || .1);
-  const good = fam && q >= thr(fam) && q <= top, sure = fam && q > top;
-  const tip = `quota equa ${num(1 / q)} · ` + (c ? `storico motore su questa linea: dichiarato ${pct(c.pred)}, preso ${pct(c.hit)} (${c.n} partite)` : "storico insufficiente");
-  return `<span class="lc ${good ? "good" : sure ? "" : "weak"}" title="${esc(tip)}">${yes ? "O" : "U"}${line} <b>${pct(q)}</b>${o ? ` · q ${num(o)}${pays ? " 💶" : ""}` : ""}${good ? " ✓" : ""}</span>`;
+  const good = fam && pr >= thr(fam) && q <= top, sure = fam && q > top;
+  const tip = `calcolata ${pct(q)}, prudente ${pct(pr)} · minima ${num(need)} · ` + (c ? `storico motore su questa linea: dichiarato ${pct(c.pred)}, preso ${pct(c.hit)} (${c.n} partite)` : "storico insufficiente");
+  return `<span class="lc ${good ? "good" : sure ? "" : "weak"}" title="${esc(tip)}">${pr < .5 ? `${line} <b>in bilico</b>` : `${yes ? "O" : "U"}${line} <b>${pct(pr)}</b>`}${o ? ` · q ${num(o)}${pays ? " 💶" : ""}` : ""}${good ? " ✓" : ""}</span>`;
 }
 // How the count model did on matches it had never seen: stated against landed, every line (ff_daily_selection.json).
 function countCheck(r, mode) {
@@ -379,8 +390,8 @@ function countCheck(r, mode) {
   if (!(r.count_v4 || []).length) return `<p class="small">Tiri, angoli e cartellini: stime del modello precedente o storico della stagione insufficiente, meno precise.</p>`;
   const row = ([k, n]) => V[k] ? `<tr><td>${n}</td>${V[k].checked[set].slice(1, 4).map(b => `<td class="n">${pct(b[0])} → <b>${pct(b[1])}</b></td>`).join("")}</tr>` : "";
   return `<details class="small"><summary>Quanto sono attendibili queste percentuali?</summary>
-    <table class="dt"><tr><th></th><th class="n" colspan="3">detto → uscito davvero</th></tr>${[["shots", "🎯 Tiri"], ["sot", "🥅 In porta"], ["corners", "🚩 Angoli"], ["cards", "🟨 Cartellini"]].map(row).join("")}</table>
-    <p class="small">20.231 partite di otto stagioni mai viste dal modello. Un 73% vuol dire che fallisce circa una volta su quattro: la singola partita non dice se la stima è giusta. Gli angoli totali sono i meno prevedibili: cambiano poco da una partita all'altra e il resto è caso.</p></details>`;
+    <table class="dt"><tr><th></th><th class="n" colspan="3">calcolato → uscito davvero</th></tr>${[["shots", "🎯 Tiri"], ["sot", "🥅 In porta"], ["corners", "🚩 Angoli"], ["cards", "🟨 Cartellini"]].map(row).join("")}</table>
+    <p class="small">20.231 partite di otto stagioni mai viste dal modello. Quella mostrata sulla linea è più bassa, per prudenza. Un 73% vuol dire che fallisce circa una volta su quattro: la singola partita non dice se la stima è giusta. Gli angoli totali sono i meno prevedibili: cambiano poco da una partita all'altra e il resto è caso.</p></details>`;
 }
 function linesBox(r, mode) {
   const Lp = r.lines || {}; if (!Object.keys(Lp).length) return "";
@@ -396,7 +407,7 @@ function linesBox(r, mode) {
   }).join("");
   if (!rowsH) return "";
   return `<h4>Probabilità per linea</h4><table class="dt lines">${mode === "teams" ? `<tr><th></th><th>${esc(r.home)}</th><th>${esc(r.away)}</th></tr>` : ""}${rowsH}</table>
-    <p class="small"><span class="lc good">✓ verde</span> = linea che la strategia può giocare, fra la soglia (${pct(NO_BET)}, gol squadra ${pct(thr("Gol squadra"))}) e ${pct(D.max_pick || .85)}; <span class="lc">bianco</span> = oltre ${pct(D.max_pick || .85)}: quasi certa, ma la quota paga troppo poco; <span class="lc weak">grigio</span> = sotto soglia, o mercato solo di analisi (tiri totali, angoli, cartellini, over tiri in porta di squadra). Una percentuale alta non è un vantaggio: su una linea bassa l'over esce quasi sempre e la quota lo sconta. Tiri, angoli e cartellini: le cinque linee intorno al valore atteso, dove di solito sta quella del bookmaker.${r.count_odds ? " <b>q</b> = quota vista dal motore; 💶 = paga più della stima, vantaggio non ancora dimostrato." : ""}</p>${countCheck(r, mode)}`;
+    <p class="small"><span class="lc good">✓ verde</span> = linea che la strategia può giocare, fra la soglia (${pct(NO_BET)}, gol squadra ${pct(thr("Gol squadra"))}) e ${pct(D.max_pick || .85)}; <span class="lc">bianco</span> = oltre ${pct(D.max_pick || .85)}: quasi certa, ma la quota paga troppo poco; <span class="lc weak">grigio</span> = sotto soglia, o mercato solo di analisi (tiri totali, angoli, cartellini, over tiri in porta di squadra). Una percentuale alta non è un vantaggio: su una linea bassa l'over esce quasi sempre e la quota lo sconta. Tiri, angoli e cartellini: le cinque linee intorno al valore atteso, dove di solito sta quella del bookmaker.${r.count_odds ? " <b>q</b> = quota vista dal motore; 💶 = paga più della stima, vantaggio non ancora dimostrato." : ""} Le percentuali sono <b>prudenti</b>: sotto il calcolo del motore, di più nei mercati meno prevedibili (al 70%: gol e 1X2 −3 punti, tiri e angoli totali −7); «in bilico» = nessun lato sopra il 50%.</p>${countCheck(r, mode)}`;
 }
 // The picks shown: the engine's reads at or above the threshold, most probable first, at most two.
 function picksOf(r) {
@@ -404,7 +415,7 @@ function picksOf(r) {
   const main = {label: r.pick, family: r.pick_family, p: r.pick_p, base: r.pick_base, key: r.pick_key, side: r.pick_side,
     market_p: r.market_p, main: true, strong: !!r.strong};
   const alts = (r.alts || (r.alt ? [r.alt] : [])).map(a => ({...a, main: false}));
-  return [main, ...alts].filter(x => x.p != null);
+  return [main, ...alts].filter(x => x.p != null).map(x => ({...x, pr: r.pick_prud != null && x.key ? prudent(x.key, x.p) : x.p}));
 }
 // Multigol (owner 2026-12-29): its few picks (19 for "Ospite multigol 1-3") or the record of the whole team-goals
 // family say little about it, so it is measured on every settled match, stated against landed.
@@ -422,14 +433,14 @@ const delta = (a, b, tip) => a == null || b == null ? "" : (() => { const d = (a
   return `<span class="dlt ${d >= 0 ? "pos" : "neg"}" title="${esc(tip)}">${d >= 0 ? "+" : ""}${d.toFixed(0)} pt</span>`; })();
 function pickCard(x, r, n) {
   const t = trackOf(x);
-  return `<div class="pc ${x.p >= thr(x.family) ? "" : "under"}">
-    <div class="pc-h"><b>${x.strong ? "⭐ " : ""}${esc(x.label)}</b><span class="pc-p">${pct(x.p)}</span></div>
-    <div class="pc-m small">${esc(x.family || "")}${x.main ? " · scelta del motore" : " · alternativa"}${x.p < thr(x.family) ? ` · sotto il ${pct(thr(x.family))}` : ""}</div>
+  return `<div class="pc ${x.pr >= thr(x.family) ? "" : "under"}">
+    <div class="pc-h"><b>${x.strong ? "⭐ " : ""}${esc(x.label)}</b><span class="pc-p">${pct(x.pr)}</span></div>
+    <div class="pc-m small">${esc(x.family || "")}${x.main ? " · scelta del motore" : " · alternativa"}${x.pr < thr(x.family) ? ` · sotto il ${pct(thr(x.family))}` : ""}</div>
     ${(() => { const m = /^(home|away)_sot_over_(\d+)\.5$/.exec(x.key || ""); return m && x.side === "no"
       ? `<div class="small">📌 Dal bookmaker di solito c'è la linea ${+m[2] + 1}.5: l'under ${+m[2] + 1}.5 è più facile di questa stima.</div>` : ""; })()}
-    ${(() => { const need = Math.max((1 + (D.value_margin ?? .07)) / x.p, 1.3), q = x.main ? r.odds : null;  // Price first (owner 2026-12-30).
+    ${(() => { const need = needOdds(x.key || "", x.p), q = x.main ? r.odds : null;  // Price first (owner 2026-12-30).
       return `<div class="small">💶 Quota equa ${num(1 / x.p)} · <b>giocala solo da ${num(need)} in su</b>${q ? ` · trovata ${num(q)}: ${q < need ? "non basta" : x.p * q - 1 > (D.max_edge || .1) ? "molto sopra la stima, di solito è un errore: controlla formazioni e quota" : "✓ paga più della stima"}` : ""}</div>`; })()}
-    <table class="cmp"><tr><td>Attendibilità motore</td><td class="n"><b>${pct(x.p)}</b></td><td></td></tr>
+    <table class="cmp">${x.pr !== x.p ? `<tr><td>Prudente <span class="small">(tolto il margine d'errore del mercato)</span></td><td class="n"><b>${pct(x.pr)}</b></td><td class="n">${delta(x.pr, x.p, "quanto può sbagliare la stima su questo mercato")}</td></tr>` : ""}<tr><td>Calcolata dal motore</td><td class="n"><b>${pct(x.p)}</b></td><td></td></tr>
       <tr><td>Mercato (quota senza margine)</td><td class="n">${x.market_p != null ? pct(x.market_p) : "–"}</td><td class="n">${delta(x.p, x.market_p, "motore meno mercato: positivo = il motore lo vede più probabile delle quote")}</td></tr>
       <tr><td>Rendimento storico ${t ? `<span class="small">(${t.all ? `${t.n} partite concluse, stimato in media ${pct(t.pred)}` : `${esc(t.scope)}, ${t.n} pick`})</span>` : ""}</td><td class="n">${t ? pct(t.hit) : "–"}</td><td class="n">${!t ? "" : t.all ? delta(t.pred, t.hit, "stima media meno uscito su tutte le partite: positivo = il motore sovrastima questo mercato") : delta(x.p, t.hit, "motore meno rendimento storico: positivo = stima più alta di quanto questo mercato ha reso")}</td></tr>
       <tr><td>Frequenza di base</td><td class="n">${pct(x.base)}</td><td class="n">${delta(x.p, x.base, "quanto la lettura si stacca dalla frequenza abituale del mercato")}</td></tr></table>
@@ -451,7 +462,7 @@ function comboBox(r, compact) {
 function picksBox(r) {
   const all = picksOf(r);
   if (!all.length) return `<p class="small">${r.date > D.today ? `Pronostico il ${esc(fmtDate(r.date))} alle 8:00.` : "Nessun pronostico del motore per questa partita."}</p>`;
-  const good = all.filter(x => x.p >= thr(x.family) && (x.main || x.p <= (D.max_pick || .85))).sort((a, b) => (b.main - a.main) || (b.p - a.p)).slice(0, 2);  // The engine's choice first.
+  const good = all.filter(x => x.pr >= thr(x.family) && (x.main || x.p <= (D.max_pick || .85))).sort((a, b) => (b.main - a.main) || (b.pr - a.pr)).slice(0, 2);  // The engine's choice first.
   if (good.length) return `<div class="pcs">${good.map(x => pickCard(x, r, all.indexOf(x))).join("")}</div>`;
   return `<p class="small">⛔ Nessuna lettura sopra la soglia di consiglio (${pct(NO_BET)}; gol squadra ${pct(thr("Gol squadra"))}: sotto, i pick non battono le attese). Miglior lettura, solo indicativa:</p><div class="pcs">${pickCard(all[0], r, 0)}</div>`;
 }
@@ -485,7 +496,7 @@ function oddsTab(r) {
   const mk = M ? `<table><tr><th>mercato</th><th class="n">prob. (senza margine)</th><th class="n">quota equa</th></tr>
       ${[["1", M.home], ["X", M.draw], ["2", M.away], ["Over 2.5", M.total_ge_3], ["Gol/Gol", M.both_score]].map(([n, p]) => `<tr><td>${n}</td><td class="n">${pct(p)}</td><td class="n">${fair(p)}</td></tr>`).join("")}</table>`
     : '<p class="small">Nessuna quota raccolta per questa partita.</p>';
-  const picks = picksOf(r).slice(0, 4).map(x => `<tr><td>${esc(x.label)}</td><td class="n">${fair(x.p)}</td><td class="n">${x.main && r.min_odds ? num(r.min_odds) : num(1 / x.p * 1.05)}</td><td class="n">${x.main && r.odds ? num(r.odds) : "–"}</td></tr>`).join("");
+  const picks = picksOf(r).slice(0, 4).map(x => `<tr><td>${esc(x.label)}</td><td class="n">${fair(x.p)}</td><td class="n">${x.main && r.min_odds ? num(r.min_odds) : num(needOdds(x.key || "", x.p))}</td><td class="n">${x.main && r.odds ? num(r.odds) : "–"}</td></tr>`).join("");
   const BL = r.book_lines || {};
   const bl = Object.keys(BL).length ? `<h4>Linee del bookmaker (consenso)</h4><table><tr><th>linea</th><th class="n">over</th><th class="n">under</th><th class="n">motore over</th></tr>` +
     Object.entries(BL).map(([k, v]) => `<tr><td>${esc(k.replace(/_/g, " "))}</td><td class="n">${num(v.yes)}</td><td class="n">${num(v.no)}</td><td class="n">${r.lines && r.lines[k] != null ? pct(r.lines[k]) : "–"}</td></tr>`).join("") +
@@ -562,7 +573,7 @@ function matchRow(r) {
       <span class="t">${esc(r.time)}</span><span class="cp" title="${esc(r.competition)}"><span class="cdot" style="background:${compColor(r.competition)}"></span>${esc(r.competition)}</span>
       <span class="tm" title="${esc(r.home)} – ${esc(r.away)}">${esc(r.home)} – ${esc(r.away)}</span>
       <span class="ic">${matchIcons(r)}</span><span class="pk" title="${esc(r.pick || "")}">${pk}</span>
-      <span class="pr">${r.pick ? `<span class="pp" style="background:${pColor(r.pick_p)}">${pct(r.pick_p)}</span>` : ""}</span><span class="oc">${live}<span class="static">${outcome(r)}</span></span>
+      <span class="pr">${r.pick ? `<span class="pp" style="background:${pColor(shownP(r))}">${pct(shownP(r))}</span>` : ""}</span><span class="oc">${live}<span class="static">${outcome(r)}</span></span>
       <span class="more">📊 Dettaglio</span></summary>${matchBody(r)}</details>`;
 }
 const LIST_HEAD = '<div class="mh"><span>ora</span><span>campionato</span><span>partita</span><span>segnali</span><span>pronostico</span><span style="text-align:right">prob.</span><span>esito</span><span></span></div>';
@@ -588,7 +599,7 @@ const LEGEND = '<div class="legend"><span><i class="lgc" style="background:color
     <div id="dayList"></div>`;
   const norm = x => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const f = r => (!comp || r.competition === comp)
-    && (!minP || (r.pick_p != null && r.pick_p * 100 >= minP))
+    && (!minP || (r.pick_p != null && shownP(r) * 100 >= minP))
     && (!icons.size || (fl => [...icons].every(k => fl[k]))(iconFlags(r)))
     && (!q || norm(`${r.home} ${r.away} ${r.competition}`).includes(q));
   function draw() {

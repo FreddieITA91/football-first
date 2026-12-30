@@ -1473,3 +1473,15 @@ Motore rifatto girare su 29.896 partite 2015-27 con le sole informazioni disponi
 - **Limite.** Gli angoli totali restano poco prevedibili: correlazione fra stima e uscito 0,16.
 - **Linee.** Coprono ora tutta la fascia; la pagina mostra le cinque intorno al valore atteso, con la quota degli angoli se
   c'è. Le letture v4 non passano dalle tabelle a decili né dalle ricalibrazioni, stimate sul modello precedente.
+
+## Percentuale prudente (2026-12-30, owner)
+
+- **Cosa si vede.** `prudent` toglie alla probabilità calcolata il margine d'errore del suo mercato. Punti tolti a un 70%: 1X2,
+  over/under, gol squadra e multigol 3; BTTS 4; tiri in porta 6 (squadra 4,5); cartellini 6 (6,5); tiri 7 (5,5); angoli 7 (5).
+- **Da dove vengono.** `error`: scarto fra leghe-stagioni (2019-27) combinato con il movimento delle quote fino alla chiusura
+  o con il disaccordo fra due modelli. `predictability`: scelta dell'owner per tiri, angoli e cartellini, 5 x (1 - correlazione / 0,5).
+- **Uso.** Ordina i pronostici, si confronta con la soglia e alza la quota minima. Il registro valuta la probabilità calcolata:
+  quella prudente, per costruzione, sta sotto a quanto esce davvero.
+- **Gol e 1X2 restano letti dal prezzo.** Provato un modello che parte dal prezzo e aggiunge tiri, angoli, forma, Elo e
+  riposo (20.231 partite, 2019-27): log loss dei gol +0,00057 ± 0,00054, Brier over 2,5 0,24071 -> 0,24078. Dove dava la
+  squadra di casa sopra 1,5 gol 3+ punti sotto il prezzo (280 casi): prezzo 65,9%, modello 62,4%, uscito 68,6%.

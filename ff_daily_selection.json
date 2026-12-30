@@ -1848,5 +1848,75 @@
     }
    }
   }
+ },
+ "prudence": {
+  "note": "Points taken off a 70% read (same logit shift elsewhere). error: spread of the calibration gap between league-seasons and either the move of the price to the close or the disagreement of two count models, combined. predictability: 5 x (1 - correlation / 0.5), an owner rule (2026-12-30) for shots, corners and cards.",
+  "groups": {
+   "1X2": {
+    "error": 2.9,
+    "predictability": 0,
+    "points": 3
+   },
+   "Over/Under gol": {
+    "error": 2.7,
+    "predictability": 0,
+    "points": 3
+   },
+   "BTTS": {
+    "error": 3.9,
+    "predictability": 0,
+    "points": 4
+   },
+   "Gol squadra": {
+    "error": 3.2,
+    "predictability": 0,
+    "points": 3
+   },
+   "Multigol": {
+    "error": 2.8,
+    "predictability": 0,
+    "points": 3
+   },
+   "shots": {
+    "error": 5.6,
+    "predictability": 1.5,
+    "points": 7
+   },
+   "team_shots": {
+    "error": 5.4,
+    "predictability": 0.1,
+    "points": 5.5
+   },
+   "sot": {
+    "error": 4.5,
+    "predictability": 1.8,
+    "points": 6
+   },
+   "team_sot": {
+    "error": 4.1,
+    "predictability": 0.6,
+    "points": 4.5
+   },
+   "corners": {
+    "error": 3.5,
+    "predictability": 3.4,
+    "points": 7
+   },
+   "team_corners": {
+    "error": 3.3,
+    "predictability": 1.6,
+    "points": 5
+   },
+   "cards": {
+    "error": 4.6,
+    "predictability": 1.2,
+    "points": 6
+   },
+   "team_cards": {
+    "error": 4.5,
+    "predictability": 1.8,
+    "points": 6.5
+   }
+  }
  }
 }

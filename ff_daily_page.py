@@ -108,6 +108,15 @@ def market_label(key):
     return key
 
 
+def careful(c):
+    """Prudent probability of a read (ff_daily_select.prudent), or the calculated one of older forecasts."""
+    return c["prudent"] if c.get("prudent") is not None else c["probability"]
+
+
+def calc(c):
+    return f" (prudente; calcolata {pct(c['probability'])})" if c.get("prudent") is not None else ""
+
+
 def side_label(key, side):
     """Label of one side of a binary market: 'no' of an outcome is the double chance."""
     if side == "yes":
@@ -148,9 +157,9 @@ def selection_lines(sel):
         return lines
     read = ("lettura forte" if sel["strong"] else
             "partita poco leggibile: nessun mercato supera la soglia di segnale")
-    lines.append(f"**Mercato più leggibile:** {side_label(c['key'], c['side'])} · probabilità {pct(c['probability'])} "
+    lines.append(f"**Mercato più leggibile:** {side_label(c['key'], c['side'])} · probabilità {pct(careful(c))}{calc(c)} "
                  f"(media di lega {pct(c['base_rate'])}) · quota equa {fair(c['probability'])} · {read}.")
-    alts = [f"{side_label(a['key'], a['side'])} {pct(a['probability'])}" for a in sel.get("alternatives", [])]
+    alts = [f"{side_label(a['key'], a['side'])} {pct(careful(a))}" for a in sel.get("alternatives", [])]
     if alts:
         lines.append("_Poi: " + "; ".join(alts) + "._")
     price = sel.get("price") or {}
@@ -281,7 +290,7 @@ def render(report, forecasts, names, now):
             a = p["profiles"][p["applied"]]
             sel = (p.get("markets") or {}).get("selection") or {}
             c = sel.get("chosen")
-            chosen = "—" if not c else f"{side_label(c['key'], c['side'])} {pct(c['probability'])}{'' if sel['strong'] else ' (debole)'}"
+            chosen = "—" if not c else f"{side_label(c['key'], c['side'])} {pct(careful(c))}{'' if sel['strong'] else ' (debole)'}"
             out.append(f"| {local(p['kickoff']):%d/%m %H:%M} | {p['competition']} | {match_name(p, names)} | "
                        f"{pct(a['home'])} | {pct(a['draw'])} | {pct(a['away'])} | "
                        f"**{OUTCOME_LABEL.get(p.get('pick'), '?')}**{' ↻' if p.get('early') else ''} | {pct(a.get('total_ge_3'))} | "

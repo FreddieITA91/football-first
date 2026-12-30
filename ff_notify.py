@@ -20,6 +20,11 @@ from datetime import date, timedelta
 LIMIT = 3800  # Telegram allows 4096 characters per message.
 
 
+def shown(r):
+    """The prudent probability when the forecast has it (from 2026-12-30), else the calculated one."""
+    return r["pick_prud"] if r.get("pick_prud") is not None else r.get("pick_p")
+
+
 def pct(p):
     return f"{p * 100:.0f}%" if isinstance(p, (int, float)) else "–"
 
@@ -56,7 +61,7 @@ def card(r, head=True):
     lines = [f"🕘 <b>{esc(r['time'])}  {esc(r['home'])} – {esc(r['away'])}</b>"] if head else []
     star = " ⭐" if r.get("strong") else ""
     base = f" <i>(base {pct(r['pick_base'])})</i>" if r.get("pick_base") is not None else ""
-    lines.append(f"🎯 <b>{esc(r['pick'])}</b> · {pct(r.get('pick_p'))}{base}{star}")
+    lines.append(f"🎯 <b>{esc(r['pick'])}</b> · {pct(shown(r))}{base}{star}")
     fav = max(r.get("p1") or 0, r.get("p2") or 0)
     if r.get("p1") is not None and .45 <= fav < .6:  # Ten seasons: these matches return the least.
         lines.append("🌀 partita poco leggibile (favorito tra 45% e 60%)")
@@ -217,9 +222,9 @@ def messages(old, new, today=None):
         def moved(pair):
             o, r = pair
             new = card(r, head=False) if sendable(r) else (
-                f"⛔ ritirato: ora {esc(r['pick'])} {pct(r.get('pick_p'))}, non più forte")
+                f"⛔ ritirato: ora {esc(r['pick'])} {pct(shown(r))}, non più forte")
             return (f"🕘 <b>{esc(r['time'])}  {esc(r['home'])} – {esc(r['away'])}</b>\n"
-                    f"❌ <s>{esc(o['pick'])} {pct(o.get('pick_p'))}</s>\n" + new)
+                    f"❌ <s>{esc(o['pick'])} {pct(shown(o))}</s>\n" + new)
         before_pick = {id(r): o for o, r in changed}
         out.append("\n".join(lines) + "\n\n" +
                    grouped([r for _, r in changed], lambda r: moved((before_pick[id(r)], r))))
