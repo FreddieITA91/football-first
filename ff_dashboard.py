@@ -82,7 +82,7 @@ def why(c, threshold=None):
     """Why this market: probability, base rate, the market family's reliability and the score."""
     fam = c.get("family") or select.family(c["key"])
     return {"label": page.side_label(c["key"], c["side"]), "family": fam, "p": round(c["probability"], 3),
-            "base": round(c["base_rate"], 3), "reliability": select.PARAMS["reliability"].get(fam, 0.0),
+            "prud": round(c["prudent"], 3) if c.get("prudent") is not None else None, "base": round(c["base_rate"], 3), "reliability": select.PARAMS["reliability"].get(fam, 0.0),
             "score": round(c["score"], 4), "threshold": threshold, "key": c["key"], "side": c["side"]}
 
 
@@ -211,6 +211,7 @@ def fill(row, p):
         row.update(pick=page.side_label(key, side), pick_family=ch["family"], pick_p=round(ch["probability"], 3),
                    pick_base=round(ch["base_rate"], 3), strong=int(bool(sel.get("strong"))),
                    pick_raw=round(ch.get("raw_probability", ch["probability"]), 3),
+                   pick_prud=round(ch["prudent"], 3) if ch.get("prudent") is not None else None,
                    playable=sel.get("playable"),  # None before 2026-12-30: only the threshold counts.
                    score=round(ch["score"], 4), verdict=pr.get("verdict", "no_price"), odds=pr.get("odds"),
                    min_odds=round(pr["min_odds"], 2) if pr.get("min_odds") else None,
@@ -1006,6 +1007,7 @@ def build(state, out_dir, now, runs=None):
                                    for k, v in ff_markets.COMBOS.items()},
                         "history": ((auto or {}).get("history") or [])[-12:]},
             "total_rho": ff_markets.TOTAL_RHO, "max_pick": round(1 / select.MIN_QUOTE, 3), "max_edge": select.MAX_EDGE, "value_margin": select.PARAMS["value_rule"]["margin"],
+            "prudence": {k: v["points"] for k, v in select.PARAMS["prudence"]["groups"].items()},
             "count_v4": {k: {"size": v["size"], "total_size": v["total_size"], "checked": v["checked"]}
                          for k, v in select.PARAMS["count_v4"]["models"].items()},
             "nb_size": {k: v["size"] for k, v in select.PARAMS["count_models"].items() if k in FIELDS_KIND},

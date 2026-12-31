@@ -133,14 +133,14 @@ class Choice(unittest.TestCase):
         self.assertEqual(select.choose("PL", probs, prices=quote(1.10))["chosen"]["key"], "away_multigol_1-3")
 
     def test_an_edge_too_large_is_not_a_bargain(self):
-        self.assertTrue(select.pays(.72, {"odds": 1.50}))
-        self.assertFalse(select.pays(.72, {"odds": 1.40}))
-        self.assertFalse(select.pays(.83, {"odds": 2.00}))
-        self.assertFalse(select.pays(.72, None))
+        self.assertTrue(select.pays("away", .72, {"odds": 1.50}))
+        self.assertFalse(select.pays("away", .72, {"odds": 1.40}))
+        self.assertFalse(select.pays("away", .83, {"odds": 2.00}))
+        self.assertFalse(select.pays("away", .72, None))
 
     def test_nothing_playable_is_said(self):
         out = select.choose("PL", {"home": .40, "draw": .30, "away": .30})
-        self.assertEqual(out["playable"], out["chosen"]["probability"] >= select.NO_BET)
+        self.assertFalse(out["playable"])  # "12" at 70%: 67% once prudent, under the 68% threshold.
 
     def test_only_lines_the_bookmaker_lists_are_picked(self):
         probs = {"home": .45, "draw": .28, "away": .27, "home_over_1.5": .75, "home_over_0.5": .9}
@@ -437,6 +437,27 @@ class CountV4(unittest.TestCase):
         for kind, model in select.PARAMS["count_v4"]["models"].items():
             for band in model["checked"]["tot"] + model["checked"]["sq"]:
                 self.assertLess(abs(band[0] - band[1]), .015, kind)
+
+
+class Prudent(unittest.TestCase):
+    def test_less_predictable_markets_lose_more(self):
+        at70 = {k: select.prudent(k, .70) for k in ("home", "goals_over_2.5", "sot_over_7.5", "corners_over_7.5")}
+        self.assertAlmostEqual(at70["home"], .67)
+        self.assertAlmostEqual(at70["corners_over_7.5"], .63)
+        self.assertGreater(at70["goals_over_2.5"], at70["sot_over_7.5"])
+        self.assertGreater(at70["sot_over_7.5"], at70["corners_over_7.5"])
+        for g in select.PARAMS["prudence"]["groups"].values():
+            self.assertGreaterEqual(g["points"] + .5, g["error"] + g["predictability"])
+
+    def test_order_kept_and_calculated_figure_still_stored(self):
+        self.assertLess(select.prudent("sot_over_6.5", .70), select.prudent("sot_over_6.5", .75))
+        c = select.choose("PL", {"home": .20, "draw": .30, "away": .50, "away_multigol_1-3": .74})["chosen"]
+        self.assertGreater(c["probability"], .73)
+        self.assertLess(c["prudent"], c["probability"])
+
+    def test_minimum_odds_cover_both_margins(self):
+        self.assertAlmostEqual(select.min_odds("home", .72), 1.07 / .72)
+        self.assertAlmostEqual(select.min_odds("corners_over_9.5", .60), 1 / select.prudent("corners_over_9.5", .60))
 
 
 class Audit20261214(unittest.TestCase):

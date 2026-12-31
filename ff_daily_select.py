@@ -377,6 +377,24 @@ MIN_QUOTE = 1.30
 MAX_EDGE = 0.10
 
 
+def prudence_group(key):
+    kind = count_kind(key)
+    return family(key) if kind is None else ("team_" if key.startswith(("home_", "away_")) else "") + kind
+
+
+def prudent(key, p):
+    """Prudent probability of a side (owner 2026-12-30): the calculated one less what its market can be wrong by.
+
+    What the page shows and the pick is ranked on. The calculated figure stays beside it and is the one scored:
+    on past matches the prudent one is lower than what lands, by design."""
+    group = PARAMS["prudence"]["groups"].get(prudence_group(key))
+    if not group or not 0 < p < 1:
+        return p
+    at70 = .7 - group["points"] / 100
+    shift = math.log(.7 / .3) - math.log(at70 / (1 - at70))
+    return 1 / (1 + math.exp(-(math.log(p / (1 - p)) - shift)))
+
+
 def shown(r, recalibration, price_read, direct):
     """Model v4 reads are shown as they are: the corrections below were learned on the older model."""
     return r["probability"] if count_kind(r["key"]) in direct else \
@@ -384,20 +402,26 @@ def shown(r, recalibration, price_read, direct):
 
 
 def playable(r, prices, recalibration, price_read, direct=()):
-    """Shown probability of a read that may be the pick, or None."""
+    """Prudent probability of a read that may be the pick, or None."""
     p = shown(r, recalibration, price_read, direct)
     quote = (prices or {}).get((r["key"], r["side"]))
-    if (p < no_bet_threshold(r["family"]) or r["probability"] < r["base_rate"]
+    careful = prudent(r["key"], p)
+    if (careful < no_bet_threshold(r["family"]) or r["probability"] < r["base_rate"]
             or (quote["odds"] if quote else 1 / p) < MIN_QUOTE  # Real odds when quoted, else the fair ones.
             or (r["key"] in STRAIGHT and r["side"] == "yes" and r["probability"] < MIN_STRAIGHT)):
         return None
-    return p
+    return careful
 
 
-def pays(p, quote):
-    """The quote pays the probability with the value rule's margin."""
+def min_odds(key, p):
+    """Lowest odds worth taking: the value rule's margin on the calculated probability, or the prudent one's fair odds."""
     rule = PARAMS["value_rule"]
-    return bool(quote) and quote["odds"] >= max((1 + rule["margin"]) / p, rule["min_odds"]) \
+    return max((1 + rule["margin"]) / p, 1 / prudent(key, p), rule["min_odds"])
+
+
+def pays(key, p, quote):
+    """The quote pays the probability with the value rule's margin."""
+    return bool(quote) and quote["odds"] >= min_odds(key, p) \
         and p * quote["odds"] - 1 <= MAX_EDGE
 
 
@@ -469,7 +493,8 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None,
     best = next((r for r in ok if r["probability"] <= MAX_PICK and r["probability"] >= r["base_rate"]),
                 next((r for r in ok if r["probability"] <= MAX_PICK), ok[0]))
     # First a read whose real price pays more than its probability, then the most probable one.
-    good = [(pays(p, (prices or {}).get((r["key"], r["side"]))), p, r["score"], i) for i, r in enumerate(ranked)
+    good = [(pays(r["key"], shown(r, recalibration, calibration is None, direct), (prices or {}).get((r["key"], r["side"]))),
+             p, r["score"], i) for i, r in enumerate(ranked)
             for p in [playable(r, prices, recalibration, calibration is None, direct)] if p is not None]
     if good:
         best = ranked[max(good)[3]]
@@ -485,6 +510,7 @@ def choose(competition, probs, rates=None, calibration=None, recalibration=None,
         # A side read from the price keeps it (see NO_RECAL): Shin 1X2 prices at 60-90% landed within
         # a point (2017-26, 43,630 sides).
         r["probability"] = shown(r, recalibration, calibration is None, direct)
+        r["prudent"] = prudent(r["key"], r["probability"])
     best = top[0]
     ranked[:4] = top
     # Calibrated probability of each side, for the price check of priced outcomes.
@@ -545,12 +571,11 @@ def price_check(ranked, prices):
     1X2, double chance, over/under 1.5-3.5 and BTTS can have prices; other markets get the minimum
     odds to look for and no play.
     """
-    rule = PARAMS["value_rule"]
     chosen = ranked["chosen"]
 
     def judge(key, side, p):
         fair_odds = 1 / p
-        need = max(fair_odds * (1 + rule["margin"]), rule["min_odds"])
+        need = min_odds(key, p)
         quote = prices.get((key, side))
         out = {"key": key, "side": side, "probability": p, "fair_odds": fair_odds, "min_odds": need}
         if quote is None:
